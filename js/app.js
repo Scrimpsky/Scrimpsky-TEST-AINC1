@@ -7,8 +7,15 @@ if (Array.isArray(window.MAPS_CATALOG) && window.MAPS_CATALOG.length) C.maps = w
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const roll = (n = 6) => 1 + Math.floor(Math.random() * n);
-const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// ---- M1 (multiplayer plan §4.4): ONE dice function for every game random number. Unseeded it uses Math.random (hot-seat, and
+// the e2e tests that stub Math.random); DICE.seed(n) makes a game reproducible (mulberry32), e.g. one seed per room. ----
+const DICE = { fn: null, state: null,
+  seed(n) { let a = (n >>> 0) || 1; DICE.state = a; DICE.fn = () => { a = (a + 0x6D2B79F5) >>> 0; DICE.state = a; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; },
+  unseed() { DICE.fn = null; DICE.state = null; } };
+const rnd = () => (DICE.fn ? DICE.fn() : Math.random());
+const roll = (n = 6) => 1 + Math.floor(rnd() * n);
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const MP = window.MP || { remote: false };   // multiplayer hooks (js/net.js); inactive in hot-seat play
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // =====================================================================
 // v1.7 PACING, ATTACK ANIMATION, NARRATOR
@@ -19,8 +26,17 @@ const paceKey = () => window.__TEST_PACE || SET().pace;
 const paceMs = () => C.autoDmDelayMs != null ? C.autoDmDelayMs : (C.pace[paceKey()] ?? C.pace.normal);
 const heroPaceMs = () => C.heroAI.delayMs != null ? C.heroAI.delayMs : paceMs();
 const narrCap = () => paceKey() === 'test' ? 60 : C.narrator.maxWaitMs;
+// v1.14: everyone (DM and players) turns the narrator voice on or off for themselves; saved in this browser
+function narrBtn() {
+  if (!document.body) return; let b = document.getElementById('narrToggle');
+  if (!b) { b = document.createElement('button'); b.id = 'narrToggle'; b.className = 'small narr-toggle';
+    b.onclick = () => { const S = SET(); S.narrator = !S.narrator; save(); applySettings(); if (!S.narrator) window.NARR?.stop?.(); toast(S.narrator ? 'Narrator voice on (only on this device).' : 'Narrator voice off (only on this device). Captions still show.'); };
+    document.body.appendChild(b); }
+  const on = !!SET().narrator; b.textContent = on ? '🔊 Narrator: On' : '🔇 Narrator: Off'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  b.title = 'Turn the narrator voice on or off for you only (saved in this browser). Captions always show.';
+}
 function applySettings() {
-  const S = SET(); if (!window.NARR) return;
+  const S = SET(); narrBtn(); if (!window.NARR) return;
   NARR.cfg.on = !!S.narrator; NARR.cfg.voice = S.voice || ''; NARR.cfg.volume = +S.volume;
   window.NARR_WAIT_CAP = narrCap(); NARR.captionOnlyMs = Math.min(1600, Math.max(250, paceMs()));
 }
@@ -38,7 +54,7 @@ async function playWalk(m) {
 }
 const ANIM = { n: 0, hurts: [], misses: [], walks: [], last: null };
 const WALK = {};   // v1.9: NPC id -> hexes it just walked (played back slowly by playWalk)
-const PICK = { react: null, area: null };   // v1.9: pending hex choices (kept outside G so undo snapshots stay cloneable)
+const PICK = { react: null, area: null, unit: null };   // v1.9: pending hex choices (kept outside G so undo snapshots stay cloneable)
 try { document.documentElement.style.setProperty('--hurt-ms', (C.anim.hurtMs || 1000) + 'ms'); document.documentElement.style.setProperty('--miss-ms', (C.anim.missMs || 950) + 'ms'); } catch (e) { /* no DOM */ }
 const HURT = {};
 const HOLD = { n: 0, downs: [] };   // during an attack, 'X is down' is narrated after the hit line
@@ -131,6 +147,7 @@ const copiesMax = lvl => (C.powerupCopies && C.powerupCopies[lvl]) || 1;   // v1
 const IMGV = p => typeof p === 'string' && p.startsWith('img/') && !p.includes('?') ? `${p}?v=${window.CONFIG.assetVersion || '0'}` : p;
 for (const c of [...Object.values(window.DECKS).flat(), ...(window.NPC_CARDS || []), ...(window.MONSTERS_L1 || [])]) for (const k of ['img', 'imgFull', 'full']) if (c && c[k]) c[k] = IMGV(c[k]);
 const CARD = {}; Object.values(window.DECKS).flat().forEach(c => CARD[c.id] = c);
+CARD.hidden = { id: 'hidden', name: 'Hidden card', type: 'Power-Up', text: "Another player's card.", img: IMGV(window.CONFIG.deckBacks?.Fighter || 'img/decks/back_fighter.jpg') };   // online tables: other heroes' cards arrive face down
 // v1.13 note 8 (user decision 2026-10-29): cantrips are removed completely, with no replacement basic attack; Casters use
 // their spells. Card text that mentions cantrips is trimmed; cards that only work with cantrips leave every pool.
 // The printed art of these cards still shows the old text (Angela to re-render). List: cards/notes/cantrip_removal_v1.13.csv
@@ -157,9 +174,12 @@ const isPlayable = s => !!((window.DECK_META[s]?.playable ?? window.DECK_META[s]
 // The Wolf companion attack works like a weapon. (v1.13 note 8: cantrips are gone, so Casters have no basic attack.)
 const VWEAPON = {
   'wolf': { kind: 'melee', companion: 'wolf' },
+  'mount': { kind: 'melee', companion: 'mount' },   // v1.19: the Hybrid Mount (PAL-EQP-15) attacks like the Wolf
 };
-CARD['wolf'] = { id: 'wolf', name: 'Wolf (companion)', text: 'Melee from the Wolf: 1d6 + 1, 1 Damage. Instead of your attack.' };
-const COMPANIONS = { wolf: { name: 'Wolf', icon: '🐺', life: 2, tough: 3, speed: 3, atk: 1, color: '#6b5a3a' }, hawk: { name: 'Hawk', icon: '🦅', life: 1, tough: 4, speed: 5, flies: true, color: '#8a6d1f' } };
+CARD['wolf'] = { id: 'wolf', name: 'Wolf (companion)', text: 'Melee from the Wolf: 1d6 + 1, 1 Damage. Each turn, even if you attack.' };
+CARD['mount'] = { id: 'mount', name: 'Mount (companion)', text: 'Melee from the Mount: 1d6 + 1, 1 Damage. Instead of your attack.' };
+const isCompWpn = w => w === 'wolf' || w === 'mount';   // v1.19: companion attacks that stand in for the hero's attack
+const COMPANIONS = { mount: { name: 'Mount', icon: '🐴', life: 3, tough: 3, speed: 6, atk: 1, color: '#7a5a3a', large: true }, wolf: { name: 'Wolf', icon: '🐺', life: 2, tough: 3, speed: 3, atk: 1, color: '#6b5a3a' }, hawk: { name: 'Hawk', icon: '🦅', life: 1, tough: 4, speed: 5, flies: true, color: '#8a6d1f' } };
 const isOnce = id => /once per fight/i.test(CARD[id]?.text || '');
 const classCardOf = s => (window.DECKS[s] || []).find(c => c.type === 'Class');
 // creature roster (Core Stats "Level 1 NPCs"); `name` = sheet spelling, `display` = typo-fixed label
@@ -186,7 +206,7 @@ function mapOptions() {
 const KEY = 'adventuresInc.v1';
 const store = Object.assign({ players: [], current: null, characters: [], dmMode: 'auto', mapId: C.maps[0].id, pool: Object.keys(C.encounterPools)[0], seats: [], encMode: 'random', custom: { items: [], area: 'east' }, savedEncounters: {}, settings: { pace: 'normal', narrator: true, voice: '', volume: 0.9 } },
   JSON.parse(localStorage.getItem(KEY) || '{}'));
-const save = () => localStorage.setItem(KEY, JSON.stringify(store));
+const save = () => { localStorage.setItem(KEY, JSON.stringify(store)); if (MP.onSave) MP.onSave(); };   // M3: an online table shares the map / encounter setup
 // v1.11.1: saved characters move onto the consolidated v0.3 decks. Class = the Style's Class (old styles all still exist);
 // MERGEd cards become the card they merged into; CUT cards are dropped and the gap is refilled from the Class deck (first legal card in deck order).
 // What changed is kept on the character (ch.v03) and shown once in the lobby.
@@ -243,6 +263,7 @@ async function withView(v, fn) {   // show the screen from v while fn runs (only
 }
 function ask(title, body, buttons, cls = '') { // buttons: [{label, value, cls}]
   if (AI_ACTOR) return Promise.resolve(aiAnswer(buttons));
+  if (MP.routeAsk) { const p = MP.routeAsk(ASK_FOR, title, body, buttons, cls); if (p) return p; }   // M1 pending choice: the question goes to that seat's device
   return withView(seatView(ASK_FOR), () => new Promise(res => {
     const m = modal(`<h3>${title}</h3><div class="ask-body">${body}</div><div class="btnrow">${buttons.map((b, i) => `<button class="${b.cls || ''}" data-i="${i}">${b.label}</button>`).join('')}</div>`, 'ask ' + cls);
     $$('button[data-i]', m).forEach(b => b.onclick = () => { m.remove(); res(buttons[+b.dataset.i].value); });
@@ -261,7 +282,19 @@ function zoomCard(id, actions = [], full = false) { // actions: [{label, fn, dis
   m.onclick = e => { if (e.target === m) m.remove(); };
   $$('[data-a]', m).forEach(b => b.onclick = () => { m.remove(); actions[+b.dataset.a].fn(); });
 }
-const cardImg = (id, cls = '') => `<img class="cardimg ${cls}" src="${CARD[id].img}" alt="${esc(CARD[id].name)}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}" data-zoom="${id}">`;
+const faceOf = (id, h, full) => h && h.type === 'Caster' && CARD[id]?.imgCaster ? IMGV(CARD[id].imgCaster) : (full && CARD[id].imgFull) || CARD[id].img;   // v1.15: shared power-ups show the blue Caster face in a Caster's hand
+const CARD_PLACEHOLDER = 'img/cards/placeholder-card.svg';
+function cardSrc(id, h = null) {
+  const c = CARD[id]; if (!c) return IMGV(CARD_PLACEHOLDER);
+  if (c.hasArt === false) return IMGV(CARD_PLACEHOLDER);
+  const raw = h && h.type === 'Caster' && c.imgCaster ? c.imgCaster : c.img;
+  return raw ? IMGV(raw) : IMGV(CARD_PLACEHOLDER);
+}
+const cardImg = (id, cls = '', h = null) => {
+  const c = CARD[id]; if (!c) return '';
+  const src = cardSrc(id, h);
+  return `<img class="cardimg ${cls}" src="${src}" alt="${esc(c.name)}" title="${esc(c.name)}: ${esc(c.text)}" data-zoom="${id}" onerror="this.onerror=null;this.src='${IMGV(CARD_PLACEHOLDER)}'">`;
+};
 function wireZoom(root = document) { $$('[data-zoom]', root).forEach(el => el.onclick = e => { e.stopPropagation(); zoomCard(el.dataset.zoom); }); }
 
 // ---------------- stats from cards ----------------
@@ -357,7 +390,7 @@ function showLobby(flashId) {
   document.body.className = 'lobby'; lobbyBg();
   store.seats = store.seats.filter(id => store.characters.some(c => c.id === id && isPlayable(c.style))).slice(0, C.maxHeroes || 99);
   const staged = store.seats.map(id => store.characters.find(c => c.id === id));
-  const lvl = Math.max(1, ...staged.map(c => c.level));
+  const lvl = Math.max(1, ...staged.map(c => c.level)), PI = partyInfo();
   const ctl = c => c.control === 'npc' ? 'npc' : 'user';
   const catalog = store.characters.map(c => { const on = store.seats.includes(c.id), ok = isPlayable(c.style);
     return `<div class="cat-tile ${on ? 'staged' : ''} ${flashId === c.id ? 'flash' : ''}" data-char="${c.id}" draggable="${ok && !on}" title="${ok ? (on ? 'In the Staging Area' : 'Drag me into the Staging Area') : 'This deck is not playable yet'}">
@@ -384,7 +417,7 @@ function showLobby(flashId) {
     </section>
     <section class="panel parchment dmpanel"><h2>DM panel</h2>
       <label>Map</label><select id="mapSel">${mapOptions()}</select><div class="muted small" id="mapInfo">${esc((C.maps.find(m => m.id === store.mapId) || C.maps[0]).description || '')}</div>
-      <label>Monsters (EP budget = ${staged.length || 0} PCs × (Level ${lvl} + ${C.epBudgetLevelAdd ?? 2}) = <b id="lobbyBudget">${C.epBudget(staged.length, lvl)}</b>)</label>
+      <label>Monsters (EP budget = ${PI.n || 0} PCs × (Level ${PI.lvl} + ${C.epBudgetLevelAdd ?? 2}) = <b id="lobbyBudget">${PI.budget}</b>)</label>
       <div class="toggle" id="encToggle"><button data-enc="random" class="${store.encMode !== 'custom' ? 'on' : ''}">Random</button><button data-enc="custom" class="${store.encMode === 'custom' ? 'on' : ''}">DM's encounter</button></div>
       ${store.encMode === 'custom' ? `<div class="enc-sum">${encSummary(staged.length, lvl)}</div>`
         : `<select id="poolSel">${Object.keys(C.encounterPools).map(p => `<option ${p === store.pool ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>`}
@@ -420,13 +453,14 @@ function showLobby(flashId) {
   $('#joinTable').onclick = () => startTable();
   wireZoom();
   if (flashId) $(`.cat-tile[data-char="${flashId}"]`)?.scrollIntoView({ block: 'nearest' });
+  if (MP.afterLobby) MP.afterLobby();
 }
 
 // =====================================================================
 // SCREEN 2b: DM setup — pick the creatures for the battle
 // =====================================================================
 function partyInfo() {
-  const seated = store.seats.map(id => store.characters.find(c => c.id === id)).filter(Boolean);
+  const seated = [...store.seats.map(id => store.characters.find(c => c.id === id)), ...(MP.extraChars ? MP.extraChars() : [])].filter(Boolean);   // M3: an online table counts every player's staged heroes
   const lvl = Math.max(1, ...seated.map(c => c.level));
   return { n: seated.length, lvl, budget: C.epBudget(seated.length, lvl) };
 }
@@ -460,8 +494,20 @@ function showDmSetup() {
   store.custom = { area: 'east', ...store.custom, items: cleanItems(store.custom?.items) };
   store.savedEncounters = store.savedEncounters || {};
   const P = partyInfo(), items = store.custom.items, ep = encEp(items, P.lvl), over = P.n ? ep - P.budget : 0;
-  const lvTab = store.dmLevel ?? Math.min(3, Math.max(1, P.lvl || 1)), warns = encWarnings(items, P);
-  const shown = window.MONSTERS_L1.filter(m => lvTab === 'all' || (m.level || 1) === +lvTab);
+  const lvTab = store.dmLevel ?? 'all', warns = encWarnings(items, P);
+  const rngTab = store.dmRangeFilter || 'all';
+  const npcRangeCat = m => {
+    const nc = npcCardOf(m.name);
+    const opts = nc ? npcAttackOptions(m.name, nc) : [];
+    const hasRanged = opts.some(o => !o.melee);
+    const hasSpell = opts.some(o => !o.melee && o.spell);
+    const hasWeaponRanged = opts.some(o => !o.melee && !o.spell);
+    if (!hasRanged) return 'melee';
+    if (hasSpell && !hasWeaponRanged) return 'spell';
+    return 'ranged';
+  };
+  const lvShown = window.MONSTERS_L1.filter(m => lvTab === 'all' || (m.level || 1) === +lvTab);
+  const shown = lvShown.filter(m => rngTab === 'all' ? true : rngTab === 'melee' ? npcRangeCat(m) === 'melee' : npcRangeCat(m) !== 'melee');
   const count = k => items.filter(it => it.kind === k).length;
   const pct = P.budget ? Math.min(100, ep / P.budget * 100) : (ep ? 100 : 0);
   const saved = Object.keys(store.savedEncounters).sort();
@@ -469,13 +515,14 @@ function showDmSetup() {
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span>DM setup · signed in as <b>${esc(store.current)}</b></span><button id="dmBack">← Waiting room</button></header>
   <div class="dm-grid">
     <section class="panel parchment roster"><h2>Creatures <span class="muted small">Level 1-3 NPCs (Core Stats sheet)</span></h2>
-      <div class="lvtabs" id="lvTabs">${['all', 1, 2, 3].map(v => `<button class="small ${String(lvTab) === String(v) ? 'on' : ''}" data-lv="${v}">${v === 'all' ? 'All levels' : 'Level ' + v} <span class="muted">${v === 'all' ? window.MONSTERS_L1.length : window.MONSTERS_L1.filter(m => (m.level || 1) === v).length}</span></button>`).join('')}</div>
+      <div class="lvtabs" id="lvTabs">${(DM_MAXL === 1 ? [1] : ['all', 1, 2, 3]).map(v => `<button class="small ${String(lvTab) === String(v) ? 'on' : ''}" data-lv="${v}">${v === 'all' ? 'All levels' : 'Level ' + v} <span class="muted">${v === 'all' ? window.MONSTERS_L1.length : window.MONSTERS_L1.filter(m => (m.level || 1) === v).length}</span></button>`).join('')}</div>
+      <div class="lvtabs rngtabs" id="rngTabs" aria-label="Filter NPCs by weapon range">${[['all', 'All weapons', lvShown.length], ['melee', '⚔ Melee only', lvShown.filter(m => npcRangeCat(m) === 'melee').length], ['ranged', '🏹 Has Ranged / Spell', lvShown.filter(m => npcRangeCat(m) !== 'melee').length]].map(([k, lbl, cnt]) => `<button class="small ${rngTab === k ? 'on' : ''}" data-rng="${k}">${lbl} <span class="muted">${cnt}</span></button>`).join('')}</div>
       <div class="muted small">Cards: ${esc(window.NPC_META?.file || '')} ${esc((window.NPC_META?.version || '').split(' - ')[0])} · click a card to zoom.${(window.NPC_META?.diffs || []).length ? ` <span class="warn">NPC deck differs from Core Stats (deck used): ${esc(window.NPC_META.diffs.join('; '))}</span>` : ''}</div>
       <div class="ctiles">${shown.map(m => { const n = count(m.name), pr = priceOf(m, P.lvl), nc = npcCardOf(m.name), fxn = nc && window.NPC_FX[nc.id];
         return `<div class="ctile ${n ? 'picked' : ''} lv${m.level || 1}" data-kind="${esc(m.name)}" data-level="${m.level || 1}">
           ${m.card && CARD[m.card] ? `<img class="cardimg ctcard" src="${CARD[m.card].img}" data-zoom="${m.card}" alt="${esc(monLabel(m))} card" title="Zoom: ${esc(CARD[m.card].text)}">` : ''}
-          <div class="ct-head">${tokenDisc(m.name)}<div><b>${esc(monLabel(m))}</b>${m.display && m.display !== m.name ? `<div class="muted small" title="Spelling in the sheet">sheet: ${esc(m.name)}</div>` : ''}</div><span class="ep" title="${pr !== m.ep ? `${m.ep} EP + ${pr - m.ep} (Level ${m.level} NPC in a Level ${P.lvl} fight: +1 EP per level below, Malcom, OPEN)` : 'EP cost'}">${pr} EP${pr !== m.ep ? `<small> (${m.ep}+${pr - m.ep})</small>` : ''}</span></div>
-          <div class="ct-badges"><span class="st lvl">L${m.level || 1}</span>${m.role && !/^L\d$/.test(m.role) ? `<span class="st role" title="${esc(m.role)}">${esc(m.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}<span class="st tac" title="Auto DM tactic">${esc(m.tactic || 'Charger')}</span>${fxn?.la ? `<span class="st la" title="Legendary Action: ${esc(fxn.la.text)}">⚡ ${esc(fxn.la.name)}</span>` : ''}</div>
+          <div class="ct-head">${tokenDisc(m.name)}<div><b>${esc(monLabel(m))}</b>${m.display && m.display !== m.name && !m.renamed ? `<div class="muted small" title="Spelling in the sheet">sheet: ${esc(m.name)}</div>` : ''}</div><span class="ep" title="${pr !== m.ep ? `${m.ep} EP + ${pr - m.ep} (Level ${m.level} NPC in a Level ${P.lvl} fight: +1 EP per level below, Malcom, OPEN)` : 'EP cost'}">${pr} EP${pr !== m.ep ? `<small> (${m.ep}+${pr - m.ep})</small>` : ''}</span></div>
+          <div class="ct-badges"><span class="st lvl">L${m.level || 1}</span>${m.role && !/^L\d$/.test(m.role) ? `<span class="st role" title="${esc(m.role)}">${esc(m.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}<span class="st tac" title="Auto DM tactic">${esc(m.tactic || 'Charger')}</span>${(() => { const rc = npcRangeCat(m); return rc === 'melee' ? '<span class="st rng melee" title="Melee weapons only">⚔ Melee only</span>' : rc === 'spell' ? '<span class="st rng spell" title="Has ranged spell attack">✨ Spell Ranged</span>' : '<span class="st rng ranged" title="Has ranged weapon attack">🏹 Ranged</span>'; })()}${fxn?.la ? `<span class="st la" title="Legendary Action: ${esc(fxn.la.text)}">⚡ ${esc(fxn.la.name)}</span>` : ''}</div>
           <div class="ct-stats"><span title="Life">❤ ${m.life}</span><span title="Speed">🏃 ${m.speed}</span><span title="Toughness">🛡️ ${m.tough}</span><span title="Attack">⚔ ${m.atk}</span><span title="Resilience">✦ ${m.res}</span><span title="Skill">★ ${m.skill}</span></div>
           ${nc ? `<div class="ct-abil small">${npcAttackOptions(m.name, nc).map(o => `<b title="${esc(o.type || '')}">${o.melee ? '⚔' : o.spell ? '🔥' : '🏹'} ${esc(o.name)}</b> ${o.melee ? 'melee' : `R${o.range}`}${o.area ? ' area' : ''} ${o.noDamage ? '(no Dmg)' : o.dmg + ' Dmg'}`).join(' / ')}${nc.abilities.map(a => { const pa = parseNpcAbility(a); return ` · <span class="st ab ${pa.def.auto === false ? 'partial' : ''}" title="${esc(pa.def.note || '')}">${esc(pa.def.badge || a)}</span>`; }).join('')}</div>` : ''}
           <div class="ct-qty"><button class="small" data-minus="${esc(m.name)}" ${n ? '' : 'disabled'}>−</button><b class="cnt">${n}</b><span class="muted">/ ${m.qty}</span><button class="small" data-plus="${esc(m.name)}" ${n >= m.qty ? 'disabled title="QTY limit reached"' : ''}>+</button></div>
@@ -505,6 +552,7 @@ function showDmSetup() {
   wireZoom(app);
   $('#dmBack').onclick = () => showLobby();
   $$('[data-lv]').forEach(b => b.onclick = () => { store.dmLevel = b.dataset.lv === 'all' ? 'all' : +b.dataset.lv; commit(); });
+  $$('[data-rng]').forEach(b => b.onclick = () => { store.dmRangeFilter = b.dataset.rng; commit(); });
   $$('[data-plus]').forEach(b => b.onclick = () => { const k = b.dataset.plus; if (count(k) < MON[k].qty) { items.push({ kind: k, label: '' }); store.encMode = 'custom'; } commit(); });
   $$('[data-minus]').forEach(b => b.onclick = () => { const k = b.dataset.minus; const i = items.map(it => it.kind).lastIndexOf(k); if (i >= 0) items.splice(i, 1); commit(); });
   $$('[data-del]').forEach(b => b.onclick = () => { items.splice(+b.dataset.del, 1); commit(); });
@@ -523,6 +571,7 @@ function showDmSetup() {
       if (await ask('Delete saved encounter?', `Delete <b>${esc(n)}</b>?`, [{ label: 'Delete', value: true, cls: 'danger' }, { label: 'Cancel', value: false }])) { delete store.savedEncounters[n]; commit(); } };
   }
   $('#encUse').onclick = () => { store.encMode = 'custom'; save(); startTable(); };
+  if (MP.afterDmSetup) MP.afterDmSetup();
 }
 
 // =====================================================================
@@ -635,17 +684,24 @@ const CGLBL = { equipment: 'Equipment', abilities: 'Abilities', powerups: 'Power
 const CGTY = { equipment: 'equip', abilities: 'abil', powerups: 'pu', spells: 'spell' };
 const emptyLv = () => ({ equipment: [], abilities: [], powerups: [], spells: [] });
 const gridCard = (type, id) => CPOOL.cards.find(c => c.cls === type && c.id === id);
+const DM_MAXL = C.dmMaxLevel || 3;   // v1.18: the DM / encounter builder keep every NPC (Level 1-3) even though hero creation is Level 1 only
+const MAXL = C.maxLevel || 3, LEVELS = () => [1, 2, 3].filter(l => l <= MAXL);   // v1.14: Level 1 only
 const gridLevel = (type, id) => gridCard(type, id)?.level ?? CARD[id]?.level ?? 1;
 const groupOfType = t => ({ Equipment: 'equipment', Ability: 'abilities', 'Power-up': 'powerups', Spell: 'spells' })[t];
 // a saved character without a build (made before v1.12) gets one from its cards: each card goes in at its level (nothing is lost)
 function buildFromChar(ch) {
-  const type = ch.type || typeOfStyle(ch.style), lv = Math.max(1, Math.min(3, ch.level || 1)), add = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() };
+  const type = ch.type || typeOfStyle(ch.style), lv = Math.max(1, Math.min(MAXL, ch.level || 1)), add = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() };
   for (const g of CGROUPS) for (const id of ch[g] || []) add[Math.max(1, Math.min(lv, gridLevel(type, id)))][g].push(id);
   return { v: 112, add, drop: { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }, migrated: true };
 }
 function migrateV112() {
   if (!CPOOL) return 0; let n = 0;
   for (const ch of store.characters) if (!ch.build) { ch.build = buildFromChar(ch); n++; }
+  if (C.maxLevel) for (const ch of store.characters) if ((ch.level || 1) > C.maxLevel) {   // v1.14: Level 1 only — older characters drop back to their Level 1 cards
+    const t = ch.type || typeOfStyle(ch.style); ch.level = C.maxLevel;
+    const pk = C.picks[t]?.[C.maxLevel] || {}, cap = { equipment: pk.equipment, abilities: pk.abilities, spells: pk.spells, powerups: pk.deck };
+    for (const g of CGROUPS) if (Array.isArray(ch[g])) ch[g] = ch[g].filter(id => gridLevel(t, id) <= C.maxLevel).slice(0, cap[g] ?? 99);
+    ch.build = buildFromChar(ch); n++; }
   if (n) save(); return n;
 }
 function openCreator(edit) {
@@ -759,9 +815,9 @@ function openCreator(edit) {
     sanitize();
     const top = (title, back) => `<div class="cr2-head"><h2>${title}</h2><span class="sp"></span>${back ? `<button id="crBack2">‹ Back</button>` : ''}<button id="crCancel2">Cancel</button></div>`;
     if (d.screen === 'deck') {
-      root.innerHTML = top(edit ? 'Edit ' + esc(edit.name) : 'Create character — choose your deck', false) + `<div class="decks">${['Fighter', 'Caster', 'Hybrid'].map(t => `
+      root.innerHTML = top(edit ? 'Edit ' + esc(edit.name) : 'Create character — choose your deck', false) + `<div class="decks">${C.playableTypes.map(t => `
         <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" title="${t} deck"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">✦ ⚔ ✦</span><span class="dbsub">Adventures Inc</span></div>
-          <img src="${IMGV(`img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()"></button>`).join('')}</div>`;
+          <img src="${IMGV(C.deckBacks?.[t] || `img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()"></button>`).join('')}</div>`;
     } else if (d.screen === 'hero') {
       root.innerHTML = top(`${d.type} — choose your hero card`, true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<figure class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}">${img(id, 'hero')}<figcaption>${esc(s)}</figcaption></figure>`; }).join('')}</div>
         <p class="muted center">Click a card to see it large, then <b>Select</b> it. Every ${d.type} hero builds from the same ${d.type} deck; the hero card gives the base stats.</p>`;
@@ -771,8 +827,8 @@ function openCreator(edit) {
       const lvBtn = l => { const ok = l === 1 || upTo(l - 1, scr); return `<button data-lv="${l}" class="${l === L ? 'on' : ''}" ${ok ? '' : 'disabled title="Finish the earlier level first"'}>Level ${l}</button>`; };
       const cardsDone = lvDone(L, 'cards'), spellsDone = !hasSpells() || lvDone(L, 'spells'), allDone = upTo(L, 'all');
       const btns = scr === 'cards'
-        ? `${hasSpells() ? `<button id="crSpells" class="${cardsDone ? 'ready' : ''}">Choose Spells (L${L})</button>` : ''}${L < 3 ? `<button id="crNextLv" class="${cardsDone ? 'ready' : ''}" ${cardsDone ? '' : 'disabled'}>Next Level Choices</button>` : ''}`
-        : `<button id="crCardsScr">‹ Equipment, Abilities & Power-Ups</button>${L < 3 ? `<button id="crNextLv" class="${spellsDone ? 'ready' : ''}" ${spellsDone ? '' : 'disabled'}>Next Spell Level</button>` : ''}`;
+        ? `${hasSpells() ? `<button id="crSpells" class="${cardsDone ? 'ready' : ''}">Choose Spells (L${L})</button>` : ''}${L < MAXL ? `<button id="crNextLv" class="${cardsDone ? 'ready' : ''}" ${cardsDone ? '' : 'disabled'}>Next Level Choices</button>` : ''}`
+        : `<button id="crCardsScr">‹ Equipment, Abilities & Power-Ups</button>${L < MAXL ? `<button id="crNextLv" class="${spellsDone ? 'ready' : ''}" ${spellsDone ? '' : 'disabled'}>Next Spell Level</button>` : ''}`;
       const chosen = g => { const before = held(L - 1, g), drops = d.drop[L][g], adds = d.add[L][g];
         let olds = before.map((id, i) => ({ id, dropped: before.slice(0, i + 1).filter(x => x === id).length <= drops.filter(x => x === id).length }));
         const items = [...olds.map(o => ({ ...o, old: true })), ...adds.map(id => ({ id }))].sort((a, b) => g === 'powerups' ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : 0);
@@ -785,7 +841,7 @@ function openCreator(edit) {
           <div class="pfan" style="--n:${ids.length}">${ids.map(id => { const on = d.add[L][g].includes(id), heldOld = g !== 'powerups' && held(L - 1, g).includes(id);
             const grey = !on && (fl || heldOld || (g === 'powerups' && copies(L, id) >= MAXC));
             return `<div class="pc ${on ? 'on' : ''} ${grey ? 'grey' : ''}">${img(id, '', `data-pz="${g}|${id}"`)}${CARD[id].textOnly ? '<span class="tonly">text only</span>' : ''}${g === 'powerups' && copies(L, id) ? `<span class="copies">×${copies(L, id)}</span>` : ''}</div>`; }).join('')}</div></div>`; };
-      root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2><div class="toggle lvtog">${[1, 2, 3].map(lvBtn).join('')}</div><span class="sp"></span>
+      root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}<span class="sp"></span>
           <button id="crBack2">‹ Hero cards</button><button id="crCancel2">Cancel</button>
           <div class="cr2-btns">${btns}<button id="crSave" class="primary ${allDone ? 'ready' : ''}" ${allDone ? '' : 'disabled title="Finish the picks of every level up to this one"'}>Save Character</button></div></div>
         <div class="cr2-main"><div class="cr2-hero"><h4>Hero Card <small>(LVL${L})</small></h4>${img(d.classCard, 'hero', `data-chz="hero|${d.classCard}"`)}
@@ -830,17 +886,26 @@ function openCreator(edit) {
 // =====================================================================
 // v1.11: the grid is per map (C.mapGrids[id].hexRadius; default C.grid.hexRadius = 40 = the grid printed on the art).
 // Start hexes / avoid lists / monster areas are authored on the base 40px grid and are converted by pixel position.
+let WALLS = new Set();
+let WALLEDGES = new Set();   // v1.19: invisible per-map wall hexes (map.walls = [[c,r],...], authored on the base grid): nothing may stand on or walk through them
 let GR = { ...C.grid }, HW = Math.sqrt(3) * GR.hexRadius, HH = 1.5 * GR.hexRadius, GMAX = { c: 28, r: 18 }, GK = 1;
 function setGrid(map) {
   const rad = (map && C.mapGrids && C.mapGrids[map.id] && C.mapGrids[map.id].hexRadius) || C.grid.hexRadius;
   GR = { ...C.grid, hexRadius: rad }; HW = Math.sqrt(3) * rad; HH = 1.5 * rad; GK = C.grid.hexRadius / rad;
   GMAX = { c: Math.ceil(GR.imgW / HW) + 1, r: Math.ceil(GR.imgH / HH) + 1 };
+  WALLS = new Set(((map && map.walls) || []).map(([c, r]) => { const q = GK === 1 ? { c, r } : fromBase(c, r); return `${q.c},${q.r}`; }));
+  // v1.19.1: wall LINES = blocked edges between two adjacent hexes (map.wallEdges = [[[c1,r1],[c2,r2]],...]). A hex a line only clips is still standable.
+  WALLEDGES = new Set();
+  const cv = ([c, r]) => { const q = GK === 1 ? { c, r } : fromBase(c, r); return `${q.c},${q.r}`; };
+  for (const e of ((map && map.wallEdges) || [])) { if (!e || e.length !== 2) continue; const A = cv(e[0]), B = cv(e[1]); if (A !== B) { WALLEDGES.add(A + '|' + B); WALLEDGES.add(B + '|' + A); } }
 }
 const baseHexPx = (c, r) => { const w = Math.sqrt(3) * C.grid.hexRadius; return { x: c * w + (r & 1 ? w / 2 : 0), y: r * 1.5 * C.grid.hexRadius }; };
 const fromBase = (c, r) => { if (GK === 1) return { c, r }; const p = baseHexPx(c, r); return pxToHex(p.x, p.y); };
 function allHexes() { const out = []; for (let r = 0; r <= GMAX.r; r++) for (let c = 0; c <= GMAX.c; c++) if (inMap(c, r)) out.push({ c, r }); return out; }
 const hexPx = (c, r) => ({ x: c * HW + (r & 1 ? HW / 2 : 0), y: r * HH });
-const inMap = (c, r) => { const p = hexPx(c, r); const m = Math.min(20, GR.hexRadius / 2); return r >= 1 && p.y <= GR.imgH - m && p.x >= m && p.x <= GR.imgW - m; };
+const inBounds = (c, r) => { const p = hexPx(c, r); const m = Math.min(20, GR.hexRadius / 2); return r >= 1 && p.y <= GR.imgH - m && p.x >= m && p.x <= GR.imgW - m; };
+const isWall = (c, r) => WALLS.size > 0 && WALLS.has(`${c},${r}`);
+const inMap = (c, r) => inBounds(c, r) && !isWall(c, r);
 function pxToHex(x, y) {
   const s = GR.hexRadius; let q = (Math.sqrt(3) / 3 * x - y / 3) / s, rr = (2 / 3 * y) / s;
   let cx = q, cz = rr, cy = -cx - cz; let rx = Math.round(cx), ry = Math.round(cy), rz = Math.round(cz);
@@ -855,7 +920,9 @@ const isGiant = u => !!u && u.size === 'Giant' && u.side === 'npc';
 function hexDist(a, b) { const d = hexDist0(a, b); return isGiant(a) || isGiant(b) ? Math.max(0, d - (isGiant(a) ? 1 : 0) - (isGiant(b) ? 1 : 0)) : d; }
 const footprint = (u, at) => { const c = at ? at.c : u.c, r = at ? at.r : u.r; return isGiant(u) ? [{ c, r }, ...NB[r & 1].map(([dc, dr]) => ({ c: c + dc, r: r + dr }))] : [{ c, r }]; };
 const NB = [[[1, 0], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]], [[1, 0], [1, -1], [0, -1], [-1, 0], [0, 1], [1, 1]]];
-const neighbors = (c, r) => NB[r & 1].map(([dc, dr]) => ({ c: c + dc, r: r + dr })).filter(h => inMap(h.c, h.r));
+const edgeBlocked = (c, r, c2, r2) => WALLEDGES.size > 0 && WALLEDGES.has(`${c},${r}|${c2},${r2}`);
+// neighbours you can STEP to: on the map, not a blocked hex, and no wall line between the two hexes (pathing, movement, pushes, pulls)
+const neighbors = (c, r) => NB[r & 1].map(([dc, dr]) => ({ c: c + dc, r: r + dr })).filter(h => inMap(h.c, h.r) && !edgeBlocked(c, r, h.c, h.r));
 const hk = h => `${h.c},${h.r}`;
 function hexPoly(c, r) { const p = hexPx(c, r), s = GR.hexRadius - 1.5; return [0, 1, 2, 3, 4, 5].map(i => { const a = Math.PI / 180 * (60 * i - 30); return `${(p.x + s * Math.cos(a)).toFixed(1)},${(p.y + s * Math.sin(a)).toFixed(1)}`; }).join(' '); }
 
@@ -883,6 +950,70 @@ const engaged = u => (u.side === 'pc' ? liveMonsters() : [...liveHeroes(), ...li
 const weaponOf = id => VWEAPON[id] || FX[id.split('|')[0]]?.weapon;
 const weaponsOf = h => h.cards.equipment.filter(id => FX[id]?.weapon);
 const isHidden = u => u.fx.some(f => f.hidden);
+const isInvisible = u => !!(u && (u.fx || []).some(f => f.invisible));
+const isConcealed = u => isHidden(u) || isInvisible(u);
+const hasMageSight = u => !!(u && hasFlag(u, 'mageSight'));
+function canSee(viewer, u) {
+  if (!u || !isConcealed(u)) return true;
+  return hasMageSight(viewer);
+}
+function isFlying(u) {
+  if (!u) return false;
+  if (u.flies) return true;
+  if (u.side === 'pc' && hasFlag(u, 'flying')) return true;
+  if (u.side === 'npc' && typeof npcHas === 'function' && npcHas(u, 'flies')) return true;
+  return false;
+}
+function spellDmgParts(h) {
+  const parts = [];
+  if (!h) return parts;
+  cardsOf(h).forEach(id => { const v = FX[id]?.mods?.spellDmg; if (v) parts.push([CARD[id].name, v, id]); });
+  return parts;
+}
+const spellDmgBonus = h => spellDmgParts(h).reduce((s, p) => s + p[1], 0);
+function consumeFocusSpell(h) {
+  const v = h && h.focusSpell || 0;
+  if (h) h.focusSpell = 0;
+  return v;
+}
+function dazeMax() { return (C.daze && C.daze.maxTurns != null) ? C.daze.maxTurns : 2; }
+function dazeApply(caster, t) {
+  if (!t) return;
+  if ((t.fx || []).some(f => f.dazed)) { log(`${t.name} is already Dazed.`, 'muted'); return; }
+  addFx(t, { dazed: true, dazeTurns: 0, speedZero: true }, 'fight', caster, 'Daze');
+  log(`${t.name} is Dazed and loses turns until they pass a Resilience check (at most ${dazeMax()} turns).`, 'play');
+}
+function dazeRelease(u, why) {
+  if (!u) return;
+  u.fx = (u.fx || []).filter(f => !f.dazed);
+  log(why || `${u.name} is no longer Dazed.`, 'play');
+}
+function dazeRecheck(u, opts = {}) {
+  const fx = (u.fx || []).find(f => f.dazed);
+  if (!fx) return { skipped: false };
+  const caster = byId(fx.owner);
+  const sv = resolveSpellSave(caster, u, Object.assign({ name: 'Daze' }, opts));
+  if (sv.ok) {
+    dazeRelease(u, `${u.name} passes the Daze check and can act normally.`);
+    return { skipped: false, ok: true };
+  }
+  fx.dazeTurns = (fx.dazeTurns || 0) + 1;
+  const max = dazeMax();
+  log(`${u.name} fails the Daze check and loses this turn (${fx.dazeTurns} of ${max}).`, 'play');
+  u._dazeSkip = true;
+  if (fx.dazeTurns >= max) u._dazeEndAfterSkip = true;
+  return { skipped: true, ok: false, turns: fx.dazeTurns };
+}
+function applyDazeSkip(u) {
+  if (!u || !u._dazeSkip) return false;
+  u._dazeSkip = false;
+  u.moveLeft = 0;
+  if (u.side === 'pc') { u.attacks = []; u.castThisTurn = true; }
+  if (u.side === 'npc') { u.attacksLeft = 0; u.attacked = true; }
+  if (u._dazeEndAfterSkip) { u._dazeEndAfterSkip = false; dazeRelease(u, `${u.name}'s Daze ends (${dazeMax()}-turn limit).`); }
+  return true;
+}
+
 const enforce = () => C.enforceMoveAndRange && !G.freeMove;
 // v1.11 Game Log: every log line is kept (G.log, the "Full log" view); DM/NPC actions, damage and hero rolls also get a one-line brief
 function briefOf(msg) {
@@ -893,7 +1024,9 @@ function briefOf(msg) {
   const res = /→ (CRITICAL HIT|HIT|MISS)/.exec(msg);
   if (res && /^(attacks |casts .+? at |ripostes |.{1,40}?: attacks )/.test(rest)) {
     const t = us.find(u => u !== a && rest.includes(' ' + u.name)); if (!t) return null;
-    return { b: `${a.name} attacks ${t.name} and ${res[1] === 'MISS' ? 'misses' : res[1] === 'CRITICAL HIT' ? 'hits (Critical)' : 'hits'}.`, k: a.side === 'npc' ? 'npc' : 'roll' };
+    const rm = /: d6 ([^=]+?)\s*=/.exec(msg);
+    const withRoll = rm ? ` with a ${rm[1].trim()}` : '';
+    return { b: `${a.name} attacks ${t.name} and ${res[1] === 'MISS' ? 'misses' : res[1] === 'CRITICAL HIT' ? 'hits (Critical)' : 'hits'}${withRoll}.`, k: a.side === 'npc' ? 'npc' : 'roll' };
   }
   if ((m = rest.match(/^takes (\d+) (?:poison )?Damage/))) return { b: `${a.name} takes ${m[1]} damage.`, k: 'dmg' };
   if (a.side === 'npc' && (m = rest.match(/^uses (.+?)(?: \(|[.:]|$)/))) return { b: `The ${a.name} uses "${m[1]}"`, k: 'npc', abil: true };
@@ -901,11 +1034,12 @@ function briefOf(msg) {
   if (/^(is Down|is down|has died)/.test(rest)) return { b: msg.split(' (')[0].replace(/!$/, '') + '.', k: 'dmg' };
   return null;
 }
-function log(msg, cls = '') {
+function log(msg, cls = '', extra) {
   const e = { msg, cls, round: G.round }; let b = null; try { b = briefOf(msg); } catch (_) {}
   if (/the attack (misses|MISSES)/.test(msg)) { const prev = G.log.slice(0, 6).find(x => x.k === 'npc' && / and hits/.test(x.b || '')); if (prev) prev.b = prev.b.replace(/ and hits.*$/, ' and misses.'); }
   if (b && b.eff) { const prev = G.log.slice(0, 6).find(x => x.abil && x.round === G.round); if (prev) (prev.effs = prev.effs || []).push(b.eff); else e.b = b.eff + '.'; }
   else if (b) Object.assign(e, b);
+  if (extra) Object.assign(e, extra);
   G.log.unshift(e);
 }
 const briefText = l => l.b + (l.effs ? ` (${l.effs.join('; ')})` : '') + (l.abil && !l.b.endsWith('.') ? '.' : '');
@@ -913,8 +1047,10 @@ const current = () => G && G.turn >= 0 ? byId(G.order[G.turn]) : null;
 
 function addFx(u, fx, until, owner, label) {
   if (u.side === 'npc' && (fx.atk < 0 || fx.speedZero || fx.held) && npcHas(u, 'unstoppable')) { log(`${u.name} is Unstoppable: ${label || 'that effect'} has no effect.`, 'play'); return; }
-  if (fx.speed && G.phase === 'battle' && current() === u) u.moveLeft = Math.max(0, (u.moveLeft || 0) + fx.speed);
+  const onTurn = G && G.phase === 'battle' && current() === u;
+  const spent = onTurn ? Math.max(0, effSpeed(u) - (u.moveLeft || 0)) : null;
   u.fx.push({ ...fx, until, owner: owner?.id, label: label || 'Effect', appliedAt: u.turnCount || 0, ownerAt: owner?.turnCount || 0 });
+  if (spent != null && (fx.speed || fx.speedBoost || fx.speedZero || fx.prone)) u.moveLeft = Math.max(0, effSpeed(u) - spent);
 }
 function hide(h) {
   h.fx = h.fx.filter(f => !f.hidden);
@@ -922,6 +1058,11 @@ function hide(h) {
   log(`${h.name} is Hidden.`, 'play');
 }
 function unhide(h, why) { if (isHidden(h)) { h.fx = h.fx.filter(f => !f.hidden); log(`${h.name} is no longer Hidden (${why}).`, 'muted'); } }
+function unconceal(h, why) {
+  unhide(h, why);
+  if (isInvisible(h)) { h.fx = h.fx.filter(f => !f.invisible); log(`${h.name} is no longer Invisible (${why}).`, 'muted'); }
+}
+
 function poison(t, n) { if (t.life <= 0) return; const p0 = t.poison || 0; t.poison = Math.max(p0, n); log(`${t.name} is Poisoned ${t.poison}.`, 'play'); if (t.poison > p0) narrate('cond', { t, cond: 'poisoned', n: t.poison }); }
 // v1.8 USER RULE: no healing unless a spell, card or ability does it. EVERY Life gain goes through gainLife(), names its source
 // in the log and is recorded in G.heals; auditLife() (every render) flags any Life increase that did not come through here.
@@ -968,18 +1109,81 @@ function healBy(src, t, n, why) {
   let k = n;
   if (src && src.side === 'pc') {
     if (src && hasMod(src, 'healPlus')) k += 1;
+    if (src && hasMod(src, 'healSpell')) k += modSum(src, 'healSpell');
     if (src && hasMod(src, 'healBonusRound') && !src.usedRound.has('mistletoe')) { src.usedRound.add('mistletoe'); k += 1; }
-    if (src && hasMod(src, 'healTough') && !src.usedRound.has('healTouch')) { src.usedRound.add('healTouch'); addFx(t, { tough: 1 }, 'ownerNextTurn', src, "Healer's Touch"); }
+    if (src && hasMod(src, 'healTough')) {
+      if (!(t.fx || []).some(f => f.label === "Healer's Touch")) addFx(t, { tough: 1, healTouch: true }, 'ownerNextTurn', src, "Healer's Touch");
+    }
   }
   gainLife(t, k, why || (src ? `${src.name}` : 'heal'));
 }
-function dmgNoRoll(t, n, why, o = {}) { if (!t || t.life <= 0) return; const k = damage(t, n, { byHero: true, ...o }); log(`${t.name} takes ${k} Damage${why ? ' (' + why + ')' : ''} — ${t.life}/${t.maxLife} Life.`, 'hit'); }
+function dmgNoRoll(t, n, why, o = {}) { if (!t || t.life <= 0) return; return damage(t, n, { byHero: true, why, parts: [[why || 'Damage', n]], ...o }); }
 const mostHurt = list => list.filter(u => u && (u.life > 0 || isDownHero(u))).sort((a, b) => (b.maxLife - b.life) - (a.maxLife - a.life) || a.life - b.life)[0];
 // push (dir 1) / pull (dir -1) one space at a time; stops at creatures and the map edge
+function forceMoveBlocked(src, t, dir) {
+  if (!t || t.life <= 0) return 'dead';
+  if (t.side === 'npc' && npcHas(t, 'unstoppable')) { log(`${t.name} is Unstoppable: it can't be ${dir > 0 ? 'pushed' : 'pulled'}.`, 'play'); return 'unstoppable'; }
+  if (t.fx.some(f => f.immovable)) { log(`${t.name} can't be moved.`, 'muted'); return 'immovable'; }
+  if (isUnshakable(t)) { log(`${t.name} is Unshakable: it can't be pushed.`, 'play'); return 'unshakable'; }
+  if (t.fx.some(f => f.grabbedBy && f.grabbedBy === src?.id)) { log(`${t.name} is Grabbed by ${src.name}: it can't be pushed.`, 'muted'); return 'grabbed'; }
+  return null;
+}
+// Preferred path of up to n steps toward src, stopping at occupied hexes / the map edge, and never entering the caster's hex.
+function pullPathToward(src, t, n) {
+  if (!src || !t || n <= 0) return [];
+  const steps = [];
+  let c = t.c, r = t.r;
+  for (let i = 0; i < n; i++) {
+    const here = { c, r };
+    const d0 = hexDist(src, here);
+    if (d0 <= 1) break;
+    const opts = neighbors(c, r).filter(p => !occupied(p.c, p.r, t) && !(p.c === src.c && p.r === src.r) && hexDist(src, p) === d0 - 1);
+    if (!opts.length) break;
+    const A = cube(src.c, src.r), T = cube(c, r);
+    const line = p => { const P = cube(p.c, p.r); return Math.abs((P[0] - A[0]) * (T[1] - A[1]) - (P[1] - A[1]) * (T[0] - A[0])); };
+    const p = opts.sort((a, b) => line(a) - line(b))[0];
+    steps.push({ c: p.c, r: p.r });
+    c = p.c; r = p.r;
+  }
+  return steps;
+}
+function applyPullSteps(t, path, n) {
+  const k = Math.max(0, Math.min(n, path.length));
+  if (!k) return 0;
+  const dest = path[k - 1];
+  t.c = dest.c; t.r = dest.r;
+  return k;
+}
+async function pullToward(src, t, n, opts = {}) {
+  const blocked = forceMoveBlocked(src, t, -1);
+  if (blocked) return { moved: 0, max: 0, path: [], blocked };
+  const path = pullPathToward(src, t, n);
+  const max = path.length;
+  let chosen;
+  if (opts.dist != null && opts.dist !== '') chosen = Math.max(0, Math.min(max, +opts.dist));
+  else if (opts.auto || !src || src.control === 'npc' || typeof AI_ACTOR !== 'undefined' && AI_ACTOR) {
+    chosen = max;
+    if (max) log(`${t.name} is pulled ${max} space${max > 1 ? 's' : ''} toward ${src.name} (auto: maximum legal distance).`, 'play');
+    else log(`${t.name} can't be pulled (blocked).`, 'play');
+    applyPullSteps(t, path, chosen);
+    if (chosen) narrate('cond', { t, cond: 'pulled' });
+    return { moved: chosen, max, path, auto: true };
+  } else {
+    const buttons = [];
+    for (let i = 0; i <= max; i++) buttons.push({ label: i === 0 ? '0 (stay)' : `${i} space${i > 1 ? 's' : ''}`, value: i, cls: i === max ? 'primary' : '' });
+    const pick = await ask(`${esc(src.name)}: Thorn Whip`, `<p>Pull ${esc(t.name)} how far toward you? Along the path, up to ${max} space${max === 1 ? '' : 's'} (0 leaves them where they are; you can't pull into your hex).</p>`, buttons);
+    chosen = (pick == null || pick === '') ? max : Math.max(0, Math.min(max, +pick));
+    if (pick == null || pick === '') log(`${t.name} is pulled ${chosen} space${chosen === 1 ? '' : 's'} toward ${src.name} (auto: maximum legal distance).`, 'play');
+  }
+  const moved = applyPullSteps(t, path, chosen);
+  if (!moved) log(`${t.name} is not pulled.`, 'muted');
+  else log(`${t.name} is pulled ${moved} space${moved > 1 ? 's' : ''}.`, 'play');
+  if (moved) narrate('cond', { t, cond: 'pulled' });
+  return { moved, max, path, auto: false };
+}
 function pushUnit(src, t, n, dir) {
   if (!t || t.life <= 0) return; let moved = 0;
-  if (t.side === 'npc' && npcHas(t, 'unstoppable')) { log(`${t.name} is Unstoppable: it can't be ${dir > 0 ? 'pushed' : 'pulled'}.`, 'play'); return; }
-  if (t.fx.some(f => f.immovable)) { log(`${t.name} can't be moved.`, 'muted'); return; }
+  if (forceMoveBlocked(src, t, dir)) return;
   for (let i = 0; i < n; i++) {
     const d0 = hexDist(src, t);
     if (dir < 0 && d0 <= 1) break;
@@ -993,29 +1197,112 @@ function pushUnit(src, t, n, dir) {
   if (moved) narrate('cond', { t, cond: dir > 0 ? 'pushed' : 'pulled' });
 }
 // returns the Damage actually dealt (after Hardened / Unbreakable / Unyielding). o: { crit, fire, byHero }
+// v1.13.1 / v1.15.1: preview (Apply button) and damage() share this, so the number on the button is the Damage actually dealt.
+// Hardened / Unbreakable / Unyielding are monster abilities (not a PC level cap). apply=false is a dry run for the preview.
+function mitigateHit(t, n, o = {}, apply = false) {
+  const parts = [];
+  if (!t || t.side !== 'npc' || n <= 0) return { n, parts };
+  if (npcHas(t, 'hardened') && n >= 2) { n -= 1; parts.push(['Hardened', -1]); if (apply) log(`Hardened (${t.name}): the hit deals 1 less Damage (${n}).`, 'play'); }
+  const ub = npcAbil(t, 'unbreakable'), floor = o.save ? 0 : (C.minHitDamage ?? 1);
+  // v1.9 USER RULE: a hit always deals at least 1 Damage. Unbreakable now REDUCES the hit to 1 (it used to cancel it: 0 Damage).
+  if (ub && n >= 3 && o.byHero !== false && (t.ubUsed || 0) < ub) {
+    const to = Math.max(1, floor);
+    parts.push([`Unbreakable (${ub - (t.ubUsed || 0)} left)`, to - n]);
+    if (apply) { t.ubUsed = (t.ubUsed || 0) + 1; log(`Unbreakable (${t.name}, ${ub - t.ubUsed} of ${ub} left): the ${n}-Damage hit is reduced to ${to} (minimum Damage rule).`, 'play'); }
+    n = to;
+  }
+  if (npcHas(t, 'unyielding') && !t.usedFight.has('unyielding') && t.life - n <= 0 && t.life >= 2) {
+    parts.push(['Unyielding (once per fight)', (t.life - 1) - n]);
+    if (apply) { t.usedFight.add('unyielding'); log(`Unyielding (${t.name}, once per fight): it stays at 1 Life.`, 'play'); }
+    n = t.life - 1;
+  }
+  return { n, parts };
+}
+function formatDmgMath(parts, adjust, raw, mit, dealt) {
+  const bits = (parts || []).filter(p => p && p[1] != null).map(p => {
+    const name = String(p[0]), n = p[1];
+    if (/[+\-−]\s*\d+\s*$/.test(name)) return name;
+    if (/^Critical$/i.test(name)) return `Critical ${n >= 0 ? '+' : ''}${n}`;
+    return `${name} ${n}`;
+  });
+  if (adjust) bits.push(`${adjust > 0 ? '+' : '−'} ${Math.abs(adjust)} (manual)`);
+  const head = bits.length ? bits.join(' + ').replace(/ \+ − /g, ' − ') : String(raw);
+  const mid = `${head} = ${raw}`;
+  const red = (mit || []).map(p => `${String(p[0]).replace(/ \([^)]* left\)/, '')} ${p[1]}`).join(', ');
+  return red ? `${mid}, ${red} → ${dealt} dealt` : (dealt !== raw ? `${mid} → ${dealt} dealt` : mid);
+}
+function logDamageMath(t, life0, parts, adjust, raw, mit, dealt) {
+  const msg = `Damage: ${formatDmgMath(parts, adjust, raw, mit, dealt)}, ${t.name} ${life0} → ${t.life} Life`;
+  log(msg, 'hit', { k: 'roll', b: msg });   // short log shows the full math, same style as the attack roll line
+}
 function damage(t, n, o = {}) {
   if (n <= 0 || t.life <= 0 || t.dead) return 0;
+  const life0 = t.life, raw = n;
+  let mit = (o.mitigations || []).slice();
   if (t.side === 'npc') {
-    if (npcHas(t, 'hardened') && n >= 2) { n -= 1; log(`Hardened (${t.name}): the hit deals 1 less Damage (${n}).`, 'play'); }
-    const ub = npcAbil(t, 'unbreakable'), floor = o.save ? 0 : (C.minHitDamage ?? 1);
-    // v1.9 USER RULE: a hit always deals at least 1 Damage. Unbreakable now REDUCES the hit to 1 (it used to cancel it: 0 Damage).
-    if (ub && n >= 3 && o.byHero !== false && (t.ubUsed || 0) < ub) { t.ubUsed = (t.ubUsed || 0) + 1; log(`Unbreakable (${t.name}, ${ub - t.ubUsed} of ${ub} left): the ${n}-Damage hit is reduced to ${Math.max(1, floor)} (minimum Damage rule).`, 'play'); n = Math.max(1, floor); }
+    const r = mitigateHit(t, n, o, true); n = r.n; mit = mit.concat(r.parts);
     if ((o.crit || o.fire) && npcHas(t, 'regenerate')) { t.regenStopAt = t.turnCount + 1; log(`${t.name} took a ${o.fire ? 'Fire' : 'Critical'} hit: no Regenerate at the start of its next turn.`, 'muted'); }
-    // v1.9: Unyielding only works while it has 2+ Life (staying at 1 must still cost it at least 1 Damage)
-    if (npcHas(t, 'unyielding') && !t.usedFight.has('unyielding') && t.life - n <= 0 && t.life >= 2) { t.usedFight.add('unyielding'); n = t.life - 1; log(`Unyielding (${t.name}, once per fight): it stays at 1 Life.`, 'play'); }
   }
   t.life = Math.max(0, t.life - n);
   if (G.lifeSeen) G.lifeSeen[t.id] = t.life;
   flashHurt(t);
   if (t.side === 'pc') unhide(t, 'took Damage');
+  if (!o.noLog) logDamageMath(t, life0, o.parts || [[o.why || 'Damage', raw]], o.adjust || 0, raw, mit, n);
   if (t.life === 0) {
     if (isDownHero(t)) { t.downRounds = C.dying.roundsToHeal; t.downHits = 0; t.downRound = G.round;
       log(`${t.name} is Down! (0 Life — the party has ${C.dying.roundsToHeal} rounds to heal them; ${C.dying.hitsToDie} enemy hits kill them)`, 'down'); }
     else log(`${t.name} is down!`, 'down');
     if (HOLD.n) HOLD.downs.push(t); else narrate('down', { t });
   } else if (t.side === 'npc') checkBloodied(t);
+  // Q106: Lifeward Pendant — after a hero takes Damage, offer the reaction (flushed by flushAfterDamage).
+  if (n > 0 && t.side === 'pc' && !t.comp && !o.skipLifeward && !(G && G._lifewardQuiet)) {
+    (G._afterDmg = G._afterDmg || []).push({ t, dealt: n });
+  }
   return n;
 }
+async function offerLifeward(t, dealt, opts = {}) {
+  if (!t || t.side !== 'pc' || t.comp) return [];
+  if (G && G._lifewardQuiet) return [];
+  const cfg = C.lifeward || {};
+  const range = cfg.range != null ? cfg.range : 5;
+  const healN = cfg.heal != null ? cfg.heal : 1;
+  const includeSelf = cfg.includeSelf !== false;
+  const autoNpc = cfg.autoNpcWhenWounded !== false;
+  const played = [];
+  if (dealt != null && !(dealt > 0)) return played;
+  if (t.life >= t.maxLife && !isDownHero(t)) return played;
+  const holders = (typeof liveHeroes === 'function' ? liveHeroes() : (G.heroes || [])).filter(x => x && !x.comp && x.life > 0);
+  for (const wielder of holders) {
+    if (!has(wielder, 'WIZ-EQP-08')) continue;
+    if (!canUseReaction(wielder)) continue;
+    if (!includeSelf && wielder === t) continue;
+    const d = wielder === t ? 0 : dist(wielder, t);
+    if (d > range) continue;
+    const auto = !!(opts.auto || (autoNpc && (wielder.control === 'npc' || AI_ACTOR)));
+    const wounded = t.life < t.maxLife || isDownHero(t);
+    let yes = false;
+    if (auto) yes = wounded;
+    else {
+      const body = `${esc(t.name)} took Damage (${t.life}/${t.maxLife}). ${esc(wielder.name)}: use <b>Lifeward Pendant</b> to heal ${esc(t.name)} 1?`;
+      yes = await askAs(wielder, () => ask('Lifeward Pendant', `${cardImg('WIZ-EQP-08', 'small')}<p>${body}</p>`, [{ label: 'Use Lifeward Pendant', value: true, cls: 'primary' }, { label: 'No', value: false }]));
+    }
+    if (!yes) continue;
+    spendReaction(wielder, 'Lifeward Pendant');
+    log(`${wielder.name} uses Lifeward Pendant: ${t.name} heals ${healN}.`, 'play');
+    if (G) G._lifewardQuiet = true;
+    try { healBy(wielder, t, healN, `Lifeward Pendant (${wielder.name})`); }
+    finally { if (G) G._lifewardQuiet = false; }
+    played.push(wielder.id);
+  }
+  return played;
+}
+async function flushAfterDamage(opts = {}) {
+  const evs = ((G && G._afterDmg) || []).splice(0);
+  const out = [];
+  for (const ev of evs) out.push(...(await offerLifeward(ev.t, ev.dealt, opts)));
+  return out;
+}
+
 function offGuard(m, attacker) {
   if (!m || m.side !== 'npc' || m.life <= 0) return false;
   if (m.fx.some(f => f.offGuard)) return true;
@@ -1025,7 +1312,83 @@ function offGuard(m, attacker) {
   return !G.acted.has(m.id);
 }
 function fxSum(u, k) { return u.fx.reduce((a, f) => a + (typeof f[k] === 'number' ? f[k] : 0), 0); }
-function effSpeed(u) { if (u.fx.some(f => f.speedZero)) return 0; return Math.max(0, u.stats.speed + fxSum(u, 'speed')); }
+function isProne(u) { return !!(u && (u.fx || []).some(f => f.prone)); }
+function hasDoubleSpeedGear(u) { return !!(u && u.side === 'pc' && !u.comp && cardsOf(u).some(id => FX[id]?.doubleSpeed)); }
+function hasSpeedBoost(u) { return !!(u && (u.fx || []).some(f => f.speedBoost)); }
+// Final Speed rule: add flat bonuses first, then each of Traveler's Boots, Dash, and Speed Boost doubles. No cap.
+function speedDoubleCount(u) {
+  let n = 0;
+  if (hasDoubleSpeedGear(u)) n++;
+  if (u && u.dashed) n++;
+  if (hasSpeedBoost(u)) n++;
+  return n;
+}
+function speedDoubledOnce(u) { return speedDoubleCount(u) > 0; }
+function flatSpeed(u) { return Math.max(0, (u.stats?.speed || 0) + fxSum(u, 'speed')); }
+function effSpeed(u) {
+  if ((u.fx || []).some(f => f.speedZero)) return 0;
+  let sp = flatSpeed(u);
+  for (let i = 0; i < speedDoubleCount(u); i++) sp *= 2;
+  if (isProne(u)) sp = Math.floor(sp / 2);
+  return sp;
+}
+function isUnshakable(t) { return !!(t && ((typeof hasFlag === 'function' && hasFlag(t, 'unshakable')) || (t.fx || []).some(f => f.unshakable))); }
+function applyProne(t, src) {
+  if (!t || (t.life <= 0 && !(typeof isDownHero === 'function' && isDownHero(t)))) return;
+  if (isUnshakable(t)) { log(`${t.name} is Unshakable: it can't be knocked Prone.`, 'play'); return; }
+  if (isProne(t)) return;
+  addFx(t, { prone: true }, 'bearerEndNextTurn', src || t, 'Prone');
+  log(`${t.name} is Prone: Speed is halved (round down) and melee attacks against ${t.name} have Advantage until the end of ${t.name}'s next turn.`, 'play');
+}
+// Advantage did not already exist in the engine. Roll the attack d6 twice and keep the higher.
+// A natural 6 on the kept die is a crit. Current source: melee vs a Prone target.
+function advantageReason(kind, target) {
+  if (kind === 'melee' && isProne(target)) return 'Prone';
+  return null;
+}
+function rollAttackDice(A, target, opt = {}) {
+  if (!A) return null;
+  const why = advantageReason(A.kind, target);
+  const forcedSingle = opt.d6 != null && opt.d6b == null && !opt.d6s;
+  if (!why || forcedSingle) {
+    A.advantage = null;
+    A.d6s = null;
+    A.d6 = opt.d6 != null ? opt.d6 : roll(C.combat.die);
+    return A.d6;
+  }
+  A.advantage = why;
+  const a = opt.d6s ? opt.d6s[0] : (opt.d6 != null ? opt.d6 : roll(C.combat.die));
+  const b = opt.d6s ? opt.d6s[1] : (opt.d6b != null ? opt.d6b : roll(C.combat.die));
+  A.d6s = [a, b];
+  A.d6 = Math.max(a, b);
+  return A.d6;
+}
+function formatAttackRoll(A) {
+  if (!A || A.d6 == null) return '';
+  if (A.advantage && A.d6s && A.d6s.length >= 2) {
+    return `d6 ${A.d6s[0]}, ${A.d6s[1]} keep ${A.d6} + ${A.atkTotal} = ${A.d6 + A.atkTotal}${formatAtkMathNote(A)} Advantage (${A.advantage})`;
+  }
+  return `d6 ${A.d6} + ${A.atkTotal} = ${A.d6 + A.atkTotal}${formatAtkMathNote(A)}`;
+}
+function formatNpcAttackDice(rollA, parts, tot) {
+  const p = parts.map(x => `${x[1] < 0 ? '−' : '+'} ${Math.abs(x[1])}${x[0] !== 'Attack' ? ` (${x[0]})` : ''}`).join(' ');
+  if (rollA && rollA.advantage && rollA.d6s && rollA.d6s.length >= 2) {
+    return `d6 ${rollA.d6s[0]}, ${rollA.d6s[1]} keep ${rollA.d6} ${p} = ${tot} Advantage (${rollA.advantage})`;
+  }
+  return `d6 ${rollA ? rollA.d6 : tot} ${p} = ${tot}`;
+}
+function formatAtkMathNote(A) {
+  if (!A) return '';
+  const notes = [];
+  if (A.mods && A.mods.atk && (A.played || []).length) {
+    const n = A.mods.atk;
+    notes.push(`${n >= 0 ? '+' : ''}${n} ${A.played.join(', ')}`);
+  }
+  for (const p of (A.parts || [])) {
+    if (p && /^Charge/.test(String(p[0]))) notes.push(`${p[1] >= 0 ? '+' : ''}${p[1]} ${p[0]}`);
+  }
+  return notes.length ? ` (${notes.join(', ')})` : '';
+}
 // v1.7 USER DECISION (2026-10-18): the Pinned condition is removed from the game (CONFIG.pinned = false).
 // Cards that used to Pin (Pounce, Snare, Barbed Arrows, Pinning Volley, Vine Snare, Nature's Ally, the pin spells) skip the Pin part
 // until Malcom and David's rewritten deck data lands (then rerun tools/build_data.py).
@@ -1034,12 +1397,40 @@ function weaken(t, by, src) {
   t.fx = t.fx.filter(f => !f.weakened); addFx(t, { atk: -1, weakened: true }, 'bearerEndNextTurn', by, `${src || 'Weakened'}: -1 Attack`);
   log(`${t.name} gets -1 Attack until the end of its next turn${src ? ` (${src})` : ''}.`, 'play'); narrate('cond', { t, cond: 'weakened' });
 }
+// v1.14 §19 Grab (Iron Grip): the target can't move until the start of the grabber's next turn; ends when they are no longer adjacent
+function releaseGrabs() { if (!G) return; units().forEach(t => { const g = t.fx.find(f => f.grabbedBy); if (!g) return; const by = byId(g.grabbedBy);
+  if (!by || by.life <= 0 || !adjacent(by, t)) { t.fx = t.fx.filter(f => f !== g); log(`${t.name} is no longer Grabbed.`, 'muted'); } }); }
+const grabbable = h => liveMonsters().filter(m => adjacent(m, h) && !isGiant(m) && !m.fx.some(f => f.grabbedBy));
+function oppositeHex(h, t) { const k = NB[t.r & 1].findIndex(([dc, dr]) => t.c + dc === h.c && t.r + dr === h.r); if (k < 0) return null;
+  const [dc, dr] = NB[t.r & 1][(k + 3) % 6], p = { c: t.c + dc, r: t.r + dr }; return inMap(p.c, p.r) && !occupied(p.c, p.r, h) ? p : null; }
+const backstabbable = h => liveMonsters().filter(m => adjacent(m, h) && !isGiant(m) && oppositeHex(h, m));
+const flanking = (h, t) => adjacent(h, t) && liveHeroes().some(a => a !== h && !a.comp && adjacent(a, t) && hexDist0(a, h) === 2);
 const pinSkipped = (who, src) => log(`${src ? src + ': ' : ''}the Pin part is skipped — Pinned was removed from the game (card being rewritten).`, 'muted');
 function effTough(u) {
   let t = u.stats.tough + fxSum(u, 'tough');
-  if (u.side === 'pc') G.heroes.forEach(h => { if (h !== u && h.life > 0 && hasFlag(h, 'guardian') && adjacent(h, u)) t += 1; });
+  const reactFx = (u.fx || []).filter(f => f.reactionTough && f.tough).reduce((s, f) => s + (f.tough || 0), 0);
+  if (u.side === 'pc') {
+    let aura = 0;
+    G.heroes.forEach(h => {
+      if (h !== u && h.life > 0 && hasFlag(h, 'guardian') && adjacent(h, u)) aura += 1;
+      if (h !== u && h.life > 0 && hasFlag(h, 'kiteAura') && adjacent(h, u)) aura += 1;
+    });
+    const cap = (u.level != null && C.statCap && C.statCap[u.level] != null) ? C.statCap[u.level] : null;
+    if (cap != null && !u.comp) {
+      const base = (typeof levelBase === 'function' ? (levelBase(u.type, u.level, u.style) || {}).tough : 0) || 0;
+      const already = Math.max(0, (u.stats.tough || 0) - base);
+      aura = Math.min(aura, Math.max(0, cap - already));
+    }
+    t += aura;
+    if (hasFlag(u, 'battleMage') && liveMonsters().some(m => hexDist(u, m) <= 1)) {
+      const cap = (u.level != null && C.statCap && C.statCap[u.level] != null) ? C.statCap[u.level] : null;
+      const base = (typeof levelBase === 'function' ? (levelBase(u.type, u.level, u.style) || {}).tough : 0) || 0;
+      const already = Math.max(0, (u.stats.tough || 0) - base);
+      if (cap == null || already < cap) t += 1;
+    }
+  }
   if (u.side === 'pc' && G.heroes.some(h => h !== u && h.life > 0 && hasFlag(h, 'auraTough') && dist(h, u) <= 1)) t += 1; // Defender's Vow (Aura 1)
-  if (u.side === 'npc' && G.monsters.some(w => w !== u && w.life > 0 && npcAbil(w, 'aura') && npcAbil(w, 'aura').kinds.includes(u.kind) && dist(w, u) <= npcAbil(w, 'aura').radius)) t += 1; // Warchief (Aura 2)
+  if (u.side === 'npc' && G.monsters.some(w => w !== u && w.life > 0 && npcAbil(w, 'aura') && npcAbil(w, 'aura').tough && npcAbil(w, 'aura').kinds.includes(u.kind) && dist(w, u) <= npcAbil(w, 'aura').radius)) t += 1; // old Warchief aura (+1 Toughness); v1.18 Warchief is +1 Attack instead
   return Math.max(0, t);
 }
 function usedOnce(u, key, per) { return per === 'fight' ? u.usedFight.has(key) : u.usedRound.has(key); }
@@ -1048,15 +1439,18 @@ function markUsed(u, key, per) { (per === 'fight' ? u.usedFight : u.usedRound).a
 // ---- engine API handed to keywords.js ----
 const E = {
   get G() { return G; }, log, pinSkipped: (t, src) => pinSkipped(t, src), weaken: (t, by, src) => weaken(t, by, src), narrate: (k, d) => narrate(k, d), roll: () => roll(C.combat.die), addFx, hide, poison, heal, adjacent, dist, engaged, isHidden, offGuard, byId,
-  liveHeroes: () => liveHeroes(), liveMonsters: () => liveMonsters(), weaponsOf, weapon: weaponOf, hasFlag, hasMod,
+  liveHeroes: () => liveHeroes(), liveMonsters: () => liveMonsters(), weaponsOf, weapon: weaponOf, hasFlag, hasMod, effSpeed, isProne, applyProne, isUnshakable, speedDoubledOnce, flatSpeed,
   ask, evalAttack: () => evalAttack(),
-  healBy, dmgNoRoll, mostHurt, push: pushUnit, helpHeroes: () => helpHeroes(), isFire: card => isFireCard(card),
+  healBy, dmgNoRoll, mostHurt, push: pushUnit, pullToward, pullPathToward, helpHeroes: () => helpHeroes(), isFire: card => isFireCard(card),
+  isInvisible, isConcealed, canSee, isFlying, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerLifeward, flushAfterDamage,
   resistStun: t => { if (t.side !== 'npc') return false; if (npcHas(t, 'unstoppable')) { log(`${t.name} is Unstoppable: it can't be stunned.`, 'play'); return true; }
     const ub = npcAbil(t, 'unbreakable'); if (ub && (t.ubUsed || 0) < ub) { t.ubUsed = (t.ubUsed || 0) + 1; log(`Unbreakable (${t.name}, ${ub - t.ubUsed} of ${ub} left): the stun is cancelled.`, 'play'); return true; } return false; }, isDown: (h, id) => h.spellDown?.has(id),
-  pickAlly: (h, range, title) => pickAlly(h, range, title), flipAllUp: h => flipAllUp(h), flipOneUp: h => flipOneUp(h),
+  pickAlly: (h, range, title) => pickAlly(h, range, title), flipAllUp: h => flipAllUp(h), flipOneUp: (h, id) => flipOneUp(h, id),
   castSpell: (h, id, o) => castSpell(h, id, o), useOneAction: h => useOneAction(h), mark: (h, t) => markEnemy(h, t), placeSnare: (h, n) => placeSnare(h, n),
   terrain: (h, t, type, radius, until) => addTerrain(h, t, type, radius, until), reactMove: (h, n) => reactMove(h, n, false, 'Reaction move'), counterShot: (h, m) => counterShot(h, m),
   addAttackToken: (h, tok) => h.attacks.push({ uid: uid(), ...tok }),
+  resolveAnOpening: (h, m, o) => resolveAnOpening(h, m, o),
+  effSpeed: u => effSpeed(u), grabbable: h => grabbable(h), backstabbable: h => backstabbable(h), oppositeHex: (h, t) => oppositeHex(h, t), afterMove: u => afterMove(u),
   attackMode: (h, mode, card) => {
     const replace = !mode.add;
     if (replace) { if (ACT_ON()) useOneAction(h); else h.attacks = h.attacks.filter(t => t.kind !== 'normal'); }   // v1.9: replaces ONE of your attacks
@@ -1068,10 +1462,11 @@ const E = {
     G.groups[group] = [];
     log(`${mode.label}: ${n} attack${n === 1 ? '' : 's'}${mode.distinct ? ' (different enemies)' : ''}${replace ? ' — replaces your normal attack' : ''}.`, 'play');
   },
-  pickUnit: async (title, list) => list.length <= 1 ? list[0] : byId(await ask(title, '', list.map(u => ({ label: esc(u.name), value: u.id, cls: 'primary' })))),
-  pickUnits: (title, list, max) => new Promise(res => {
+  pickUnit: async (title, list, who) => list.length <= 1 ? list[0] : (who && mapPickOK(who)) ? ((await pickOnMap(title, list, 1, who)) || [])[0] : byId(await ask(title, '', list.map(u => ({ label: esc(u.name), value: u.id, cls: 'primary' })))),
+  pickUnits: (title, list, max, who) => new Promise(res => {
     if (list.length <= max) return res(list);
     if (AI_ACTOR) return res([...list].sort((a, b) => a.life - b.life || dist(AI_ACTOR, a) - dist(AI_ACTOR, b)).slice(0, max));
+    if (who && mapPickOK(who)) return pickOnMap(title, list, max, who).then(r => res(r && r.length ? r : list.slice(0, max)));
     const m = modal(`<h3>${esc(title)}</h3><div class="ask-body">${list.map(u => `<label class="chk"><input type="checkbox" value="${u.id}"> ${esc(u.name)} (${u.life}/${u.maxLife})</label>`).join('')}</div><div class="btnrow"><button class="primary" id="pk">OK</button></div>`, 'ask');
     $$('input', m).forEach(i => i.onchange = () => { const on = $$('input:checked', m); if (on.length > max) i.checked = false; });
     $('#pk', m).onclick = () => { const ids = $$('input:checked', m).map(i => i.value); m.remove(); res(ids.length ? ids.map(byId) : list.slice(0, max)); };
@@ -1093,7 +1488,7 @@ function buildEncounter(nHeroes, level) {
     while (true) {
       const opts = pool.filter(m => m.ep <= left && (used[m.name] || 0) < m.qty);
       if (!opts.length) break;
-      const m = opts[Math.floor(Math.random() * opts.length)]; list.push(m); used[m.name] = (used[m.name] || 0) + 1; left -= m.ep;
+      const m = opts[Math.floor(rnd() * opts.length)]; list.push(m); used[m.name] = (used[m.name] || 0) + 1; left -= m.ep;
     }
     if (budget - left > bestEp) { best = list; bestEp = budget - left; }
     if (left === 0) break;
@@ -1102,14 +1497,16 @@ function buildEncounter(nHeroes, level) {
 }
 function baseUnit(extra) { return { fx: [], poison: 0, turnCount: 0, usedFight: new Set(), usedRound: new Set(), ...extra }; }
 function makeHero(ch, i) {
+  ch = { ...ch, equipment: (ch.equipment || []).filter(id => CARD[id]), abilities: (ch.abilities || []).filter(id => CARD[id]), powerups: (ch.powerups || []).filter(id => CARD[id]) };   // v1.18: older saves may name a card id that no longer exists — skip it instead of crashing
   const type = ch.type || typeOfStyle(ch.style);
   const base = levelBase(type, ch.level, ch.style), b = cardBonuses([...ch.equipment, ...ch.abilities]);
+  if (C.v114 && C.statCap[ch.level] != null) Object.keys(b).forEach(k => { if (b[k] > C.statCap[ch.level]) b[k] = C.statCap[ch.level]; });   // v1.14 §19: the L1 +2 cap (Equipment + Abilities) also caps Toughness
   const s = {}; Object.keys(base).forEach(k => s[k] = base[k] + b[k]);
   return baseUnit({ id: 'h' + i, side: 'pc', name: ch.name, owner: ch.owner, charId: ch.id, control: ch.control === 'npc' ? 'npc' : 'user', style: ch.style, type, level: ch.level, classCard: ch.classCard,
     cards: { equipment: [...ch.equipment], abilities: [...ch.abilities] }, picks: C.picks[type][ch.level],
     stats: s, life: s.life, maxLife: s.life, deck: shuffle(ch.powerups.filter(id => !REMOVED.has(id))), hand: [], discard: [], playsUsed: 0, preplays: 0, attacks: [], thrown: {}, moveLeft: 0, freeMove: 0,
-    spells: [...(ch.spells || [])].filter(id => CARD[id] && !REMOVED.has(id)), spellDown: new Set(), spellSpent: new Set(), extraCasts: 0, freeCasts: 0, castThisTurn: false,
-    lohLeft: ch.style === 'Paladin' ? 1 + modSum({ side: 'pc', cards: { equipment: ch.equipment, abilities: ch.abilities } }, 'lohUses') : 0 });
+    spells: [...(ch.spells || [])].filter(id => CARD[id] && !REMOVED.has(id)), spellDown: new Set(), spellSpent: new Set(), spellFlip: {}, extraCasts: 0, freeCasts: 0, castThisTurn: false,
+    lohLeft: ch.style === 'Paladin' ? (C.classFeatures?.layOnHands === false ? 0 : 1) + modSum({ side: 'pc', cards: { equipment: ch.equipment, abilities: ch.abilities } }, 'lohUses') : 0 });
 }
 // Companion tokens (Druid Wolf, Ranger Hawk): move on their hero's turn, never in the initiative order
 function makeComp(h, kind, i) {
@@ -1176,7 +1573,7 @@ function placeArea(list, area) {
 }
 function startTable() {
   UNDO.stack = []; UI.open.clear();
-  const chars = store.seats.map(id => store.characters.find(c => c.id === id)).filter(c => c && isPlayable(c.style));
+  const chars = [...store.seats.map(id => store.characters.find(c => c.id === id)), ...(MP.extraChars ? MP.extraChars() : [])].filter(c => c && isPlayable(c.style)).slice(0, C.maxHeroes || 99);
   if (!chars.length) { showLobby(); return; }
   const lvl = Math.max(...chars.map(c => c.level));
   const budget = C.epBudget(chars.length, lvl);
@@ -1193,7 +1590,15 @@ function startTable() {
   units().forEach(u => { u.c = -9; u.r = -9; });
   const SB = cells => cells && cells.map(([c, r]) => { const p = fromBase(c, r); return [p.c, p.r]; }), K = n => Math.round(n * GK);
   placeStart(G.heroes, SB(G.map.heroStart)) || placeLine(G.heroes, K(8), [K(6), K(11)]);
-  G.comps.forEach(c => { const h = compOwner(c); const p = neighbors(h.c, h.r).sort((a, b) => a.c - b.c).find(p => !occupied(p.c, p.r, c)) || { c: h.c - 1, r: h.r }; c.c = p.c; c.r = p.r; });
+  G.comps.forEach(c => {
+    const h = compOwner(c);
+    const range = (C.companion && C.companion.placeRange) || 3;
+    const spots = (typeof hexesWithin === 'function' ? hexesWithin(h, range) : neighbors(h.c, h.r))
+      .filter(p => inMap(p.c, p.r) && !occupied(p.c, p.r, c) && !(p.c === h.c && p.r === h.r))
+      .sort((a, b) => hexDist(h, a) - hexDist(h, b) || a.c - b.c || a.r - b.r);
+    const p = spots[0] || { c: h.c - 1, r: h.r };
+    c.c = p.c; c.r = p.r;
+  });
   if (enc.custom && enc.area !== 'east') placeArea(G.monsters, enc.area); else placeStart(G.monsters, SB(G.map.monStart)) || (enc.custom ? placeArea(G.monsters, enc.area) : placeLine(G.monsters, K(16), [K(4), K(13)]));
   fitGiants();
   log(`Encounter: ${G.monsters.map(m => m.name).join(', ')} — ${enc.ep}/${enc.budget} EP (${enc.custom ? "DM's encounter" : store.pool}).`);
@@ -1225,8 +1630,32 @@ async function fireTriggers(h, on, x = {}) {
 }
 
 // ---- initiative (LOCKED: 1d6 + Speed each; Quick Reflexes pause) ----
+function isBarbarian(h) {
+  return !!(h && h.side === 'pc' && !h.comp && (h.style === 'Barbarian' || h.classCard === 'BAR-CLS-01'));
+}
+// v1.18 (user 12/11): no Rage toggle or state anywhere. A card that says "while Raging" is simply always on (CONFIG.ragingConditionAlwaysOn); heroes get no class-level Rage bonus (CONFIG.barbarianRage = false).
+function ragingCond(h) { return !!(h && C.ragingConditionAlwaysOn !== false); }
+function isRaging(h) { return !!(h && (h.raging || (h.fx || []).some(f => f.raging))); }
+function isOwnedByMe(h) {
+  if (!h || h.side !== 'pc') return false;
+  const me = store.current;
+  return !!(me && h.owner && h.owner === me && h.control !== 'npc');
+}
+function startRage(h, why) {
+  if (C.barbarianRage === false) return;   // v1.18: no class-level Rage state at all
+  if (!h || h.comp || (h.life <= 0 && h.dead)) return;
+  if (isRaging(h)) return;
+  h.raging = true;
+  addFx(h, { raging: true }, 'fight', h, 'Raging');
+  log(`${h.name} is Raging${why ? ' (' + why + ')' : ''} — melee hits and hits against ${h.name} deal +1 Damage.`, 'play');
+}
+function ensureBattleRage() {
+  if (C.barbarianRage === false) return;   // v1.18: the Rage line was removed from the Barbarian class card (user 12/6, 'for now')
+  (G.heroes || []).forEach(h => { if (isBarbarian(h) && (h.life > 0 || isDownHero(h))) startRage(h, 'Barbarians are always Raging in battle'); });
+}
 async function startBattle() {
   UNDO.stack = []; HOLD.n = 0; HOLD.downs.length = 0; window.NARR?.stop(); applySettings();
+  (G.heroes || []).forEach(h => resetSpellsForBattle(h)); // Q101: all spells face up at battle start
   G.phase = 'battle'; G.round = 1; G.busy = true; G.heals = []; G.unexplained = []; G.laUsed = []; syncLife();
   G.laPool = laPoolSize(); G.laDamaging = 0; G.laRound = 0;
   G.monsters.forEach(m => { const own = npcAbil(m, 'ownPool'); if (own) m.laLeft = own; });
@@ -1255,7 +1684,7 @@ async function startBattle() {
     log(`${h.name} plays ${CARD[id].name}.`, 'play');
     for (const op of FX[id].do) await KW.run(E, { h, card: CARD[id] }, op);
   }
-  const list = units().filter(u => !u.comp).map(u => ({ u, sp: effSpeed(u), rnd: Math.random() })); // companions act on their owner's turn
+  const list = units().filter(u => !u.comp).map(u => ({ u, sp: effSpeed(u), rnd: rnd() })); // companions act on their owner's turn
   list.sort((a, b) => {
     if (b.u.initRoll !== a.u.initRoll) return b.u.initRoll - a.u.initRoll;
     const alertA = a.u.side === 'pc' && hasMod(a.u, 'winInitTiesVsEnemies'), alertB = b.u.side === 'pc' && hasMod(b.u, 'winInitTiesVsEnemies');
@@ -1265,6 +1694,7 @@ async function startBattle() {
   G.order = list.map(x => x.u.id);
   log(`Initiative (1d6 + Speed): ${list.map(x => `${x.u.name} ${x.u.initRoll}`).join(', ')}.`, 'sys');
   log('— Round 1 —', 'round');
+  ensureBattleRage();
   G.busy = false; G.turn = -1; await nextTurn();
 }
 async function chooseQuarry(h) {
@@ -1298,7 +1728,7 @@ async function nextTurn() {
     G.turn++;
     if (G.turn >= G.order.length) {
       G.turn = 0; G.round++; G.acted = new Set(); log(`— Round ${G.round} —`, 'round');
-      units().forEach(u => { u.blockUsed = false; u.plateUsed = false; u.riposteUsed = 0; u.usedRound = new Set(); });
+      units().forEach(u => { u.blockUsed = false; u.plateUsed = false; u.usedRound = new Set(); u.fx = (u.fx || []).filter(f => f.until !== 'endRound'); });
     }
     const u = current(); if (u && u.life > 0) break;
     if (u && isDownHero(u) && G.round > (u.downRound ?? 0) && !G.acted.has(u.id)) {   // Dying: one of the 3 rounds passes at the Down hero's turn
@@ -1312,12 +1742,13 @@ async function nextTurn() {
   u.turnCount++; G.tick = (G.tick || 0) + 1;
   units().forEach(x => x.fx = x.fx.filter(f => !(f.owner === u.id && f.until === 'ownerNextTurn')));
   for (const [k, t] of [...G.terrain]) if (t.owner === u.id && t.until === 'ownerNextTurn') G.terrain.delete(k);
+  releaseEntangleWhenAreaEnds(u);
   G.atk = null;
   log(`${u.name}'s turn${u.side === 'pc' ? ` (${u.owner})` : ''}.`, 'turn');
   // Poisoned N: 1 Damage at the start of its turn, then N - 1
   if (u.poison > 0) {
-    log(`${u.name} takes 1 poison Damage (Poisoned ${u.poison}).`, 'hit');
-    damage(u, 1); u.poison--;
+    damage(u, 1, { parts: [['Poison', 1]], why: 'Poison' }); u.poison--;
+    await flushAfterDamage();
     if (checkEnd()) return;
     if (u.life <= 0) { G.acted.add(u.id); renderTable(); await sleep(150); return nextTurn(); }
   }
@@ -1325,11 +1756,14 @@ async function nextTurn() {
   if (u.side === 'npc' && u.life > 0 && terrainAt(u)?.type === 'thorns' && !npcHas(u, 'flies')) { u.thornTurn = u.turnCount; dmgNoRoll(u, 1, 'Thorns'); if (checkEnd()) return; if (u.life <= 0) { G.acted.add(u.id); renderTable(); await sleep(150); return nextTurn(); } }
   if (u.side === 'pc') heroTurnStart(u);
   u.moveLeft = effSpeed(u);
+  applyDazeSkip(u);
   if (u.side === 'pc') {
     if (u.drawStarted) refillPU(u); else u.drawStarted = true;   // v1.13 note 9: the opening hand is already full on the first turn
-    u.playsUsed = u.preplays || 0; u.preplays = 0; u.attackedThisTurn = false; u.cleaveUsed = false;
+    u.playsUsed = u.preplays || 0; u.preplays = 0; u.attackedThisTurn = false; u.cleaveUsed = false; u.twiceUsed = false;
     u.attacks = [{ uid: uid(), kind: 'normal', label: 'Normal attack' }]; u.acts = []; syncNormals(u);   // v1.9: Fighters 2-3 attacks at L2-L3
+    if (compOf(u, 'wolf')) u.attacks.push({ uid: uid(), kind: 'wolf', label: '🐺 Wolf melee attack', mode: { kind: 'melee', label: 'Wolf bite', wolf: true } });   // v1.21 DRU-ABL-01: Wolf attacks every turn even if you attack
     if (hasFlag(u, 'quarry') && (!u.quarry || byId(u.quarry).life <= 0)) await asHero(u, () => chooseQuarry(u));
+    if (C.v114 && hasFlag(u, 'looseIt')) await asHero(u, () => looseIt(u));
     renderTable();
     if (u.control === 'npc') await autoHeroTurn(u);
   } else {
@@ -1339,11 +1773,26 @@ async function nextTurn() {
   }
 }
 // start of a hero's turn: spells flip face up, per-turn spell state resets, auras, companions
+// v1.14 §19 R9 Loose It: at the start of your turn you may: +1 Attack on your melee attacks this turn; enemy melee attacks vs you +1 Attack until your next turn
+async function looseIt(u) {
+  const yes = u.control === 'npc' ? liveMonsters().some(m => dist(m, u) <= effSpeed(u) + 1)
+    : await ask(`${esc(u.name)}: Loose It?`, '<p>Your melee attacks get <b>+1 Attack</b> this turn, and enemy melee attacks against you get <b>+1 Attack</b> until the start of your next turn.</p>', [{ label: 'Loose It!', value: true, cls: 'primary' }, { label: 'Not this turn', value: false }]);
+  if (!yes) return;
+  addFx(u, { meleeAtkBonus: 1 }, 'endTurn', u, 'Loose It'); addFx(u, { looseVsMe: 1 }, 'ownerNextTurn', u, 'Loose It (open to melee)');
+  log(`${u.name} Looses It: +1 Attack on melee attacks this turn; enemy melee attacks get +1 Attack against ${u.name} until the start of their next turn.`, 'play');
+}
 function heroTurnStart(u) {
   if (u.comp) return;
-  const down = [...(u.spellDown || [])].filter(id => !u.spellSpent.has(id));
-  u.spellDown = new Set(u.spellSpent || []);
-  if (down.length) log(`${u.name}'s spells flip face up: ${down.map(id => CARD[id].name).join(', ')}.`, 'muted');
+  resetReaction(u);
+  u.glaiveUsed = false;
+  u.riposteUsed = 0;
+  u.rangedThisTurn = false;
+  u.meleeThisTurn = false;
+  if (isBarbarian(u)) startRage(u, 'Barbarians are always Raging in battle');
+  tickSpellFlips(u);
+  u.flies = hasFlag(u, 'flying');
+  entangleRecheck(u);
+  dazeRecheck(u);
   u.dashed = false; u.castThisTurn = false; u.extraCasts = 0; u.freeCasts = 0; u.empower = false; u.bigArea = false; u.teleportMove = false; u.checkBonus = 0; u.skirmished = false;
   u.sinceTick = u.curTick ?? 0; u.curTick = G.tick;
   // start-of-turn heals (v1.8 audit: these are the ONLY start-of-turn heals for heroes; each names its card)
@@ -1387,7 +1836,7 @@ function checkEnd() {
 // Overgrowth and Thorns cost an enemy (NPC) 2 Speed per space; Hold the Line stops NPCs next to the Warrior.
 function reachable(u, budget) {
   const enemies = u.side === 'pc' ? G.monsters : [...G.heroes, ...(G.comps || [])];
-  const flies = (u.side === 'npc' && npcHas(u, 'flies')) || !!u.flies;
+  const flies = isFlying(u);
   const through = (u.side === 'pc' && (hasMod(u, 'moveThroughEnemies') || u.teleportMove)) || flies;
   const holders = u.side === 'npc' && !(flies && C.npc.fliesIgnoresHoldLine) ? liveHeroes().filter(h => hasFlag(h, 'holdLine')) : [];
   const slowed = u.side === 'npc' && !flies;
@@ -1445,15 +1894,16 @@ function dashBlock(h) {
 }
 function doDash(h) {
   if (dashBlock(h)) return false;
-  const sp = effSpeed(h), add = sp * (C.dash.multiplier - 1);
-  h.dashed = true; h.moveLeft = (h.moveLeft || 0) + add; h.attacks = []; G.atk = null;
-  log(`${h.name} Dashes: gives up the attack to move up to ${C.dash.multiplier} × Speed (${sp * C.dash.multiplier} this turn, ${moveBudget(h)} left). No attack, spell or attack power-up this turn.`, 'play');
+  const spent = Math.max(0, effSpeed(h) - (h.moveLeft || 0));
+  h.dashed = true; h.attacks = []; G.atk = null;
+  h.moveLeft = Math.max(0, effSpeed(h) - spent);
+  log(`${h.name} Dashes: gives up the attack to double Speed (${effSpeed(h)} this turn, ${moveBudget(h)} left). No attack, spell or attack power-up this turn.`, 'play');
   return true;
 }
 const DASHED = 'You Dashed this turn: no attack or spell (only moving and non-attack power-ups).';
 const DASHED_CARD = 'You Dashed this turn: no attack, spell or attack power-up.';
 // Dash rule (user, 2026-10-17): after a Dash no attack, spell or anything that makes/replaces an attack. Other power-ups are fine.
-const DASH_ATTACK_OPS = /"(attackMode|extraAttack|extraCast|castFree|useAction|attack)"/;
+const DASH_ATTACK_OPS = /"(attackMode|extraAttack|extraCast|castFree|useAction|attack|charge)"/;
 const dashBlocksCard = id => { const fx = FX[id] || {}; return DASH_ATTACK_OPS.test(JSON.stringify(fx.do || [])) || DASH_ATTACK_OPS.test(JSON.stringify(fx.activate?.do || [])) || !!fx.activate?.usesAction; };
 // v1.6: why a unit can't move right now (null = it can). Shown in the dock, on the token and as a toast.
 function moveBlockReason(u) {
@@ -1471,7 +1921,7 @@ function moveBlockReason(u) {
 }
 function canDrag(u) {
   if (PICK.react) return PICK.react.id === u.id;
-  if (PICK.area) return false;
+  if (PICK.area || PICK.unit) return false;
   if (G.over) return false;
   if (G.phase === 'setup' || G.freeMove || !C.enforceMoveAndRange) return true;
   if (G.busy || u.life <= 0) return false;
@@ -1482,12 +1932,13 @@ function canDrag(u) {
 }
 function tryMove(u, to) {
   if (PICK.react && PICK.react.id === u.id) { const p = PICK.react.cells.find(x => x.c === to.c && x.r === to.r); if (!p) return `${PICK.react.label}: pick one of the highlighted spaces.`; endPick('react', p); return null; }
+  if (isWall(to.c, to.r)) return 'A wall blocks that space.';
   if (!inMap(to.c, to.r)) return 'Off the map.';
   if (occupied(to.c, to.r, u)) return 'That space is taken.';
   if (isGiant(u) && !fits(u, to.c, to.r)) return `${u.name} is Giant: all 7 of its spaces must be free and on the map.`;
   if (to.c === u.c && to.r === u.r) return null;
   if (u.blinking) { const e = blinkTo(u, to); return e; }
-  if (G.phase === 'setup' || G.freeMove || !C.enforceMoveAndRange) { u.c = to.c; u.r = to.r; afterMove(u); return null; }
+  if (G.phase === 'setup' || G.freeMove || !C.enforceMoveAndRange) { const from = { c: u.c, r: u.r }; u.c = to.c; u.r = to.r; afterMove(u, from); return null; }
   const reach = reachable(u, moveBudget(u)); const cost = reach.get(hk(to));
   if (cost == null) return `Too far: ${u.name} can move ${moveBudget(u)} space${moveBudget(u) === 1 ? '' : 's'} this turn.`;
   let c = cost; const fm = Math.min(u.freeMove || 0, c); u.freeMove -= fm; c -= fm; u.moveLeft -= c;
@@ -1495,14 +1946,30 @@ function tryMove(u, to) {
   if (u.side === 'npc' && G.phase === 'battle') { walkNpc(u, pathTo(reach, u, to)); delete WALK[u.id]; } else { u.c = to.c; u.r = to.r; }
   u.moved = true;
   log(`${u.name} moves ${cost} space${cost === 1 ? '' : 's'}${moveBudget(u) ? ` (${moveBudget(u)} left)` : ''}.`, 'muted');
-  afterMove(u);
+  afterMove(u, prev);
   if (u.side === 'npc' && G.phase === 'battle' && u.life > 0) { G.busy = true; monsterMoved(u, prev).finally(() => { G.busy = false; if (!checkEnd()) renderTable(); }); }
   return null;
 }
-function afterMove(u) {
+function offerChargeAttack(u) {
+  if (!u || u.side !== 'pc') return;
+  const cf = (u.fx || []).find(f => (f.charge || f.charge114) && !(f.charge || f.charge114).done);
+  if (!cf) return;
+  const o = cf.charge || cf.charge114;
+  const moved = hexDist({ c: o.c, r: o.r }, u);
+  const tgt = moved >= 2 && liveMonsters().find(m => adjacent(m, u) && hexDist({ c: o.c, r: o.r }, m) - hexDist(u, m) >= 2);
+  if (tgt) {
+    o.done = true;
+    u.attacks.unshift({ uid: uid(), kind: 'extra', label: `Charge vs ${tgt.name} (+1 Attack)`, fixed: tgt.id, mode: { kind: 'melee', atk: 1, label: 'Charge' } });
+    log(`${u.name} Charges ${moved} spaces into ${tgt.name}: extra melee attack with +1 Attack.`, 'play');
+  }
+}
+function afterMove(u, from) {
+  maybeEntangleEnter(u, from);
+  if (C.v114) releaseGrabs();
+  offerChargeAttack(u);
   if (u.side !== 'pc') return;
   Object.keys(u.thrown).forEach(w => {
-    const all = thrownAt(u, w), keep = all.filter(pos => hexDist(u, pos) > 1), got = all.length - keep.length;
+    const all = thrownAt(u, w), keep = all.filter(pos => hexDist(u, pos) > (C.v114 ? 0 : 1)), got = all.length - keep.length;   // v1.14 §19 QTY: enter the space to get it back
     if (!got) return;
     if (keep.length) u.thrown[w] = keep; else delete u.thrown[w];
     const n = carryOf(w);
@@ -1518,6 +1985,7 @@ const usableW = (h, id) => inHand(h, id) > 0;
 // ---- hero attacks ----
 const noBasic = h => h.type === 'Caster';
 function weaponChoices(h, tok) {
+  if (tok.weaponOnly) { const t2 = { ...tok, weaponOnly: null }; return weaponChoices(h, t2).filter(o => o.v && o.v.split('|')[0] === tok.weaponOnly); }
   const m = tok.mode || {}; const out = [];
   const usable = id => usableW(h, id);
   const melee = weaponsOf(h).filter(id => weaponOf(id).kind === 'melee' && usable(id));
@@ -1525,13 +1993,14 @@ function weaponChoices(h, tok) {
   const multi = m.multi || m.distinct || tok.kind === 'extra';
   const okSlow = id => !(multi && weaponOf(id).slow);
   const basic = !noBasic(h);   // v1.13 note 8: Casters have no basic attack (no cantrips either)
+  if (tok.kind === 'wolf') return [{ v: 'wolf', label: '🐺 Wolf melee attack (from the Wolf, 1d6 + 1, 1 Damage)' }];
   if (m.spell) return [{ v: '', label: m.label }];
   if (m.noWeaponBonus) return [{ v: '', label: m.kind === 'ranged' ? `${m.label} (no weapon bonuses)` : 'Basic / shield (no weapon bonuses)' }];
   if (m.useMeleeWeapon) return melee.map(id => ({ v: id, label: `${CARD[id].name} (thrown)` }));
   if (m.kind === 'melee') { if (!m.oneHand && !m.paired) { if (basic) out.push({ v: '', label: 'Basic Attack' }); } melee.filter(id => (!m.oneHand || weaponOf(id).hands === 1) && (!m.paired || weaponOf(id).paired)).forEach(id => out.push({ v: id, label: CARD[id].name })); return out; }
   if (m.kind === 'ranged') return ranged.filter(okSlow).map(id => ({ v: id, label: CARD[id].name }));
   if (basic) out.push({ v: '', label: 'Basic Attack (melee)' });
-  if (tok.kind === 'normal' && compOf(h, 'wolf')) out.push({ v: 'wolf', label: `🐺 Wolf attacks instead (from the Wolf, 1d6 + 1)` });
+  if (tok.kind === 'normal' && compOf(h, 'mount')) out.push({ v: 'mount', label: `🐴 Mount attacks instead (from the Mount, 1d6 + 1)` });
   melee.forEach(id => { out.push({ v: id, label: CARD[id].name + (weaponOf(id).reach > 1 ? ` (reach ${weaponOf(id).reach})` : '') }); if (weaponOf(id).throwRange) out.push({ v: id + '|throw', label: `${CARD[id].name} (throw, range ${weaponOf(id).throwRange})` }); });
   ranged.filter(okSlow).forEach(id => out.push({ v: id, label: `${CARD[id].name} (range ${weaponOf(id).range}${carryOf(id) > 1 ? `, ${inHand(h, id)} of ${carryOf(id)} left` : ''})` }));
   Object.keys(h.thrown).filter(id => !usableW(h, id)).forEach(id => out.push({ v: '#' + id, label: `${CARD[id].name} — ${carryOf(id) > 1 ? 'all thrown' : 'thrown'}, pick ${carryOf(id) > 1 ? 'one' : 'it'} up first (move into or next to its space)`, disabled: true }));
@@ -1544,7 +2013,7 @@ function attackKind(tok, weapon) {
   if (weapon && weapon.endsWith('|throw')) return 'ranged';
   return weapon ? weaponOf(weapon).kind : 'melee';
 }
-const originOf = (h, A) => (A?.weapon === 'wolf' && compOf(h, 'wolf')) || h;
+const originOf = (h, A) => (isCompWpn(A?.weapon) && compOf(h, A.weapon)) || h;
 const spellRng = (h, r) => r >= 2 ? r + modSum(h, 'spellRange') : r;
 const isSpellA = A => !!(A?.tok?.mode?.spell || (A?.weapon && weaponOf(A.weapon)?.spell));
 // v1.10: Range cap (user): the Longbow is exactly CONFIG.range.longestTotal (10); every other ranged/spell attack stops at capOthers (9)
@@ -1569,7 +2038,7 @@ function applyRangeRule() {
   for (const [id, fx] of Object.entries(FX)) {
     const w = fx.weapon;
     if (w && w.kind === 'ranged') { const v = R.default + (R.weaponBonus?.[id] || 0); if (w.range !== v) { out.push([id, w.range, v]); w.range = v; } }
-    if (w && w.throwRange && w.throwRange !== R.default) { out.push([id, w.throwRange, R.default]); w.throwRange = R.default; }
+    if (w && w.throwRange && !w.ownThrowRange && w.throwRange !== R.default) { out.push([id, w.throwRange, R.default]); w.throwRange = R.default; }
     const sp = fx.spell; if (sp && sp.kind === 'attack' && sp.range && !sp.ownRange && sp.range !== R.default) { out.push([id, sp.range, R.default]); sp.range = R.default; }
     const ops = [...(fx.do || []), ...(fx.activate?.do || [])];
     ops.forEach(op => { if (op[0] === 'attackMode' && op[1]?.kind === 'ranged' && op[1].range && op[1].range !== R.default) { out.push([id, op[1].range, R.default]); op[1].range = R.default; } });
@@ -1579,6 +2048,7 @@ function applyRangeRule() {
 }
 function targetCheck(h, A, t) {
   if (!t || t.life <= 0) return 'Down.';
+  if (isConcealed(t) && !canSee(h, t)) return `${t.name} is ${isInvisible(t) ? 'Invisible' : 'Hidden'} (needs Mage Sight).`;
   if (!A || !A.tok) return 'No attack available.';
   const m = A.tok.mode || {};
   if (A.tok.fixed) return t.id === A.tok.fixed ? null : `This roll is against ${byId(A.tok.fixed)?.name || 'another enemy'}.`;
@@ -1619,14 +2089,21 @@ function targetParts(h, A, parts) {
   const t = A.target && byId(A.target); if (!t) return parts;
   if (h.markId && h.markId === t.id && hasMod(h, 'markAtk')) parts.push(["Hunter's Eye (Marked)", modSum(h, 'markAtk')]);
   if (liveComps().some(c => c.comp === 'hawk' && adjacent(c, t))) parts.push(['Hawk (next to it)', 1]);
+  if (!isCompWpn(A.weapon) && hasFlag(h, 'trackingArrows') && (h.trackedIds || []).includes(t.id)) parts.push(['Tracking Arrows', 1]);   // v1.19 RNG-EQP-11
   const vs = fxSum(t, 'atkVsMe'); if (vs) parts.push([t.fx.filter(f => f.atkVsMe).map(f => f.label).join(', '), vs]);
   if (A.kind === 'ranged' && (terrainAt(originOf(h, A))?.type === 'fog' || terrainAt(t)?.type === 'fog')) parts.push(['Fog', -2]);
   return parts;
 }
 function attackParts(h, A) {
   const m = A.tok.mode || {}; const wid = A.weapon ? A.weapon.split('|')[0] : ''; const w = wid ? weaponOf(wid) : null;
-  if (wid === 'wolf') return targetParts(h, A, [['Wolf 1d6 + 1', COMPANIONS.wolf.atk]]);
+  if (isCompWpn(wid)) return targetParts(h, A, [[`${COMPANIONS[wid].name} 1d6 + 1`, COMPANIONS[wid].atk]]);
+  if (m.noAtkStat || m.nature) {
+    const parts = [['Nature', 0]];
+    if (h.focusSpell && A.spell) { /* nature is not a spell attack */ }
+    return targetParts(h, A, parts);
+  }
   const parts = [['Base Attack', h.stats.atk]];
+  if (A.spell && h.focusSpell) parts.push(['Focus', h.focusSpell]);
   const useW = w && !m.noWeaponBonus;
   if (A.spell) {
     if (modSum(h, 'spellAtk')) cardsOf(h).forEach(id => { const v = FX[id]?.mods?.spellAtk; if (v) parts.push([CARD[id].name, v]); });
@@ -1634,18 +2111,36 @@ function attackParts(h, A) {
   }
   if (A.kind === 'melee' && useW && w.paired && hasMod(h, 'pairedAtk')) parts.push(['Dual Wielder', modSum(h, 'pairedAtk')]);
   if (A.kind === 'melee') h.fx.forEach(f => { if (f.meleeAtkBonus) parts.push([f.label, f.meleeAtkBonus]); });
+  if (C.v114 && hasFlag(h, 'precision') && liveHeroes().some(a => a !== h && !a.comp && adjacent(a, h))) parts.push(['Precision Attack (Adjacent to an ally)', 1]);
   targetParts(h, A, parts);
   if (useW && w.atk) parts.push([CARD[wid].name, w.atk]);
   if (A.kind === 'melee') {
     cardsOf(h).forEach(id => { const md = FX[id]?.mods || {}; if (md.meleeAtk) parts.push([CARD[id].name, md.meleeAtk]); if (md.oneHandMeleeAtk && useW && w.hands === 1) parts.push([CARD[id].name, md.oneHandMeleeAtk]); });
   } else {
     cardsOf(h).forEach(id => { const md = FX[id]?.mods || {}; if (md.rangedAtk) parts.push([CARD[id].name, md.rangedAtk]); });
-    if (useW && w.closeQuarters && engaged(h) && !hasMod(h, 'ignoreCloseQuarters') && !A.mods.ignoreCQ) parts.push(['Close Quarters', C.closeQuarters]);
+    const thrownW = isThrownWeapon(w, A);
+    if (useW && w.closeQuarters && engaged(h) && !hasMod(h, 'ignoreCloseQuarters') && !A.mods.ignoreCQ && !(C.openQuestions?.thrownIgnoreCloseQuarters && thrownW)) parts.push(['Close Quarters', C.closeQuarters]);
   }
   if (m.atk) parts.push([m.label, m.atk]);
   h.fx.forEach(f => { if (f.atk) parts.push([f.label, f.atk]); });
   if (A.mods.atk) parts.push([A.played.join(', ') || 'This attack', A.mods.atk]);
+  // Q97 DECIDED: Shortbow, Bracers, and Focused Aim stack with no cap (shortbowRangedCap is null). A numeric cap would still apply here if set.
+  const rc = C.openQuestions?.shortbowRangedCap;
+  if (rc != null && h.level === 1 && A.kind === 'ranged' && !A.spell) {
+    const always = parts.filter(p => {
+      const id = Object.keys(CARD).find(k => CARD[k] && CARD[k].name === p[0] && (FX[k]?.weapon?.atk || FX[k]?.mods?.rangedAtk));
+      return !!id;
+    });
+    const sum = always.reduce((s, p) => s + p[1], 0);
+    if (sum > rc) parts.push(['L1 ranged cap', rc - sum]);
+  }
+  // Melee vs Prone grants Advantage (two d6, keep higher), not +1 Attack.
   return parts;
+}
+function isThrownWeapon(w, A) {
+  if (A && typeof A.weapon === 'string' && A.weapon.endsWith('|throw')) return true;
+  if (!w) return false;
+  return !!(w.thrown || w.noPickup || w.carry || w.impose);
 }
 function critMin(h, A, t) {
   let c = 6;
@@ -1670,9 +2165,11 @@ function evalAttack() {
   if (m.killOnHit) dmg.push([m.label + ': drops to 0', t.life]);
   else if (m.fixedDmg) dmg.push([`${m.label} (fixed)`, m.fixedDmg]);
   else if (m.noDamage) dmg.push([`${m.label}: no Damage`, 0]);
-  else if (wid === 'wolf') { dmg.push(['Wolf bite', C.combat.baseDamage]); if (A.crit && C.combat.critBonusDamage) dmg.push(['Critical', C.combat.critBonusDamage]); }
+  else if (isCompWpn(wid)) { dmg.push([wid === 'mount' ? 'Mount strike' : 'Wolf bite', C.combat.baseDamage]); if (A.crit && C.combat.critBonusDamage) dmg.push(['Critical', C.combat.critBonusDamage]); }
   else {
-    dmg.push(['Hit', m.spell && m.dmg != null ? m.dmg : C.combat.baseDamage]);
+    dmg.push(['Hit', m.spell && m.dmg != null ? m.dmg : (m.dmg != null ? m.dmg : C.combat.baseDamage)]);
+    if (m.spell && m.dmgBonus) dmg.push([m.label || CARD[m.card]?.name || 'Spell', m.dmgBonus]);
+    if (A.spell) spellDmgParts(h).forEach(p => dmg.push([p[0], p[1]]));
     if (A.crit && C.combat.critBonusDamage) dmg.push(['Critical', C.combat.critBonusDamage]);   // USER RULE v1.8: a Critical does +1 Damage
     if (A.spell && A.crit && hasMod(h, 'spellCritDmg')) dmg.push(['Potent Spells (Critical)', modSum(h, 'spellCritDmg')]);
     bonusHits(h, A, t).forEach(b => dmg.push([b.label, b.dmg]));
@@ -1683,12 +2180,19 @@ function evalAttack() {
     if (w?.dmgVsUnengaged && !liveHeroes().some(x => adjacent(x, t))) dmg.push([`${CARD[wid].name} (not Engaged)`, w.dmgVsUnengaged]);
     if (w?.hands === 2 && A.face === 6 && hasFlag(h, 'heavyHitter')) dmg.push(['Heavy Hitter (d6 6)', 1]);
     triggersOf(h, 'hitDmg').forEach(tr => { if (condOK(tr, A)) dmg.push([CARD[tr.id].name, tr.dmg]); });
+    if (C.v114 && A.kind === 'melee' && hasFlag(h, 'precision') && flanking(h, t)) dmg.push(['Precision Attack (Flanking)', 1]);
+    if (A.kind === 'ranged' && hasFlag(h, 'huntersInstinct') && t && !units().some(x => x !== t && x.life > 0 && adjacent(x, t))) dmg.push(["Hunter's Instinct (alone)", 1]);
+    if (hasFlag(h, 'opportunist') && t && liveHeroes().some(x => x !== h && !x.comp && x.life > 0 && adjacent(x, t))) dmg.push(['Opportunist', 1]);
     if (A.crit) triggersOf(h, 'crit', { kind: A.kind }).forEach(tr => { if (tr.dmg) dmg.push([`${CARD[tr.id].name} (Critical)`, tr.dmg]); });
     h.fx.forEach(f => { if (f.dmg) dmg.push([f.label, f.dmg]); });
+    if (isRaging(h) && A.kind === 'melee' && !dmg.some(p => p[0] === 'Raging')) dmg.push(['Raging', 1]);
     if (A.mods.dmgOnHit) dmg.push([A.played.join(', '), A.mods.dmgOnHit]);
     A.extraDmg.forEach(e => dmg.push(e));
   }
   A.dmgParts = dmg; A.dmg = Math.max(A.hit && !(A.tok.mode || {}).noDamage ? (C.minHitDamage ?? 1) : 0, dmg.reduce((s, p) => s + p[1], 0) + A.adjust);   // v1.9: a hit deals at least 1
+  const fire = isFireCard(m.card ? CARD[m.card] : m.school ? { name: m.label, school: m.school } : null);
+  const mit = mitigateHit(t, A.dmg, { crit: !!A.crit, fire, byHero: true }, false);
+  A.mitigations = mit.parts; A.dmgDealt = A.hit ? mit.n : 0;
 }
 function condOK(tr, A) {
   if (tr.cond === 'offGuardOrHidden') return A.offGuard || A.hiddenAtRoll;
@@ -1708,25 +2212,46 @@ function rollHeroAttack() {
   const h = current(), A = G.atk; const t = byId(A.target); if (!t) return;
   const why = targetCheck(h, A, t); if (why && enforce()) { toast(why); return; }
   A.hiddenAtRoll = isHidden(h);
-  A.d6 = roll(C.combat.die); evalAttack();
+  rollAttackDice(A, t); evalAttack();
+  if (A.spell && h.focusSpell) h.focusSpell = 0;
   const tw = A.weapon && weaponOf(A.weapon)?.rerollMiss;
-  if (!A.hit && tw && !h.usedRound.has('twin')) { h.usedRound.add('twin'); log(`${h.name} misses with a d6 ${A.d6} — ${CARD[A.weapon].name}: reroll (once per round).`, 'muted'); A.d6 = roll(C.combat.die); evalAttack(); }
+  if (!A.hit && tw && !h.usedRound.has('twin')) { h.usedRound.add('twin'); log(`${h.name} misses with a d6 ${A.d6} — ${CARD[A.weapon].name}: reroll (once per round).`, 'muted'); rollAttackDice(A, t); evalAttack(); }
   animateAttack(originOf(h, A), t, A.spell ? 'spell' : A.kind);
-  log(`${h.name} ${A.tok.kind === 'special' ? A.tok.label + ': ' : ''}attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name + (A.weapon.endsWith('|throw') ? ' (thrown)' : '') : ''} (${A.spell ? 'Spell Attack, ' : ''}${A.kind}, ${dist(originOf(h, A), t)} sp): d6 ${A.d6} + ${A.atkTotal} = ${A.d6 + A.atkTotal} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.deadeye ? ' (Deadeye)' : ''}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
+  log(`${h.name} ${A.tok.kind === 'special' ? A.tok.label + ': ' : ''}attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name + (A.weapon.endsWith('|throw') ? ' (thrown)' : '') : ''} (${A.spell ? 'Spell Attack, ' : ''}${A.kind}, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.deadeye ? ' (Deadeye)' : ''}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
   renderTable();
+}
+// v1.14 §19: extra attacks are separate rolls (Twin Daggers 2nd attack, Sweeping Strike); Javelin Impose
+async function afterAttack114(h, A, t, wid) {
+  const w = wid ? weaponOf(wid) : null;
+  if (w?.twice && A.tok.kind === 'normal' && !h.twiceUsed) { h.twiceUsed = true;
+    h.attacks.unshift({ uid: uid(), kind: 'extra', label: `${CARD[wid].name}: 2nd attack (-1 Attack)`, weaponOnly: wid, mode: { atk: -1, label: `${CARD[wid].name} 2nd attack` } });
+    log(`${CARD[wid].name}: ${h.name} may attack a second time (-1 Attack).`, 'play'); }
+  const sw = A.kind === 'melee' && h.fx.find(f => f.sweep114);
+  if (sw) { h.fx = h.fx.filter(f => f !== sw);
+    const more = liveMonsters().filter(mm => mm !== t && adjacent(mm, h) && adjacent(mm, t)).slice(0, 2);
+    more.forEach(mm => h.attacks.unshift({ uid: uid(), kind: 'extra', label: `Sweeping Strike vs ${mm.name}`, fixed: mm.id, mode: { kind: 'melee' } }));
+    log(more.length ? `Sweeping Strike: ${h.name} also attacks ${more.map(x => x.name).join(' and ')} (roll for each).` : 'Sweeping Strike: no other creature is next to both of you.', 'play'); }
+  if (w?.impose && A.hit && t.life > 0) {
+    if (isGiant(t)) { log(`Impose: ${t.name} is Giant — immune.`, 'muted'); return; }
+    const r = roll(6); if (r < C.v114.imposeOn) { log(`Impose (${CARD[wid].name}): d6 ${r} — no effect (needs ${C.v114.imposeOn}-6).`, 'muted'); return; }
+    const pick = h.control === 'npc' ? 'prone' : await asHero(h, () => ask(`Impose (d6 ${r})`, `<p>${esc(t.name)} is knocked about. Choose one:</p>`, [{ label: 'Prone', value: 'prone', cls: 'primary' }, { label: `Push ${C.v114.imposePush}`, value: 'push', cls: 'primary' }]));
+    if (pick === 'push') { log(`Impose (d6 ${r}): ${h.name} pushes ${t.name}.`, 'play'); pushUnit(h, t, C.v114.imposePush, 1); }
+    else { log(`Impose (d6 ${r}): ${h.name} knocks ${t.name} Prone.`, 'play'); applyProne(t, h); }
+  }
 }
 async function finishAttack(applyIt) {
   { const hh = current(); if (hh && UI.armed) delete UI.armed[hh.id]; }   // v1.11: each attack needs Attack pressed again (the weapon stays selected)
   const h = current(), A = G.atk, t = byId(A.target), m = A.tok.mode || {};
   G.busy = true;
-  const life0 = t ? t.life : 0, wName = A.weapon && A.weapon !== 'wolf' ? CARD[A.weapon.split('|')[0]]?.name : A.spell ? m.label : A.weapon === 'wolf' ? 'bite' : A.kind === 'ranged' ? 'shot' : 'blade';
+  const life0 = t ? t.life : 0, wName = A.weapon && !isCompWpn(A.weapon) ? CARD[A.weapon.split('|')[0]]?.name : A.spell ? m.label : isCompWpn(A.weapon) ? 'bite' : A.kind === 'ranged' ? 'shot' : 'blade';
   if (!(A.hit && applyIt) && t) missPuff(t);
   HOLD.n++;
   if (A.hit && applyIt) {
     if (A.deadeye) h.usedRound.add('deadeye');
+    if (t && !isCompWpn(A.weapon) && hasFlag(h, 'trackingArrows') && !(h.trackedIds || (h.trackedIds = [])).includes(t.id)) { h.trackedIds.push(t.id); log(`Tracking Arrows: ${h.name}'s attacks against ${t.name} get +1 Attack for the rest of the battle.`, 'play'); }
     triggersOf(h, 'hitDmg').forEach(tr => { if (condOK(tr, A)) markUsed(h, tr.key, tr.per); });
-    if (!m.killOnHit && !m.fixedDmg && !m.noDamage && A.weapon !== 'wolf') bonusHits(h, A, t).forEach(b => h.usedRound.add(b.key));
-    const dealt = damage(t, m.noDamage ? A.dmg : Math.max(C.minHitDamage ?? 1, A.dmg || 0), { crit: !!A.crit, fire: isFireCard(m.card ? CARD[m.card] : m.school ? { name: m.label, school: m.school } : null), byHero: true }); log(`${t.name} takes ${dealt} Damage (${t.life}/${t.maxLife} Life left).`, 'hit');
+    if (!m.killOnHit && !m.fixedDmg && !m.noDamage && !isCompWpn(A.weapon)) bonusHits(h, A, t).forEach(b => h.usedRound.add(b.key));
+    const dealt = damage(t, m.noDamage ? A.dmg : Math.max(C.minHitDamage ?? 1, A.dmg || 0), { crit: !!A.crit, fire: isFireCard(m.card ? CARD[m.card] : m.school ? { name: m.label, school: m.school } : null), byHero: true, parts: A.dmgParts, adjust: A.adjust });
     const x = { h, t, A, card: m.card ? CARD[m.card] : { name: m.label || 'Attack' } };
     for (const op of m.onHit || []) await KW.run(E, x, op);
     for (const [card, op] of A.onHitOps) await KW.run(E, { ...x, card }, op);
@@ -1735,9 +2260,8 @@ async function finishAttack(applyIt) {
     if (wh?.healOnD6 && A.face >= wh.healOnD6) { const ht = mostHurt([h, ...liveHeroes().filter(u => adjacent(u, h))]); if (ht) heal(ht, 1, `${CARD[A.weapon].name} (${h.name}'s weapon, d6 ${A.face})`); }
     if (t.life === 0 && h.markId === t.id) { h.markId = null; if (hasMod(h, 'slayerMark')) { const nx = liveMonsters().filter(mm => dist(mm, h) <= 5); if (nx.length) { const n2 = await asHero(h, () => E.pickUnit(`${h.name}: Slayer's Mark — move the Mark`, nx)); if (n2) markEnemy(h, n2); } } }
     h.fx = h.fx.filter(f => f.until !== 'nextHit');
-    if (t.life === 0 && hasFlag(h, 'cleave') && !h.cleaveUsed && A.kind === 'melee' && liveMonsters().some(mm => adjacent(h, mm))) {
-      h.cleaveUsed = true; h.attacks.push({ uid: uid(), kind: 'extra', label: 'Cleave', mode: { kind: 'melee' }, adjacentOnly: true, exclude: [t.id] }); log(`Cleave: ${h.name} gets one more melee attack against a different adjacent enemy.`, 'play');
-    }
+    // Q98: L3 Ability Cleave (WAR-ABL-10) is removed. L1 Power-Up Cleave (FTR-PWR-07) is offered on a melee kill.
+    if (A.hit && A.kind === 'melee' && t.life === 0) await offerCleavePowerUp(h, t);
   }
   // thrown weapons land in the target's space
   const wid = A.weapon ? A.weapon.split('|')[0] : '';
@@ -1747,15 +2271,20 @@ async function finishAttack(applyIt) {
     log(n > 1 ? `A ${CARD[wid].name.replace(/s$/, '')} lands in ${t.name}'s space (${inHand(h, wid)} of ${n} left) — move into or next to that space to pick it up.`
       : `The ${CARD[wid].name} lands in ${t.name}'s space — move next to it to pick it up.`, 'muted');
   }
+  if (C.v114 && t) await afterAttack114(h, A, t, wid);
   h.fx = h.fx.filter(f => f.until !== 'nextAttack' && f.until !== 'nextAttackOrOwnerEndNextTurn');
   if (m.distinct || A.tok.group) (G.groups[A.tok.group] = G.groups[A.tok.group] || []).push(t.id);
   G.lastTarget = t.id;
   h.attacks = h.attacks.filter(x => x.uid !== A.tok.uid);
   if (A.tok.kind === 'normal' && ACT_ON()) { (h.acts = h.acts || []).push('W'); syncNormals(h); }   // v1.9: one weapon attack used
-  h.attackedThisTurn = true;
-  unhide(h, 'attacked');
+  if (A.tok.kind !== 'wolf') {
+    h.attackedThisTurn = true;
+    if (A.kind === 'ranged') h.rangedThisTurn = true;
+    if (A.kind === 'melee') h.meleeThisTurn = true;
+  }
+  unconceal(h, 'attacked');
   for (const op of m.after || []) await KW.run(E, { h, t, A, card: { name: m.label } }, op);
-  if (h.style === 'Ranger' && !h.usedRound.has('skirmish') && h.life > 0) { h.usedRound.add('skirmish'); const n = Math.max(1, modSum(h, 'skirmish')); h.freeMove = (h.freeMove || 0) + n; log(`Skirmish: ${h.name} may move ${n} space${n > 1 ? 's' : ''} now (Disengage).`, 'muted'); }
+  if (h.style === 'Ranger' && !h.usedRound.has('skirmish') && h.life > 0 && (C.classFeatures?.skirmish !== false || modSum(h, 'skirmish') > 0)) { h.usedRound.add('skirmish'); const n = Math.max(C.classFeatures?.skirmish === false ? 0 : 1, modSum(h, 'skirmish')); h.freeMove = (h.freeMove || 0) + n; log(`Skirmish: ${h.name} may move ${n} space${n > 1 ? 's' : ''} now (Disengage).`, 'muted'); }
   if (A.crit && applyIt && A.hit) await fireTriggers(h, 'crit', { kind: A.kind, t, A });
   await fireTriggers(h, 'afterAttack', { t, A });
   if (t) narrate('attack', { a: originOf(h, A), t, hit: !!(A.hit && applyIt), dmg: Math.max(0, life0 - t.life), crit: !!A.crit, w: wName, ranged: A.kind === 'ranged' });
@@ -1784,7 +2313,9 @@ function reqCheck(h, id, A) {
   return null;
 }
 function playOptions(h, id) {
-  const fx = FX[id] || {}, me = current() === h, A = G.atk;
+  const fx = Object.assign({}, FX[id] || {});
+  if (CARD[id]?.type === 'Power-up' && !fx.when) fx.when = 'manual';   // single-use: unmapped Power-Ups can still be discarded and applied by hand
+  const me = current() === h, A = G.atk;
   if (G.phase !== 'battle' || G.over) return [];
   const lim = !canPlay(h) ? `You've used your ${h.picks.play} play${h.picks.play > 1 ? 's' : ''} this round.` : null;
   const isAttackCard = (fx.do || []).some(op => op[0] === 'attackMode' && !op[1].add);
@@ -1807,16 +2338,17 @@ function playOptions(h, id) {
     default: return [{ label: 'Play', disabled: true, why: 'The site asks you when this can be played (initiative, or when an enemy attacks you).', fn: () => {} }];
   }
   if (!w) w = reqCheck(h, id, A || (fx.when === 'beforeRoll' && me ? newAttack(h) : null));
-  return [{ label, disabled: !!w, why: w || '', fn: () => { pushUndo(`play ${CARD[id].name}`); if (fx.when === 'beforeRoll' && !G.atk) G.atk = newAttack(h); return playCard(h, id); } }];
+  return [{ label, disabled: !!w, why: w || '', fn: () => { pushUndo(`play ${CARD[id].name}`); return playFromHand(h, id); } }];
 }
 async function playCard(h, id) {
   const c = CARD[id], fx = FX[id] || {};
-  h.hand.splice(h.hand.indexOf(id), 1); h.discard.push(id); h.playsUsed++;
+  if (!discardPowerUp(h, id)) { log(`${h.name} can't play ${c?.name || id}: it is not in hand.`, 'muted'); return; }
+  h.playsUsed++;
   log(`${h.name} plays ${c.name}.`, 'play');
   const A = G.atk; const x = { h, A, t: A ? byId(A.target) : null, card: c };
   if (fx.when === 'onHit' || fx.when === 'onCrit') {
     A.played.push(c.name); A.locked = true;
-    for (const op of fx.do || []) { if (['hitDmg', 'chooseOne', 'attackMode'].includes(op[0])) await KW.run(E, x, op); else A.onHitOps.push([c, op]); }
+    for (const op of fx.do || []) { if (['hitDmg', 'chooseOne', 'attackMode', 'thisAttack'].includes(op[0])) await KW.run(E, x, op); else A.onHitOps.push([c, op]); }
     evalAttack();
   } else if (fx.do) {
     for (const op of fx.do) {
@@ -1827,27 +2359,208 @@ async function playCard(h, id) {
   if (fx.when === 'turn' && G.atk && G.atk.d6 == null) G.atk = null; // re-aim with the new attack options
   renderTable();
 }
+const FLUTE_ID = 'BRD-EQP-01';
+function hasSilverFlute(h) { return !!(h && h.cards && (h.cards.equipment || []).includes(FLUTE_ID)); }
+function fluteOnCooldown(h) { return !!(h && h.fluteUsedRound != null && G && G.round <= h.fluteUsedRound + 1); }
+function fluteWhy(h) {
+  if (!h || !hasSilverFlute(h)) return "You don't have Silver Flute.";
+  if (!G || G.phase !== 'battle' || G.over) return 'Not in a fight.';
+  if (current() !== h) return 'Only on your turn.';
+  if (G.atk && G.atk.d6 != null) return 'Finish the current attack first.';
+  if (h.fluteUsedRound != null && G.round === h.fluteUsedRound) return 'Already used this round.';
+  if (fluteOnCooldown(h)) return 'Recharging, ready next round';
+  return null;
+}
+function fluteCells(h) {
+  const cells = [];
+  if (!h || !G) return cells;
+  for (let r = 1; r < GMAX.r; r++) for (let c = 0; c < GMAX.c; c++) {
+    if (!inMap(c, r)) continue;
+    const d = hexDist(h, { c, r });
+    if (d < 1 || d > 5) continue;
+    if (!fits(h, c, r)) continue;
+    cells.push({ c, r, cost: d });
+  }
+  return cells;
+}
+function fluteActHtml(h, midAtk) {
+  if (!hasSilverFlute(h) || !ownTurn(h)) return '';
+  const why = fluteWhy(h) || (midAtk ? 'Finish the current attack first.' : null);
+  return `<button type="button" class="flute-act" data-act="${FLUTE_ID}" data-flute-act ${why ? `disabled title="${esc(why)}"` : 'title="Free: teleport up to 5 spaces"'}">Activate</button>${why ? `<span class="flute-why muted small">${esc(why)}</span>` : ''}`;
+}
+async function useSilverFlute(h) {
+  const why = fluteWhy(h);
+  if (why) { toast(why); return null; }
+  const cells = fluteCells(h);
+  if (!cells.length) { log(`${h.name} has nowhere to teleport with Silver Flute.`, 'muted'); toast('No empty space within 5.'); return null; }
+  if (!humanPicks(h)) { toast('Silver Flute: pick a highlighted space.'); return null; }
+  const dest = await withView(seatView(h), () => pickHex('react', { id: h.id, cells, label: 'Silver Flute', n: 5, teleport: true, cancelable: true, noAuto: true }));
+  if (!dest) { renderTable(); return null; }   // cancel: no move, no cooldown
+  const d = hexDist(h, dest);
+  if (d < 1 || d > 5 || !cells.some(p => p.c === dest.c && p.r === dest.r) || !fits(h, dest.c, dest.r)) {
+    toast('Pick a highlighted empty space within 5.');
+    renderTable();
+    return null;
+  }
+  const from = { c: h.c, r: h.r };
+  h.c = dest.c; h.r = dest.r;
+  h.fluteUsedRound = G.round;
+  afterMove(h, from);
+  log(`${h.name} used Silver Flute: teleported ${d} space${d === 1 ? '' : 's'}.`, 'play');
+  renderTable();
+  return dest;
+}
+// v1.21 ARC-ABL-07 Fleet-Footed: Activate (every other turn): double your Speed this turn.
+const FLEET_ID = 'ARC-ABL-07';
+const hasFleetFooted = h => !!h && h.side === 'pc' && (h.cards?.abilities || []).includes(FLEET_ID);
+const fleetOnCooldown = h => !!(h && h.fleetUsedTurn != null && (h.turnCount || 0) <= h.fleetUsedTurn + 1);
+function fleetWhy(h) {
+  if (!G || G.phase !== 'battle' || G.over) return 'Only usable during battle.';
+  if (!h || current() !== h) return 'Only usable on your turn.';
+  if (G.atk && G.atk.d6 != null) return 'Finish the current attack first.';
+  if (h.fleetUsedTurn != null && (h.turnCount || 0) === h.fleetUsedTurn) return 'Already activated this turn.';
+  if (fleetOnCooldown(h)) return 'Recharging (ready next turn).';
+  return null;
+}
+function fleetActHtml(h, midAtk) {
+  if (!hasFleetFooted(h) || !ownTurn(h)) return '';
+  const why = fleetWhy(h) || (midAtk ? 'Finish the current attack first.' : null);
+  return `<button type="button" class="flute-act fleet-act" data-act="${FLEET_ID}" data-fleet-act ${why ? `disabled title="${esc(why)}"` : 'title="Every other turn: double your Speed this turn"'}>Activate</button>${why ? `<span class="flute-why muted small">${esc(why)}</span>` : ''}`;
+}
+function useFleetFooted(h) {
+  const why = fleetWhy(h);
+  if (why) { toast(why); return null; }
+  addFx(h, { speedBoost: true }, 'endTurn', h, 'Fleet-Footed');
+  h.fleetUsedTurn = h.turnCount || 0;
+  log(`${h.name} activates Fleet-Footed: Speed doubled to ${effSpeed(h)} this turn (${moveBudget(h)} move left).`, 'play');
+  renderTable();
+  return true;
+}
+function selectWolfAttack(h) {
+  if (!h || !ownTurn(h) || (G.atk && G.atk.d6 != null)) return;
+  const i = h.attacks.findIndex(t => t.kind === 'wolf');
+  if (i < 0) return;
+  if (i > 0) { const [tok] = h.attacks.splice(i, 1); h.attacks.unshift(tok); }
+  G.atk = newAttack(h);
+  UI.armed[h.id] = turnKey();
+  renderTable();
+}
 async function useActivation(h, id) {
-  const a = FX[id].activate; markUsed(h, id + ':act', a.per);
+  if (id === FLUTE_ID) return useSilverFlute(h);
+  if (id === FLEET_ID) return useFleetFooted(h);
+  const a = FX[id].activate;
+  if (a.usesReaction && !canUseReaction(h)) { toast('Reaction already used.'); return; }
+  markUsed(h, id + ':act', a.per);
   if (a.usesAction) { useOneAction(h); h.castThisTurn = true; G.atk = null; }
+  if (a.usesReaction) spendReaction(h, CARD[id].name);
   log(`${h.name} uses ${CARD[id].name}.`, 'play');
   for (const op of a.do) await KW.run(E, { h, A: G.atk, card: CARD[id] }, op);
   renderTable();
 }
 function activations(h, phase) {
-  return h.cards.equipment.concat(h.cards.abilities).filter(id => FX[id]?.activate?.phase === phase && !(h.dashed && current() === h && dashBlocksCard(id)) && !usedOnce(h, id + ':act', FX[id].activate.per)
-    && !(FX[id].activate.usesAction && !h.attacks.some(t => t.kind === 'normal'))
-    && !(FX[id].activate.do.some(o => o[0] === 'attackMode') && !h.attacks.some(t => t.kind === 'normal')));
+  return h.cards.equipment.concat(h.cards.abilities).filter(id => {
+    const a = FX[id]?.activate; if (!a || a.phase !== phase) return false;
+    if (id === FLUTE_ID) return !fluteOnCooldown(h);
+    return !(h.dashed && current() === h && dashBlocksCard(id)) && !usedOnce(h, id + ':act', a.per)
+      && !(a.usesAction && !h.attacks.some(t => t.kind === 'normal'))
+      && !(a.usesReaction && !canUseReaction(h))
+      && !(a.do.some(o => o[0] === 'attackMode') && !h.attacks.some(t => t.kind === 'normal'));
+  });
 }
 // =====================================================================
 // SPELLS (v1.5, rulebook §13): face up / face down, one cast per turn as your action (OPEN), Smites / Strikes on hits
 // =====================================================================
-function flipDown(h, id) { h.spellDown.add(id); if (isOnce(id)) h.spellSpent.add(id); }
-function flipAllUp(h) { const n = [...h.spellDown].filter(id => !h.spellSpent.has(id)).length; h.spellDown = new Set(h.spellSpent); log(`${h.name}: all spells face up${n ? ` (${n} flipped)` : ''}.`, 'play'); }
-async function flipOneUp(h) {
-  const down = h.spells.filter(id => h.spellDown.has(id)); if (!down.length) return;
-  const id = down.length === 1 ? down[0] : await ask('Renewed Faith', 'Flip which spell face up?', down.map(id => ({ label: esc(CARD[id].name), value: id, cls: 'primary' })));
-  h.spellDown.delete(id); h.spellSpent.delete(id); log(`${h.name} flips ${CARD[id].name} face up.`, 'play');
+function spellFlipValue(id) {
+  const c = CARD[id] || {};
+  const fx = FX[id]?.spell;
+  let n;
+  if (c.flip != null && c.flip !== '') n = +c.flip;
+  else if (fx && fx.flip != null && fx.flip !== '') n = +fx.flip;
+  else n = C.spells?.flipEnabled ? 1 : 0;
+  if (!Number.isFinite(n) || n < 0) n = 0;
+  const max = (C.spells && C.spells.flipMax != null) ? +C.spells.flipMax : 3;
+  if (Number.isFinite(max) && max >= 0) n = Math.min(n, max);
+  return n;
+}
+function flipCountdown(h, id) {
+  if (!h?.spellDown?.has(id)) return 0;
+  const n = (h.spellFlip || {})[id];
+  if (n == null || n <= 0) return 1;
+  return n;
+}
+function flipCountdownText(h, id) {
+  const n = flipCountdown(h, id);
+  if (!n) return '';
+  return `Flips up in ${n} turn${n === 1 ? '' : 's'}`;
+}
+function spellStatusTitle(h, id) {
+  if (h.spellSpent?.has(id)) return 'Cast (once per fight)';
+  if (h.spellDown?.has(id)) return flipCountdownText(h, id) || 'Face down';
+  return `Face up · Flip ${spellFlipValue(id)}`;
+}
+function resetSpellsForBattle(h) {
+  if (!h) return;
+  if (!C.spells?.resetFaceUpAtBattleStart) return;
+  h.spellDown = new Set();
+  h.spellSpent = new Set();
+  h.spellFlip = {};
+}
+function tickSpellFlips(u) {
+  if (!u || u.comp) return;
+  u.spellDown = u.spellDown || new Set();
+  u.spellSpent = u.spellSpent || new Set();
+  u.spellFlip = u.spellFlip || {};
+  if (!C.spells?.flipEnabled) {
+    const down = [...u.spellDown].filter(id => !u.spellSpent.has(id));
+    u.spellDown = new Set(u.spellSpent);
+    if (down.length) log(`${u.name}'s spells flip face up: ${down.map(id => CARD[id]?.name || id).join(', ')}.`, 'muted');
+    return;
+  }
+  for (const id of [...u.spellDown]) {
+    const left = u.spellFlip[id];
+    if (left == null || left <= 0) {
+      u.spellDown.delete(id);
+      delete u.spellFlip[id];
+      log(`${u.name}'s ${CARD[id]?.name || id} flips face up.`, 'play');
+      continue;
+    }
+    u.spellFlip[id] = left - 1;
+  }
+}
+function flipDown(h, id) {
+  if (!h || !id) return;
+  h.spellDown = h.spellDown || new Set();
+  h.spellSpent = h.spellSpent || new Set();
+  h.spellFlip = h.spellFlip || {};
+  if (C.spells?.flipEnabled) {
+    const n = spellFlipValue(id);
+    if (n <= 0) return;
+    h.spellDown.add(id);
+    const off = (C.spells && C.spells.flipCountdownOffset != null) ? +C.spells.flipCountdownOffset : 0;
+    h.spellFlip[id] = n + off; // default offset 0 = v1.17.0 timing; -1 = Flip N comes back one turn sooner
+    log(`${h.name}'s ${CARD[id]?.name || id} flips face down (Flip ${n}).`, 'play');
+    return;
+  }
+  h.spellDown.add(id);
+  if (isOnce(id)) h.spellSpent.add(id);
+}
+function flipAllUp(h) {
+  const down = [...(h.spellDown || [])];
+  h.spellDown = new Set();
+  h.spellSpent = new Set();
+  h.spellFlip = {};
+  const n = down.length;
+  if (n) log(`${h.name}: all spells face up (${n} flipped).`, 'play');
+  else log(`${h.name}: all spells face up.`, 'play');
+}
+async function flipOneUp(h, already) {
+  const down = (h.spells || []).filter(id => h.spellDown?.has(id)); if (!down.length) return null;
+  let id = already && down.includes(already) ? already : null;
+  if (!id) id = down.length === 1 ? down[0] : await ask('Flip face up', 'Flip which spell face up?', down.map(id => ({ label: esc(CARD[id].name), value: id, cls: 'primary' })));
+  if (!id) return null;
+  h.spellDown.delete(id); h.spellSpent.delete(id); if (h.spellFlip) delete h.spellFlip[id];
+  log(`${h.name} flips ${CARD[id].name} face up.`, 'play');
+  return id;
 }
 function markEnemy(h, t) {
   G.monsters.forEach(m => { m.fx = m.fx.filter(f => f.rangerMark !== h.id); });
@@ -1860,6 +2573,109 @@ async function pickAlly(h, range, title) {
   return byId(await ask(esc(title || 'Choose a hero'), '', list.map(u => ({ label: `${esc(u.name)} (${u.life}/${u.maxLife})`, value: u.id, cls: 'primary' }))));
 }
 function hexesWithin(center, r) { const out = []; for (let rr = 0; rr <= GMAX.r; rr++) for (let c = 0; c <= GMAX.c; c++) if (inMap(c, rr) && hexDist(center, { c, r: rr }) <= r) out.push({ c, r: rr }); return out; }
+function entangleCfg() { return C.entangle || C.spells?.entangle || {}; }
+function isEntangleId(id) { return (FX[id]?.spell?.kind === 'entangle') || id === 'DRU-SPL-02'; }
+function entangleCellsAt(at, radius) { return hexesWithin(at, radius).filter(p => inMap(p.c, p.r)); }
+function entangleTargets(h, cells, cfg) {
+  cfg = cfg || entangleCfg();
+  const inA = u => cells.some(p => footprint(u).some(q => q.c === p.c && q.r === p.r));
+  return units().filter(u => u.life > 0 && inA(u) && (u !== h || cfg.affectsCaster) && (u === h || u.side !== 'pc' && !u.comp || cfg.affectsAllies !== false));
+}
+function autoEntangleAt(h, range, radius) {
+  let best = null;
+  for (const at of hexesWithin(h, range)) {
+    const cells = entangleCellsAt(at, radius);
+    const foes = liveMonsters().filter(m => m.life > 0 && cells.some(p => footprint(m).some(q => q.c === p.c && q.r === p.r))).length;
+    const score = foes * 10 - hexDist(h, at);
+    if (!best || score > best.score) best = { at, cells, score };
+  }
+  return best;
+}
+async function pickEntangle(h, id, opts = {}) {
+  const sp = FX[id].spell, cfg = entangleCfg();
+  const range = spellRng(h, sp.range ?? cfg.range ?? 7);
+  const radius = (h.bigArea && !sp.wall) ? (sp.radius ?? cfg.radius ?? 3) + 1 : (sp.radius ?? cfg.radius ?? 3);
+  if (opts.at) return { at: opts.at, cells: entangleCellsAt(opts.at, radius), radius, range };
+  if (h.control === 'npc' || !humanPicks(h)) {
+    const a = autoEntangleAt(h, range, radius);
+    if (!a) { log(`${CARD[id].name}: no space in range.`, 'muted'); return null; }
+    return { ...a, radius, range };
+  }
+  const shape = { kind: 'burst', range, radius, enemiesOnly: false };
+  const centres = hexesWithin(h, range);
+  const at = await pickHex('area', { h: h.id, id, shape, centres, at: null });
+  if (!at) { log(`${CARD[id].name}: cancelled (nothing spent).`, 'muted'); return null; }
+  return { at, cells: entangleCellsAt(at, radius), radius, range };
+}
+function entangleStick(caster, t) {
+  if ((t.fx || []).some(f => f.entangleStuck)) return;
+  addFx(t, { speedZero: true, entangleStuck: true }, 'fight', caster, 'Entangled (Speed 0)');
+  t.moveLeft = 0;
+  log(`${t.name} is entangled: Speed 0 until it passes a Resilience check.`, 'play');
+}
+function entangleRelease(t, why) {
+  if (!(t.fx || []).some(f => f.entangleStuck)) return false;
+  t.fx = t.fx.filter(f => !f.entangleStuck);
+  if (t.life > 0) t.moveLeft = Math.max(t.moveLeft || 0, effSpeed(t));
+  log(why || `${t.name} is no longer entangled and can move again.`, 'play');
+  return true;
+}
+function entangleCheck(caster, t, opts = {}) {
+  const r = resolveSpellSave(caster, t, { name: opts.name || 'Entangle', d6: opts.d6, dc: opts.dc });
+  if (r.ok) {
+    if ((t.fx || []).some(f => f.entangleStuck)) entangleRelease(t, `${t.name} passes its Entangle check and can move again.`);
+    else log(`${t.name} resists Entangle.`, 'play');
+  } else {
+    entangleStick(caster, t);
+  }
+  return r;
+}
+async function resolveEntangle(h, id, area, opts = {}) {
+  const sp = FX[id].spell, cfg = entangleCfg(), c = CARD[id];
+  const radius = area.radius ?? sp.radius ?? cfg.radius ?? 3;
+  const until = cfg.until || sp.until || 'ownerNextTurn';
+  const cells = area.cells || entangleCellsAt(area.at, radius);
+  if (h.bigArea && !sp.wall && !opts.at) { h.bigArea = false; log('Rapid Growth: the Entangle area is larger.', 'play'); }
+  cells.forEach(p => G.terrain.set(hk(p), { type: 'overgrowth', owner: h.id, until, entangle: true }));
+  log(`${cells.length} space${cells.length > 1 ? 's' : ''} become Overgrown (Entangle, ${radius}-space radius) until the start of ${h.name}'s next turn.`, 'play');
+  const ts = entangleTargets(h, cells, cfg);
+  const rolls = opts.saves || {};
+  for (const t of ts) entangleCheck(h, t, { d6: rolls[t.id] != null ? rolls[t.id] : opts.d6 });
+  return { cells, targets: ts.map(t => t.id) };
+}
+function entangleRecheck(u, opts = {}) {
+  const stuck = (u.fx || []).find(f => f.entangleStuck);
+  if (!stuck) return null;
+  if (!entangleCfg().recheckAtTurnStart) return null;
+  const caster = byId(stuck.owner) || u;
+  const r = resolveSpellSave(caster, u, { name: 'Entangle', d6: opts.d6 });
+  if (r.ok) entangleRelease(u, `${u.name} passes its Entangle check and can move again.`);
+  else log(`${u.name} is still entangled (Speed 0).`, 'play');
+  return r;
+}
+function releaseEntangleWhenAreaEnds(owner) {
+  if (entangleCfg().recheckAtTurnStart) return;
+  units().forEach(x => {
+    if ((x.fx || []).some(f => f.entangleStuck && f.owner === owner.id)) {
+      entangleRelease(x, `${x.name} is no longer entangled (${owner.name}'s Overgrowth ended).`);
+    }
+  });
+}
+function maybeEntangleEnter(u, from, opts = {}) {
+  if (!entangleCfg().checkOnEnter || !u || u.life <= 0) return;
+  if ((u.fx || []).some(f => f.entangleStuck)) return;
+  const now = terrainAt(u);
+  if (!now || !now.entangle) return;
+  if (from) {
+    const prev = terrainAt(from);
+    if (prev && prev.entangle && prev.owner === now.owner) return;
+  }
+  const caster = byId(now.owner);
+  if (!caster) return;
+  if (u === caster && entangleCfg().affectsCaster === false) return;
+  if ((u.side === 'pc' || u.comp) && u !== caster && entangleCfg().affectsAllies === false) return;
+  entangleCheck(caster, u, Object.assign({ name: 'Entangle' }, opts));
+}
 function addTerrain(h, center, type, radius, until, wall) {
   let cells = hexesWithin(center, radius);
   if (wall) { const row = []; for (let dc = -2; dc <= 2; dc++) { const p = { c: center.c + dc, r: center.r }; if (inMap(p.c, p.r)) row.push(p); } cells = row.slice(0, wall); }
@@ -1915,15 +2731,17 @@ function canCast(h, id) {
   if (h.dashed) return DASHED;
   if (G.atk && G.atk.d6 != null) return 'Finish the current attack first.';
   if (h.spellSpent.has(id)) return 'Once per fight: already cast.';
-  if (h.spellDown.has(id)) return 'Face down: it flips up at the start of your next turn.';
+  if (h.spellDown.has(id)) return flipCountdownText(h, id) || 'Face down.';
   if (h.fx.some(f => f.bear)) return 'You are a Bear: no spells.';
   if (ACT_ON()) { if (!spellSlotOK(h, spellLevelOf(id)) && !(h.extraCasts > 0)) return `Not with this turn's actions (Level ${h.level} ${h.type}). You can still make: ${actText(h)}.`; }
   else { const hasAction = h.attacks.some(t => t.kind === 'normal') && !(C.spells.oneSpellPerTurn && h.castThisTurn);
     if (C.spells.castIsYourAction && !hasAction && !(h.extraCasts > 0)) return h.castThisTurn ? 'One spell per turn (Mana Potion / Mana Surge give one more).' : 'Your action is used (casting replaces your attack — OPEN).'; }
   const R = r => spellRng(h, r);
-  const foes = r => liveMonsters().filter(m => !enforce() || dist(m, h) <= R(r));
+  const foes = r => liveMonsters().filter(m => canSee(h, m) && (!enforce() || dist(m, h) <= R(r)));
+  if (sp.kind === 'archerStep' && !heroRangedWeapon(h)) return 'Needs a ranged weapon.';
   if (sp.kind === 'attack') { if (sp.weaponAttack && !heroRangedWeapon(h)) return 'Needs a ranged weapon.'; if (sp.melee ? !liveMonsters().some(m => adjacent(m, h)) : !foes(sp.range).length) return sp.melee ? 'No adjacent enemy.' : `No enemy within Range ${R(sp.range)}.`; }
-  if (sp.kind === 'check') { const t = sp.targets || 'one'; if ((t === 'adjacent' && !liveMonsters().some(m => adjacent(m, h))) || (t === 'within' && !liveMonsters().some(m => dist(m, h) <= sp.within)) || ((t === 'one' || t === 'area') && !foes(sp.range).length)) return 'No enemy in range.'; }
+  if (sp.kind === 'check' || sp.kind === 'save') { const t = sp.targets || 'one'; if ((t === 'adjacent' && !liveMonsters().some(m => adjacent(m, h) && canSee(h, m))) || (t === 'within' && !liveMonsters().some(m => dist(m, h) <= sp.within && canSee(h, m))) || ((t === 'one' || t === 'area') && !foes(sp.range).length)) return 'No enemy in range.'; }
+  if (sp.kind === 'entangle' || sp.pickHex) { /* caster picks any hex in range; no enemy required */ }
   if ((sp.kind === 'enemy' || sp.kind === 'mark' || sp.kind === 'terrain') && !foes(sp.range).length) return `No enemy within Range ${R(sp.range)}.`;
   if (sp.kind === 'shape' && h.fx.some(f => f.bear)) return 'Already a Bear.';
   return null;
@@ -1946,18 +2764,20 @@ async function castSpell(h, id, opts = {}) {
   // v1.9 area spells (rulebook §16, provisional): place the area first; cancelling costs nothing
   let area = null;
   if (isAreaSave(id)) { area = await chooseArea(h, id); if (!area) { renderTable(); return false; } }
+  if (sp.kind === 'entangle') { area = await pickEntangle(h, id, opts); if (!area) { renderTable(); return false; } }
   spendCast(h, opts, id); if (!opts.scroll) flipDown(h, id);
+  unconceal(h, 'cast a spell');
   h.casts = (h.casts || 0) + 1;
-  log(`${h.name} casts ${c.name}${opts.scroll ? ' (from a scroll)' : ''}${isOnce(id) ? ' (once per fight)' : ''}.`, 'play');
+  log(`${h.name} casts ${c.name}${opts.scroll ? ' (from a scroll)' : ''}${(!C.spells?.flipEnabled && isOnce(id)) ? ' (once per fight)' : ''}.`, 'play');
   const x = { h, card: c };
   const R = r => spellRng(h, r);
-  const inR = r => liveMonsters().filter(m => !enforce() || dist(m, h) <= R(r));
-  const pick = async (list, title) => E.pickUnit(`${c.name}: ${title}`, list);
+  const inR = r => liveMonsters().filter(m => canSee(h, m) && (!enforce() || dist(m, h) <= R(r)));
+  const pick = async (list, title) => E.pickUnit(`${c.name}: ${title}`, list, h);
   const empower = () => { if (h.empower) { h.empower = false; log('Empower: one more target.', 'play'); return 1; } return 0; };
   if (area) await resolveAreaSave(h, id, area);
   else if (sp.kind === 'manual') log(`${c.name} is a text-only card (v0.3): apply its text by hand.`, 'sys');
   else if (sp.kind === 'attack') {
-    const mode = { label: c.name, card: c.id, spell: !sp.weaponAttack, kind: sp.melee ? 'melee' : 'ranged', range: sp.range, atk: sp.atk, dmg: sp.dmg, onHit: sp.onHit, after: sp.after, school: c.school, add: true, multi: sp.weaponAttack };
+    const mode = { label: c.name, card: c.id, spell: !sp.weaponAttack, kind: sp.melee ? 'melee' : 'ranged', range: sp.range, atk: sp.atk, dmg: sp.dmg, noDamage: !!sp.noDamage, onHit: sp.onHit, after: sp.after, school: c.school, add: true, multi: sp.weaponAttack };
     let fixed = null;
     if (sp.area) { const ctr = await pick(inR(sp.range), 'centre on which enemy?'); if (ctr) fixed = liveMonsters().filter(m => hexDist(m, ctr) <= sp.area); }
     else if (sp.line) { const dir = await pick(inR(sp.range), 'aim the line at which enemy?'); if (dir) { const line = hexLine(h, dir, sp.line); fixed = liveMonsters().filter(m => line.some(p => p.c === m.c && p.r === m.r)); } }
@@ -1968,35 +2788,117 @@ async function castSpell(h, id, opts = {}) {
     if (t === 'adjacent') list = liveMonsters().filter(m => adjacent(m, h));
     else if (t === 'within') list = liveMonsters().filter(m => dist(m, h) <= sp.within);
     else if (t === 'area') { const ctr = await pick(inR(sp.range), 'centre on which enemy?'); list = ctr ? liveMonsters().filter(m => hexDist(m, ctr) <= 1) : []; }
-    else { const n = 1 + empower(); list = n > 1 ? await E.pickUnits(`${c.name}: choose up to ${n} enemies`, inR(sp.range), n) : [await pick(inR(sp.range), 'target which enemy?')].filter(Boolean); }
+    else { const n = 1 + empower(); list = n > 1 ? await E.pickUnits(`${c.name}: choose up to ${n} enemies`, inR(sp.range), n, h) : [await pick(inR(sp.range), 'target which enemy?')].filter(Boolean); }
     for (const tg of list) {
-      const d = roll(6), bonus = modSum(h, 'spellCheck') + (h.checkBonus || 0), need = C.spells.spellCheckBase + (tg.stats.res || 0), tot = d + h.stats.skill + bonus;
+      const d = opts.d6 != null ? +opts.d6 : roll(6), bonus = modSum(h, 'spellCheck') + (h.checkBonus || 0) + (h.focusSpell || 0), rParts = spellSaveResParts(tg), need = C.spells.spellCheckBase + rParts.reduce((s, p) => s + p[1], 0), tot = d + h.stats.skill + bonus;
       const ok = tot >= need;
-      log(`${c.name} Spell Check vs ${tg.name}: d6 ${d} + Skill ${h.stats.skill}${bonus ? ' + ' + bonus : ''} = ${tot} vs ${need} (3 + Resilience ${tg.stats.res || 0}) → ${ok ? 'SUCCESS' : 'FAIL'}.`, ok ? 'hit' : 'miss');
+      log(`${c.name} Spell Check vs ${tg.name}: d6 ${d} + Skill ${h.stats.skill}${bonus ? ' + ' + bonus : ''} = ${tot} vs ${need} (3 + ${formatResParts(rParts)}) → ${ok ? 'SUCCESS' : 'FAIL'}.`, ok ? 'hit' : 'miss');
       if (ok) for (const op of sp.success) await KW.run(E, { ...x, t: tg }, op);
     }
+    if (h.focusSpell) { /* applied via checkBonus below if we copied it in; consume after */ }
+    const foc = h.focusSpell || 0; if (foc) h.focusSpell = 0;
     h.checkBonus = 0;
     for (const op of sp.after || []) await KW.run(E, x, op);
+  } else if (sp.kind === 'save') {
+    const maxT = sp.maxTargets || sp.count || 1;
+    const pool = inR(sp.range);
+    let list = [];
+    if (opts.targets) list = opts.targets.map(id => typeof id === 'string' ? byId(id) : id).filter(Boolean);
+    else if (maxT > 1) list = (h.control === 'npc' || opts.auto) ? pool.slice(0, maxT) : (await E.pickUnits(`${c.name}: choose up to ${maxT} targets`, pool, maxT, h)) || [];
+    else { const one = opts.target ? (typeof opts.target === 'string' ? byId(opts.target) : opts.target) : await pick(pool, 'target which enemy?'); if (one) list = [one]; }
+    for (const tg of list) {
+      const saveOpts = { name: c.name };
+      if (opts.d6 != null) saveOpts.d6 = opts.d6;
+      if (opts.d6s && (opts.d6s[tg.id] != null || opts.d6s[list.indexOf(tg)] != null)) saveOpts.d6 = opts.d6s[tg.id] != null ? opts.d6s[tg.id] : opts.d6s[list.indexOf(tg)];
+      const sv = resolveSpellSave(h, tg, saveOpts);
+      const xx = { ...x, t: tg, opts };
+      if (sp.always) for (const op of sp.always) await KW.run(E, xx, op);
+      if (sv.ok) { if (sp.success) for (const op of sp.success) await KW.run(E, xx, op); }
+      else { if (sp.fail) for (const op of sp.fail) await KW.run(E, xx, op); }
+    }
+    for (const op of sp.after || []) await KW.run(E, x, op);
   } else if (sp.kind === 'enemy') {
-    const n = 1 + empower(); const list = n > 1 ? await E.pickUnits(`${c.name}: choose up to ${n} enemies`, inR(sp.range), n) : [await pick(inR(sp.range), 'target which enemy?')].filter(Boolean);
+    const n = 1 + empower(); const list = n > 1 ? await E.pickUnits(`${c.name}: choose up to ${n} enemies`, inR(sp.range), n, h) : [await pick(inR(sp.range), 'target which enemy?')].filter(Boolean);
     for (const t of list) for (const op of sp.do) await KW.run(E, { ...x, t }, op);
   } else if (sp.kind === 'ally') {
-    const t = await pickAlly(h, sp.range === 'adj' ? 'adj' : sp.range === 0 ? 0 : R(sp.range), c.name);
+    let t = opts.target ? (typeof opts.target === 'string' ? byId(opts.target) : opts.target) : null;
+    if (!t) t = await pickAlly(h, sp.range === 'adj' ? 'adj' : sp.range === 0 ? 0 : R(sp.range), c.name);
     if (t) { const f0 = t.fx.length; for (const op of sp.do) await KW.run(E, { ...x, t }, op); if (t.fx.length > f0) log(`${t.name} gains ${c.name}.`, 'play'); }
   } else if (sp.kind === 'allWithin') {
     const ts = helpHeroes().filter(u => dist(u, h) <= R(sp.range)), f0 = ts.map(u => u.fx.length);
     for (const t of ts) for (const op of sp.do) await KW.run(E, { ...x, t }, op);
     const got = ts.filter((u, i) => u.fx.length > f0[i]); if (got.length) log(`${c.name} on ${got.map(u => u.name).join(', ')}.`, 'play');
+  } else if (sp.kind === 'entangle') {
+    await resolveEntangle(h, id, area, opts);
   } else if (sp.kind === 'terrain') {
     const ctr = await pick(inR(sp.range), sp.wall ? 'place the wall next to which enemy?' : 'centre on which enemy?');
     if (ctr) { const big = h.bigArea && !sp.wall ? 1 : 0; if (big) { h.bigArea = false; log('Rapid Growth: 5x5 area.', 'play'); } addTerrain(h, ctr, sp.terrain, (sp.radius || 0) + big, sp.until, sp.wall); }
   } else if (sp.kind === 'snare') await placeSnare(h, sp.range);
   else if (sp.kind === 'mark') { const t = await pick(inR(sp.range), 'mark which enemy?'); if (t) markEnemy(h, t); }
+  else if (sp.kind === 'mistyStep') {   // v1.21 WIZ-SPL-07: castable on your own turn (Teleport 3, Flip 1) OR off-turn Reaction
+    const n = sp.move || 3, cells = reactCells(h, n, true);
+    let dest = null;
+    if (cells.length) {
+      if (humanPicks(h)) dest = await withView(seatView(h), () => pickHex('react', { id: h.id, cells, label: c.name, n, teleport: true, cancelable: false, noAuto: true }));
+      else { const foes = liveMonsters(); dest = foes.length ? cells.sort((a, b) => Math.min(...foes.map(f => hexDist(b, f))) - Math.min(...foes.map(f => hexDist(a, f))))[0] : cells[0]; }
+    }
+    if (dest && cells.some(q => q.c === dest.c && q.r === dest.r)) {
+      const from = { c: h.c, r: h.r }; const d = hexDist(from, dest);
+      h.c = dest.c; h.r = dest.r; afterMove(h, from);
+      log(`${h.name} casts ${c.name}: teleports ${d} space${d === 1 ? '' : 's'}.`, 'play');
+    } else log(`${h.name} casts ${c.name}: stays put.`, 'muted');
+  }
+  else if (sp.kind === 'archerStep') {   // v1.19 RNG-SPL-11: Teleport 4 spaces, then make a Ranged Attack
+    const n = sp.teleport || 4, cells = [];
+    for (let r = 1; r < GMAX.r; r++) for (let q = 0; q < GMAX.c; q++) { if (!inMap(q, r)) continue; const d = hexDist(h, { c: q, r }); if (d >= 1 && d <= n && fits(h, q, r)) cells.push({ c: q, r, cost: d }); }
+    let dest = null;
+    if (cells.length) {
+      if (humanPicks(h)) dest = await withView(seatView(h), () => pickHex('react', { id: h.id, cells, label: c.name, n, teleport: true, cancelable: false, noAuto: true }));
+      else { const foe = liveMonsters().sort((a, b) => dist(h, a) - dist(h, b))[0]; dest = foe ? cells.sort((a, b) => Math.abs(hexDist(a, foe) - 4) - Math.abs(hexDist(b, foe) - 4))[0] : cells[0]; }
+    }
+    if (dest && cells.some(q => q.c === dest.c && q.r === dest.r)) { const from = { c: h.c, r: h.r }; h.c = dest.c; h.r = dest.r; afterMove(h, from); log(`${h.name} casts ${c.name}: teleports ${hexDist(from, dest)} space${hexDist(from, dest) === 1 ? '' : 's'}.`, 'play'); }
+    else log(`${h.name} casts ${c.name}: stays put (no space chosen).`, 'muted');
+    h.attacks.unshift({ uid: uid(), kind: 'extra', label: `${c.name}: Ranged Attack`, mode: { kind: 'ranged', label: `${c.name} Ranged Attack` } });
+    log(`${c.name}: ${h.name} may make a Ranged Attack now.`, 'play');
+  }
   else if (sp.kind === 'shape') { addFx(h, { tough: 2, bear: true }, 'fight', h, 'Bear form'); log(`${h.name} becomes a Bear: +2 Toughness, Touch Attack +1 Damage, no spells.`, 'play'); }
   // Archdruid: once per round, after you cast a spell, you or a hero within 3 heals 1
   if (hasMod(h, 'archdruid') && !h.usedRound.has('archdruid')) { const t = mostHurt(helpHeroes().filter(u => dist(u, h) <= 3 && u.life < u.maxLife)); if (t) { h.usedRound.add('archdruid'); healBy(h, t, 1, `Archdruid (${h.name}'s Druid ability, after casting a spell)`); } }
   if (checkEnd()) return true;
   renderTable(); return true;
+}
+// v1.16.3 Countercharm (BRD-ABL-01): passive. Enemy spell attacks vs the holder get -1.
+// Effect-spell saves: the holder and heroes within 3 get +1 Resilience (no stack).
+function countercharmHolders() {
+  return liveHeroes().filter(h => !h.comp && hasFlag(h, 'countercharm'));
+}
+function countercharmAtkPenalty(t) {   // only the holder, only vs an enemy spell attack
+  return !!(t && t.side === 'pc' && !t.comp && t.life > 0 && hasFlag(t, 'countercharm'));
+}
+function countercharmResBonus(t) {    // +1 once: holder, or any hero within 3 of a living holder
+  if (!t || t.side !== 'pc' || t.comp || t.life <= 0) return 0;
+  const hs = countercharmHolders();
+  if (!hs.length) return 0;
+  if (hs.some(h => h.id === t.id) || hs.some(h => hexDist(h, t) <= 3)) return 1;
+  return 0;
+}
+function spellSaveResParts(u) {
+  const parts = [['Resilience', (u && u.stats && u.stats.res) || 0]];
+  if (countercharmResBonus(u)) parts.push(['Countercharm', 1]);
+  return parts;
+}
+function formatResParts(parts) {
+  return (parts || []).map(p => p[0] === 'Resilience' ? `Resilience ${p[1]}` : `${p[1] >= 0 ? '+' : ''}${p[1]} ${p[0]}`).join(' ');
+}
+function resolveSpellSave(caster, target, opts = {}) {
+  const name = opts.name || 'Spell', dc = opts.dc != null ? opts.dc : ((C.areaSpells && C.areaSpells.dcBase) || 3) + ((caster && caster.stats && caster.stats.skill) || 0);
+  const parts = spellSaveResParts(target).slice();
+  if (caster && hasFlag(caster, 'boneWand')) parts.push(['Bone Wand', -1]);
+  const res = parts.reduce((s, p) => s + p[1], 0);
+  const d = opts.d6 != null ? +opts.d6 : roll((C.areaSpells && C.areaSpells.saveDie) || 6), tot = d + res, ok = tot >= dc;
+  const line = `${name} save — ${target.name}: d6 ${d} + ${formatResParts(parts)} = ${tot} vs DC ${dc} → ${ok ? 'SAVED' : 'FAILED'}.`;
+  log(line, ok ? 'miss' : 'hit');
+  return { d, res, tot, dc, ok, parts, line };
 }
 // ---- v1.9 AREA SPELLS (rulebook §16, provisional; CONFIG.areaSpells) ----
 // Each creature in the area rolls 1d6 + Resilience vs DC 3 + caster Skill: meet or beat = half Damage (rounded down, may be 0), fail = full Damage + effect.
@@ -2076,11 +2978,11 @@ async function resolveAreaSave(h, id, area) {
   G.areaSaves = G.areaSaves || [];
   for (const u of cr.all) {
     if (u.life <= 0) continue;
-    const d = roll(C.areaSpells.saveDie || 6), res = u.stats.res || 0, tot = d + res, ok = tot >= dc;
+    const d = roll(C.areaSpells.saveDie || 6), rParts = spellSaveResParts(u), res = rParts.reduce((s, p) => s + p[1], 0), tot = d + res, ok = tot >= dc;
     const dealt = ok ? Math.floor(full * (C.areaSpells.successFraction ?? 0.5)) : full;
-    G.areaSaves.push({ spell: c.name, who: u.name, d, res, dc, ok, dmg: dealt });
-    log(`${c.name} save — ${u.name}: d6 ${d} + Resilience ${res} = ${tot} vs DC ${dc} → ${ok ? `SAVED${full ? `: half Damage (${dealt})` : ': no effect'}` : `FAILED${full ? `: ${full} Damage` : ''}`}.`, ok ? 'miss' : 'hit');
-    if (dealt > 0) { const got = damage(u, dealt, { byHero: true, fire, save: true, crit: false }); log(`${u.name} takes ${got} Damage (${u.life}/${u.maxLife} Life left).`, 'hit'); }
+    G.areaSaves.push({ spell: c.name, who: u.name, d, res, dc, ok, dmg: dealt, parts: rParts });
+    log(`${c.name} save — ${u.name}: d6 ${d} + ${formatResParts(rParts)} = ${tot} vs DC ${dc} → ${ok ? `SAVED${full ? `: half Damage (${dealt})` : ': no effect'}` : `FAILED${full ? `: ${full} Damage` : ''}`}.`, ok ? 'miss' : 'hit');
+    if (dealt > 0) damage(u, dealt, { byHero: true, fire, save: true, crit: false, parts: [[`${c.name}${ok ? ' (saved, half)' : ''}`, dealt]] });
     if (!ok && u.life > 0) for (const op of effects) await KW.run(E, { h, t: u, card: c }, op);
     renderTable(); await sleep(Math.min(250, paceMs() * 0.2));
     if (checkEnd()) return;
@@ -2100,7 +3002,7 @@ function hexLine(a, b, n) {
 // v1.11.1 fix: post-hit spells (Divine Smite, Ensnaring Strike…) are offered in the roll result itself, so they show in every layout (v1.11 hid the spell bar)
 function smiteBtns(h, A) { const ids = A && A.d6 != null ? smiteOptions(h, A) : []; return ids.length ? `<div class="smiterow" id="smiteRow">${ids.map(id => `<button class="primary small" data-smite="${id}">⚡ ${esc(CARD[id].name)} on this hit</button>`).join('')}</div>` : ''; }
 function smiteOptions(h, A) {
-  if (!A || !A.hit || A.smites >= C.spells.smitesPerHit || A.weapon === 'wolf') return [];
+  if (!A || !A.hit || A.smites >= C.spells.smitesPerHit || isCompWpn(A.weapon)) return [];
   const w = A.weapon ? weaponOf(A.weapon) : null;
   return (h.spells || []).filter(id => { const sp = FX[id]?.spell; if (!sp || h.spellDown.has(id)) return false;
     if (sp.kind === 'smite') return A.kind === 'melee' && !A.spell;
@@ -2123,29 +3025,234 @@ async function layOnHands(h) {
   h.lohLeft--; log(`${h.name} uses Lay on Hands (${h.lohLeft} left this fight).`, 'play'); healBy(h, t, 2, `Lay on Hands (${h.name})`); renderTable();
 }
 
-async function offerReaction(h, when, title, body) {
-  if (h.control === 'npc' && !AI_ACTOR) return asHero(h, () => offerReaction(h, when, title, body));
+// An Opening melee range: weapon reach if the game models it, otherwise adjacent (1).
+function heroMeleeRange(h) {
+  const reaches = (typeof weaponsOf === 'function' ? weaponsOf(h) : []).filter(id => {
+    const w = weaponOf(id);
+    return w && w.kind === 'melee' && (typeof usableW !== 'function' || usableW(h, id));
+  }).map(id => weaponOf(id).reach || 1);
+  if (reaches.length) return Math.max(...reaches);
+  if (typeof noBasic === 'function' && noBasic(h)) return 0;
+  return 1;
+}
+function anOpeningInRange(h, enemy) { return !!(h && enemy && heroMeleeRange(h) > 0 && dist(h, enemy) <= heroMeleeRange(h)); }
+// Filter for offerReaction. An Opening (anyHeroMissed) uses the holder's melee range vs the attacker, and can fire when any hero is missed.
+function reactionApplies(h, id, ctx) {
+  const fx = FX[id] || {};
+  if (!ctx) return true;
+  if (fx.meleeOnly && ctx.melee === false) return false;
+  if (fx.anyHeroMissed) {
+    if (ctx.melee === false) return false;
+    if (ctx.attacker && !anOpeningInRange(h, ctx.attacker)) return false;
+    return true;
+  }
+  if (fx.adjacentOnly && ctx.attacker && !adjacent(h, ctx.attacker)) return false;
+  return true;
+}
+function discardPowerUp(h, id) {
+  if (!h || !id) return false;
+  const i = (h.hand || []).indexOf(id);
+  if (i < 0) return false;
+  h.hand.splice(i, 1);
+  (h.discard = h.discard || []).push(id);
+  return true;
+}
+function canUseReaction(h) {
+  if (!h || h.comp || h.life <= 0) return false;
+  return !h.reactionUsed;
+}
+function spendReaction(h, reason) {
+  if (!h) return false;
+  h.reactionUsed = reason || true;
+  log(`${h.name} uses ${h.name}'s reaction${reason ? ` (${reason})` : ''}. Reaction: Used — until the start of ${h.name}'s next turn.`, 'play');
+  if (typeof renderTable === 'function') try { renderTable(); } catch (e) {}
+  return true;
+}
+function resetReaction(h) {
+  if (!h) return;
+  const was = h.reactionUsed;
+  h.reactionUsed = null;
+  if (was) log(`${h.name}'s reaction is available again (start of ${h.name}'s turn).`, 'muted');
+}
+function reactionBoxHtml(h) {
+  if (!h || h.comp) return '';
+  const used = !!h.reactionUsed;
+  const why = used && h.reactionUsed !== true ? ` title="Used: ${esc(String(h.reactionUsed))}"` : '';
+  return `<div class="react-box ${used ? 'used' : 'available'}" data-react="${h.id}"${why}>Reaction: ${used ? 'Used' : 'Available'}</div>`;
+}
+function reactionCardIds(h, when, ctx = {}) {
+  const inHand = (h.hand || []).filter(id => {
+    if (FX[id]?.when !== when) return false;
+    if (when === 'reactMissed' && FX[id]?.anyHeroMissed && !ctx.forOpening) return false;
+    if (when === 'reactMissed' && ctx.forOpening && !FX[id]?.anyHeroMissed) return false;
+    if (reqCheck(h, id)) return false;
+    return reactionApplies(h, id, ctx);
+  });
+  const gear = cardsOf(h).filter(id => {
+    const fx = FX[id] || {};
+    if (!(fx.usesReaction && (fx.when === when || fx.reactWhen === when))) return false;
+    if (reqCheck(h, id)) return false;
+    return reactionApplies(h, id, ctx);
+  });
+  return [...inHand, ...gear];
+}
+async function offerReaction(h, when, title, body, ctx = {}) {
+  if (h.control === 'npc' && !AI_ACTOR) return asHero(h, () => offerReaction(h, when, title, body, ctx));
   if (h.life <= 0) return null;
-  const ids = h.hand.filter(id => FX[id]?.when === when);
-  if (!ids.length || !canPlay(h)) return null;
-  for (const id of ids) {
-    const yes = await askAs(h, () => ask(title, `${cardImg(id, 'small')}<p>${body} Play <b>${esc(CARD[id].name)}</b>?</p>`, [{ label: `Play ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]));
-    if (yes) { h.hand.splice(h.hand.indexOf(id), 1); h.discard.push(id); h.playsUsed++; log(`${h.name} plays ${CARD[id].name}.`, 'play'); return id; }
+  if (!canUseReaction(h)) return null;
+  const ids = reactionCardIds(h, when, ctx);
+  if (!ids.length) return null;
+  const puIds = ids.filter(id => CARD[id]?.type === 'Power-up' || (h.hand || []).includes(id));
+  const gearIds = ids.filter(id => !puIds.includes(id));
+  if (puIds.length && !canPlay(h)) {
+    // still allow equipment reactions (Riposte / Glaive / future Lifeward Pendant)
+  } else {
+    for (const id of puIds) {
+      if (!canPlay(h)) break;
+      const yes = await askAs(h, () => ask(title, `${cardImg(id, 'small')}<p>${body} Play <b>${esc(CARD[id].name)}</b>?</p>`, [{ label: `Play ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]));
+      if (yes) {
+        discardPowerUp(h, id); h.playsUsed++;
+        spendReaction(h, CARD[id].name);
+        log(`${h.name} plays ${CARD[id].name}.`, 'play');
+        return id;
+      }
+    }
+  }
+  for (const id of gearIds) {
+    const yes = await askAs(h, () => ask(title, `${cardImg(id, 'small')}<p>${body} Use <b>${esc(CARD[id].name)}</b>?</p>`, [{ label: `Use ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]));
+    if (yes) { spendReaction(h, CARD[id].name); return id; }
   }
   return null;
 }
+async function offerCleavePowerUp(h, t) {
+  if (!h || !t || !(h.hand || []).includes('FTR-PWR-07') || !canPlay(h)) return null;
+  if (!liveMonsters().some(mm => mm !== t && adjacent(h, mm))) return null;
+  const yes = await askAs(h, () => ask('Cleave?', `${cardImg('FTR-PWR-07', 'small')}<p>${esc(h.name)} defeated ${esc(t.name)}. Play <b>Cleave</b> to attack a different adjacent enemy?</p>`, [{ label: 'Play Cleave', value: true, cls: 'primary' }, { label: 'No', value: false }]));
+  if (!yes) return null;
+  discardPowerUp(h, 'FTR-PWR-07'); h.playsUsed++;
+  log(`${h.name} plays Cleave.`, 'play');
+  await KW.run(E, { h, t, card: CARD['FTR-PWR-07'] }, ['cleavePu114']);
+  return 'FTR-PWR-07';
+}
+// An Opening (ASN-PWR-04): resolve a normal melee attack against the attacker. Does not consume the hero's normal attack token or end the monster's turn.
+async function resolveAnOpening(h, m, opt = {}) {
+  if (!h || !m || h.life <= 0 || m.life <= 0) return null;
+  if (!anOpeningInRange(h, m)) {
+    log(`${h.name} can't use An Opening: ${m.name} is not within melee range (${heroMeleeRange(h)}).`, 'muted');
+    return null;
+  }
+  const meleeIds = weaponsOf(h).filter(id => weaponOf(id)?.kind === 'melee' && usableW(h, id));
+  const weapon = meleeIds.slice().sort((a, b) => ((weaponOf(b).atk || 0) + (weaponOf(b).dmg || 0)) - ((weaponOf(a).atk || 0) + (weaponOf(a).dmg || 0)))[0] || '';
+  if (!weapon && typeof noBasic === 'function' && noBasic(h)) {
+    log(`${h.name} has no melee attack to use with An Opening.`, 'muted');
+    return null;
+  }
+  const prevTurn = G.turn, prevAtk = G.atk, prevBusy = G.busy;
+  const idx = (G.order || []).indexOf(h.id);
+  if (idx >= 0) G.turn = idx;
+  G.atk = { tok: { uid: uid(), kind: 'special', label: 'An Opening', mode: { kind: 'melee', label: 'An Opening' } }, weapon, target: m.id, mods: {}, extraDmg: [], adjust: 0, critical: false, played: [], onHitOps: [], locked: false, kind: 'melee' };
+  if (opt.d6 != null || opt.d6b != null || opt.d6s) {
+    const A = G.atk, t = m;
+    A.hiddenAtRoll = isHidden(h);
+    rollAttackDice(A, t, opt); evalAttack();
+    animateAttack(originOf(h, A), t, 'melee');
+    log(`${h.name} An Opening: attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name : ''} (melee, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
+  } else {
+    rollHeroAttack();
+  }
+  const A = G.atk;
+  if (A && A.hit) {
+    damage(m, Math.max(C.minHitDamage ?? 1, A.dmg || 0), { crit: !!A.crit, byHero: true, parts: A.dmgParts, adjust: A.adjust });
+  }
+  if (isHidden(h)) unconceal(h, 'attacked');
+  const out = A ? { hit: !!A.hit, crit: !!A.crit, d6: A.d6, atkTotal: A.atkTotal, atkNote: formatAtkMathNote(A), dmg: A.dmg, dmgParts: A.dmgParts, weapon: A.weapon, line: G.log && G.log[0] && G.log[0].msg } : null;
+  G.atk = prevAtk; G.turn = prevTurn; G.busy = prevBusy;
+  if (typeof checkEnd === 'function') checkEnd();
+  renderTable();
+  return out;
+}
 
+// Offer An Opening to every eligible holder in seat order (G.heroes). More than one may react. Single-use / discarded on play.
+async function offerAnOpeningReactions(attacker, missed, melee) {
+  const played = [];
+  if (!melee || !attacker || !missed || missed.comp) return played;
+  for (const holder of (G.heroes || []).filter(x => x && !x.comp && x.life > 0)) {
+    if (attacker.life <= 0) break;
+    if (!(holder.hand || []).includes('ASN-PWR-04') || !canPlay(holder) || !anOpeningInRange(holder, attacker)) continue;
+    const id = await offerReaction(holder, 'reactMissed', `${esc(attacker.name)} missed ${esc(missed.name)}.`, holder === missed ? '' : `${esc(holder.name)} is within melee range of ${esc(attacker.name)}.`, { melee: true, attacker, target: missed, forOpening: true });
+    if (id) {
+      for (const op of FX[id].do || []) await KW.run(E, { h: holder, t: attacker, card: CARD[id] }, op);
+      played.push(holder.name);
+    }
+  }
+  return played;
+}
 // ---- v1.5 reactions when an enemy moves next to a hero (Misty Step, Zephyr Step, Blink Reflex, Repulse, Vine Snare) ----
+async function glaiveAttack(h, m) {
+  if (!h || !m || h.life <= 0 || m.life <= 0) return null;
+  const bw = cardsOf(h).filter(id => FX[id]?.weapon?.kind === 'melee').sort((a, b) => ((FX[b].weapon.reach || 1) - (FX[a].weapon.reach || 1)) || ((FX[b].weapon.atk || 0) - (FX[a].weapon.atk || 0)))[0] || 'WAR-EQP-14';
+  const A = { tok: { mode: { kind: 'melee' } }, weapon: bw, kind: 'melee', mods: {}, played: [], target: m.id };
+  const atk = attackParts(h, A).reduce((s, p) => s + p[1], 0); A.atkTotal = atk; rollAttackDice(A, m);
+  const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= (C.combat.critOn || 6);
+  log(`${h.name} strikes with the Glaive as ${m.name} enters range: ${formatAttackRoll(A)} vs ${mt} → ${rc ? 'CRITICAL HIT' : ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
+  if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), parts = [['Glaive', C.combat.baseDamage]]; if (rc && C.combat.critBonusDamage) parts.push(['Critical', C.combat.critBonusDamage]); damage(m, n, { crit: rc, byHero: true, parts }); }
+  return { hit: ok, crit: rc };
+}
+async function resolveMoveReactions(m, prev) {
+  if (!m || m.life <= 0 || (G && G.noMoveReactions)) return;
+  const path = (typeof WALK !== 'undefined' && WALK[m.id] && WALK[m.id].length >= 2) ? WALK[m.id] : [prev || { c: m.c, r: m.r }, { c: m.c, r: m.r }];
+  let stoppedAt = null;
+  for (let i = 1; i < path.length; i++) {
+    const from = path[i - 1], to = path[i];
+    m.c = to.c; m.r = to.r;
+    for (const h of liveHeroes().filter(x => !x.comp && x.life > 0)) {
+      if (m.life <= 0) return;
+      const enteredAdj = adjacent(h, to) && hexDist(h, from) > 1;
+      if (enteredAdj && canUseReaction(h) && (h.hand || []).includes('FTR-PWR-11') && canPlay(h)) {
+        const id = await offerReaction(h, 'reactEnterAdjacent', `${esc(m.name)} moves next to ${esc(h.name)}.`, 'Hold the Line:');
+        if (id) {
+          for (const op of FX[id].do || []) await KW.run(E, { h, m, t: m, card: CARD[id] }, op);
+          stoppedAt = i;
+          break;
+        }
+      }
+    }
+    if (stoppedAt != null) break;
+    for (const h of liveHeroes().filter(x => !x.comp && x.life > 0 && has(x, 'WAR-EQP-14') && !x.glaiveUsed)) {
+      if (m.life <= 0) return;
+      const reach = (FX['WAR-EQP-14']?.weapon?.reach) || 2;
+      const entered = dist(h, to) <= reach && dist(h, from) > reach;
+      if (!entered) continue;
+      if (C.reaction?.equipmentUsesReaction && !canUseReaction(h)) continue;
+      const yes = await asHero(h, () => ask('Glaive?', `${esc(m.name)} enters ${esc(h.name)}'s reach. Make 1 attack? This uses your reaction.`, [{ label: 'Attack', value: true, cls: 'primary' }, { label: 'No', value: false }]));
+      if (yes) {
+        h.glaiveUsed = true;
+        if (C.reaction?.equipmentUsesReaction) spendReaction(h, 'Glaive');
+        await glaiveAttack(h, m);
+      }
+    }
+    if (m.life <= 0) return;
+  }
+  if (stoppedAt != null) {
+    if (typeof WALK !== 'undefined' && WALK[m.id]) WALK[m.id] = path.slice(0, stoppedAt + 1);
+    const p2 = path[stoppedAt];
+    m.c = p2.c; m.r = p2.r;
+    m.moveLeft = 0;
+  }
+}
 async function monsterMoved(m, prev) {
+  if (m.life <= 0) return;
+  await resolveMoveReactions(m, prev);
   if (m.life <= 0) return;
   for (const h of liveHeroes().filter(x => adjacent(x, m) && hexDist(x, prev) > 1)) {
     if (m.life <= 0 || !adjacent(h, m)) break;
     await asHero(h, async () => {
-      // reaction spells
-      for (const id of (h.spells || []).filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'adjacent' && !h.spellDown.has(id))) {
+      // reaction spells (including v1.21 Misty Step which works on your turn OR as an adjacent Reaction)
+      for (const id of (h.spells || []).filter(id => (FX[id]?.spell?.kind === 'reaction' || FX[id]?.spell?.kind === 'mistyStep') && FX[id].spell.on === 'adjacent' && !h.spellDown.has(id))) {
         const sp = FX[id].spell;
+        if (sp.usesReaction !== false && !canUseReaction(h)) continue;
         if (await ask(`${esc(m.name)} moves next to ${esc(h.name)}`, `${cardImg(id, 'small')}<p>Cast <b>${esc(CARD[id].name)}</b> (reaction, ${sp.teleport ? 'Teleport' : 'move'} ${sp.move})?</p>`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }])) {
-          flipDown(h, id); log(`${h.name} casts ${CARD[id].name} (reaction).`, 'play'); await reactMove(h, sp.move, sp.teleport, CARD[id].name); return;
+          flipDown(h, id); if (sp.usesReaction !== false) spendReaction(h, CARD[id].name); log(`${h.name} casts ${CARD[id].name} (reaction).`, 'play'); await reactMove(h, sp.move, sp.teleport, CARD[id].name); return;
         }
       }
       // ability (Blink Reflex)
@@ -2169,9 +3276,26 @@ function reactCells(h, n, teleport) {
   h.freeMove = save.fm; h.moveLeft = save.ml; h.teleportMove = save.tp;
   return cells;
 }
-const humanPicks = h => h.control !== 'npc' && C.spells.reactionMoveAuto !== true && C.enforceMoveAndRange !== false;
-function pickHex(kind, data) { return new Promise(res => { PICK[kind] = { ...data, res }; renderTable(); }); }
+const humanPicks = h => h.control !== 'npc' && C.spells.reactionMoveAuto !== true && C.enforceMoveAndRange !== false;   // M2: a remote player's map picks use the automatic choice (M3: on their device)
+function pickHex(kind, data) { if (MP.routePick) { const p = MP.routePick(kind, data); if (p) return p; }   // M3: a remote player's hero picks on that player's device
+  return new Promise(res => { PICK[kind] = { ...data, res }; renderTable(); }); }
 function endPick(kind, v) { const P = PICK[kind]; if (!P) return; PICK[kind] = null; P.res(v); }
+// v1.19 (user 12/12): spells pick their enemy target by clicking it on the map (like a melee attack). Range is already applied to `list`.
+// A remote player's hero keeps the name list, because that prompt is routed to the player's own device.
+const mapPickOK = who => !!who && who.side === 'pc' && who.control !== 'npc' && !AI_ACTOR && C.spellClickTargeting !== false && !(MP.active && MP.isRemoteHero && MP.isRemoteHero(who));
+function pickOnMap(title, list, max, who) {
+  return new Promise(res => { PICK.unit = { title, ids: list.map(u => u.id), max, chosen: [], who: who && who.id, res }; renderTable(); });
+}
+function unitPickClick(u) {
+  const P = PICK.unit; if (!P || !u) return false;
+  if (!P.ids.includes(u.id)) { const h = byId(P.who); toast(`${u.name} isn't a legal target${h && enforce() ? ` (out of Range, or hidden from ${h.name})` : ''}: click a highlighted enemy.`); return true; }
+  const i = P.chosen.indexOf(u.id);
+  if (i >= 0) P.chosen.splice(i, 1); else P.chosen.push(u.id);
+  if (P.chosen.length >= P.max) { PICK.unit = null; P.res(P.chosen.map(byId)); } else renderTable();
+  return true;
+}
+function unitPickAuto() { const P = PICK.unit; if (!P) return; const h = byId(P.who), l = P.ids.map(byId).filter(Boolean).sort((a, b) => a.life - b.life || (h ? dist(h, a) - dist(h, b) : 0)); PICK.unit = null; P.res(l.slice(0, P.max)); }
+function unitPickDone() { const P = PICK.unit; if (!P || !P.chosen.length) return; PICK.unit = null; P.res(P.chosen.map(byId)); }
 async function reactMove(h, n, teleport, label = 'Reaction move') {
   const cells = reactCells(h, n, teleport);
   const auto = () => cells.slice().sort((a, b) => nearMon(b) - nearMon(a) || a.cost - b.cost)[0];
@@ -2182,7 +3306,7 @@ async function reactMove(h, n, teleport, label = 'Reaction move') {
     best = await withView(seatView(h), () => pickHex('react', { id: h.id, cells, label, n, teleport: !!teleport, auto: auto() }));
     if (!best) best = auto();
   } else best = auto();
-  const d = hexDist(h, best); h.c = best.c; h.r = best.r; afterMove(h);
+  const d = hexDist(h, best); const from = { c: h.c, r: h.r }; h.c = best.c; h.r = best.r; afterMove(h, from);
   log(`${h.name} ${teleport ? 'Teleports' : 'moves'} ${d} space${d > 1 ? 's' : ''} away (counts as a Disengage).`, 'play');
 }
 
@@ -2219,6 +3343,7 @@ function npcAttackOptions(name, nc) {
       out.push(fin(o, fx.alt));
     }
   } else out.push(fin({ key: 'main', name: 'Attack', kind: 'melee', melee: true }));
+  if (nc && nc.attack3 && !nc.attack3.none) { const a3 = nc.attack3, o = { key: 'alt2', name: a3.name, kind: a3.kind, melee: !!a3.melee, spell: !!a3.spell, range: a3.range || 3, atk: a3.atk || 0, dmg: a3.dmg ?? C.combat.baseDamage, type: a3.type || '', src: 'sheet' }; out.push(fin(o, fx.alt2)); }
   if (out.length < 2 && !(nc && nc.attack2)) { const D = C.npcRangedDraft || {}, d = D[name] || D[nc?.name];
     if (d) out.push(fin({ key: 'alt', name: d.name, kind: d.kind || 'ranged', spell: d.kind === 'spell', range: d.range || 3, atk: d.atk || 0, type: d.type || '', src: 'draft (OPEN)' })); }
   return out;
@@ -2254,6 +3379,7 @@ function areaTargets(m, mo, h) {
 function npcModeFor(m, h, key) {
   const ms = npcModes(m); if (key) return ms.find(x => x.key === key) || ms[0];
   if (!h) return null;
+  if (npcAbil(m, 'sequence')) { const mo = ms[(m.attacksMade || 0) % ms.length]; if (mo && modeReady(m, mo) && modeOK(mo, dist(m, h))) return mo; }   // v1.18 'AND' (Archmage): its attacks are used in card order
   const d = dist(m, h), ok = ms.filter(x => modeReady(m, x) && modeOK(x, d));
   if (h.life > 0) {
     const area = ok.filter(x => x.area && areaTargets(m, x, h).length >= (x.noDamage ? 3 : 2)).sort((a, b) => areaTargets(m, b, h).length - areaTargets(m, a, h).length)[0];
@@ -2270,6 +3396,8 @@ const npcRanged = m => m.atkKind !== 'melee';
 function npcAbil(m, key) { for (const a of Object.values(m.abil || {})) if (a[key] != null) return a[key]; return null; }
 function npcHas(m, key) { return npcAbil(m, key) != null; }
 function npcTurnStart(u) {
+  entangleRecheck(u);
+  dazeRecheck(u);
   u.moved = false; u.blinking = false; u.dashed = false; u.attacked = false; u.attacksMade = 0;
   u.attacksLeft = npcAbil(u, 'multiattack') || 1;
   for (const mo of npcModes(u)) if (mo.uses?.recharge && u.recharging?.[mo.key]) {
@@ -2325,26 +3453,30 @@ function monsterCanAttack(m, h) {
   const mr = npcMaxRange(m); return mr > 1 ? `${d} sp — out of Range ${mr}` : `${d} sp — not adjacent`;
 }
 function legalMonsterTargets(m) {
-  return [...liveHeroes(), ...G.heroes.filter(isDownHero), ...(C.spells.companionsTargetable ? liveComps() : [])].filter(h => !isHidden(h));
+  return [...liveHeroes(), ...G.heroes.filter(isDownHero), ...(C.spells.companionsTargetable ? liveComps() : [])].filter(h => canSee(m, h));
 }
 // ---- Legendary Actions (Malcom, npc_levels §2 / rulebook §15, OPEN) ----
+const standingTargetsFor = m => legalMonsterTargets(m).filter(x => x.life > 0);
 const laPoolSize = () => G.heroes.length >= C.legendary.bigPartyMin ? C.legendary.bigParty : C.legendary.smallParty;
-function laMode(la) { return { key: 'la', name: la.name, melee: !!la.melee, ranged: !la.melee, spell: !!la.spell, range: la.melee ? 1 : RG().npcs ? capRange(RG().default) : (la.range || 1), atk: 0, dmg: la.dmg ?? 1, push: la.push, legendary: true }; }
+// v1.18: distance from a hero to where m WOULD stand on cell p (a Giant's footprint makes 'next to' two cells from its centre)
+const cdist = (m, p, h) => hexDist({ c: p.c, r: p.r, size: m.size, side: m.side }, h);
+function laMode(la) { return { key: 'la', name: la.name, melee: !!la.melee, ranged: !la.melee, spell: !!la.spell, range: la.melee ? 1 : RG().npcs ? capRange(RG().default) : (la.range || 1), atk: 0, dmg: la.dmg ?? 1, push: la.push, prone: la.prone, noDamage: la.dmg === 0, legendary: true }; }
 // can m use its Legendary Action now, and how (Auto DM picks the first legal use)
 function laPlan(m) {
   const la = m.la; if (!la || m.life <= 0) return null;
   const standing = legalMonsterTargets(m).filter(x => x.life > 0);
   if (la.kind === 'attack') { const mo = laMode(la), ts = standing.filter(x => modeOK(mo, dist(m, x)));
     return ts.length ? { targets: ts.sort((a, b) => (npcHas(m, 'predator') ? effTough(a) - effTough(b) : 0) || a.life - b.life) } : null; }
+  if (la.kind === 'resCheckSkip') { const ts = standing.filter(x => !x.comp).sort((a, b) => a.life - b.life); return ts.length ? { targets: ts, t: ts[0] } : null; }
   if (la.kind === 'pushEngaged' || la.kind === 'brimstone') { const ts = liveHeroes().filter(x => adjacent(x, m)); return ts.length ? { targets: ts } : null; }
   if (la.kind === 'teleport' && !la.engage) { if (!engaged(m)) return null; const h = pickTarget(m) || standing[0]; const spot = h && rangedSpot(m, h, blinkHexes(m, la.n).map(p => ({ ...p, cost: 0 })), m.range);
     return spot && Math.min(...liveHeroes().map(x => hexDist(spot, x))) > 1 ? { spot } : null; }
   if (la.kind === 'teleport' && la.engage) { if (engaged(m)) return null;
     const cells = blinkHexes(m, la.n); const ts = standing.filter(x => !x.comp).sort((a, b) => (npcHas(m, 'predator') ? effTough(a) - effTough(b) : 0) || a.life - b.life);
-    for (const h of ts) { const spot = cells.find(p => hexDist(p, h) === 1); if (spot) return { spot, h }; } return null; }
+    for (const h of ts) { const spot = cells.find(p => cdist(m, p, h) === 1); if (spot) return { spot, h }; } return null; }
   if (la.kind === 'move') { if (engaged(m)) return null; const reach = reachable(m, la.n), cells = cellsOf(reach).filter(p => p.cost > 0);
     const ts = standing.sort((a, b) => (npcHas(m, 'predator') ? effTough(a) - effTough(b) : 0) || a.life - b.life);
-    for (const h of ts) { const spot = cells.filter(p => hexDist(p, h) === 1).sort((a, b) => a.cost - b.cost)[0]; if (spot) return { spot, h, reach }; } return null; }
+    for (const h of ts) { const spot = cells.filter(p => cdist(m, p, h) === 1).sort((a, b) => a.cost - b.cost)[0]; if (spot) return { spot, h, reach }; } return null; }
   if (la.kind === 'orders') {
     for (const a of liveMonsters().filter(x => x !== m && dist(x, m) <= (la.range || 4) && !engaged(x) && effSpeed(x) > 0)) {
       const reach = reachable(a, effSpeed(a)), cells = cellsOf(reach).filter(p => p.cost > 0);
@@ -2399,9 +3531,14 @@ async function doLegendary(m, plan, t) {
   m.flashLA = Date.now(); narrate('legendary', { a: m, w: la.name });
   if (la.kind === 'attack') { const tg = t || plan.targets[0]; HOLD.n++; await resolveNpcAttack(m, tg, laMode(la), { legendary: true }); releaseHold(); }
   else if (la.kind === 'pushEngaged') plan.targets.forEach(x => pushUnit(m, x, la.push || 1, 1));
-  else if (la.kind === 'brimstone') plan.targets.forEach(x => dmgNoRoll(x, la.dmg || 1, 'Brimstone'));
-  else if (la.kind === 'teleport') { const d = hexDist(m, plan.spot); m.c = plan.spot.c; m.r = plan.spot.r; log(`${m.name} Teleports ${d} space${d === 1 ? '' : 's'}${plan.h ? ` next to ${plan.h.name}` : ' away from melee'}${G.dmMode === 'human' ? ' (placed by the DM)' : ' (placed automatically, OPEN)'}.`, 'play'); }
-  else if (la.kind === 'move') { const prev = { c: m.c, r: m.r }; walkNpc(m, pathTo(plan.reach, m, plan.spot)); log(`${m.name} Swoops ${plan.spot.cost} space${plan.spot.cost === 1 ? '' : 's'}${plan.h ? ` next to ${plan.h.name}` : ''}.`, 'play'); await monsterMoved(m, prev); }
+  else if (la.kind === 'brimstone') { plan.targets.forEach(x => dmgNoRoll(x, la.dmg || 1, 'Brimstone')); await flushAfterDamage(); }
+  else if (la.kind === 'teleport') { const adjOrigin = la.adjDmg ? liveHeroes().filter(x => adjacent(x, m)) : []; const d = hexDist(m, plan.spot); m.c = plan.spot.c; m.r = plan.spot.r; log(`${m.name} Teleports ${d} space${d === 1 ? '' : 's'}${plan.h ? ` next to ${plan.h.name}` : ' away from melee'}${G.dmMode === 'human' ? ' (placed by the DM)' : ' (placed automatically, OPEN)'}.`, 'play');
+    for (const x of adjOrigin) dmgNoRoll(x, la.adjDmg, la.name);   // Archmage: heroes adjacent when it teleports take 2 Damage (no roll)
+    if (la.thenAttack) { const tg = standingTargetsFor(m).sort((a, b) => a.life - b.life)[0]; const mo = npcModes(m).find(x => x.key === 'main' && !x.melee) || npcModes(m).find(x => !x.melee) || npcModes(m)[0]; if (tg && mo && modeOK(mo, dist(m, tg))) { HOLD.n++; await resolveNpcAttack(m, tg, mo, { legendary: true }); releaseHold(); } }
+    await flushAfterDamage(); }
+  else if (la.kind === 'move') { const prev = { c: m.c, r: m.r }; walkNpc(m, pathTo(plan.reach, m, plan.spot)); log(`${m.name} Swoops ${plan.spot.cost} space${plan.spot.cost === 1 ? '' : 's'}${plan.h ? ` next to ${plan.h.name}` : ''}.`, 'play'); await monsterMoved(m, prev);
+    if (la.check != null) { const tg = liveHeroes().filter(x => adjacent(x, m)).sort((a, b) => a.life - b.life)[0]; if (tg) { const r = resolveSpellSave(null, tg, { name: la.name, dc: la.check, d6: la.forceD6 }); if (!r.ok) { addFx(tg, { speedZero: true, held: true, grabbedBy: m.id }, 'ownerNextTurn', m, `Grappled (${m.name})`); log(`${tg.name} is Grappled by ${m.name}: it can't move until the start of ${m.name}'s next turn (stand-in for the new Grappled rule, Malcom OPEN).`, 'play'); } } } }
+  else if (la.kind === 'resCheckSkip') { const tg = (plan.t || plan.targets?.[0]); if (tg) { const r = resolveSpellSave(null, tg, { name: la.name, dc: la.check, d6: la.forceD6 }); if (!r.ok) { KW.OPS.stunFull(E, { h: m, t: tg }); log(`${tg.name} loses its next turn (${la.name}).`, 'play'); } } }
   else if (la.kind === 'orders') { const a = plan.ally, prev = { c: a.c, r: a.r }; walkNpc(a, pathTo(plan.reach, a, plan.spot)); log(`Orders: ${a.name} moves ${plan.spot.cost} space${plan.spot.cost === 1 ? '' : 's'} (no attack).`, 'play'); await monsterMoved(a, prev); }
   renderTable();
 }
@@ -2450,12 +3587,13 @@ function checkBloodied(t) {
 // reaction power-ups any hero may play for a hero within the card's range (Ironbark, Sacred Shield, Regrowth, Intercept, Counter-Shot)
 async function offerAllyReaction(target, when, title, body, extra = {}) {
   for (const x of liveHeroes()) {
+    if (!canUseReaction(x)) continue;
     const ids = x.hand.filter(id => FX[id]?.when === when && dist(x, target) <= (FX[id].range ?? 0) && !(extra.notSelf && x === target) && !reqCheck(x, id));
     if (!ids.length || !canPlay(x)) continue;
     const id = await asHero(x, async () => {
       for (const id of ids) {
         const yes = await ask(title, `${cardImg(id, 'small')}<p>${body} ${esc(x.name)}: play <b>${esc(CARD[id].name)}</b>${x !== target ? ` for ${esc(target.name)}` : ''}?</p>`, [{ label: `Play ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]);
-        if (yes) { x.hand.splice(x.hand.indexOf(id), 1); x.discard.push(id); x.playsUsed++; log(`${x.name} plays ${CARD[id].name}.`, 'play'); return id; }
+        if (yes) { discardPowerUp(x, id); x.playsUsed++; spendReaction(x, CARD[id].name); log(`${x.name} plays ${CARD[id].name}.`, 'play'); return id; }
       }
       return null;
     });
@@ -2479,14 +3617,45 @@ function npcScaleAtk(m) {
   return (m.level || 1) === S.npcLevel && S.partyLevels.includes(partyLevelG()) ? S.atkBonus : 0;
 }
 // one NPC attack roll against one target (area options call this once per hero; Legendary attacks too)
+async function offerCuttingWords(m, parts, ctx = {}) {
+  const range = (C.cuttingWords && C.cuttingWords.range) || 5;
+  for (const holder of liveHeroes().filter(x => !x.comp && x.life > 0)) {
+    if (!(holder.hand || []).includes('BRD-PWR-01') || !canPlay(holder) || !canUseReaction(holder)) continue;
+    if (dist(holder, m) > range) continue;
+    const id = await offerReaction(holder, 'reactAttackRoll', `${esc(m.name)} rolls an attack.`, `${esc(holder.name)} is within ${range}: impose -2?`, { attacker: m, target: ctx.target });
+    if (id) {
+      parts.push(['Cutting Words', -2]);
+      // offerReaction already discarded and spent the reaction
+      return id;
+    }
+  }
+  return null;
+}
+async function offerManaCharm(m, parts) {
+  for (const holder of liveHeroes().filter(x => !x.comp && x.life > 0 && hasFlag(x, 'manaCharm'))) {
+    if (!canUseReaction(holder)) continue;
+    const id = 'WIZ-EQP-11';
+    const yes = await asHero(holder, () => ask(`${esc(m.name)} casts a spell.`, `${cardImg(id, 'small')}<p>${esc(holder.name)}: use <b>Mana Charm</b> (−1 to that spell's roll)? This uses your reaction.</p>`, [{ label: 'Use Mana Charm', value: true, cls: 'primary' }, { label: 'No', value: false }]));
+    if (yes) {
+      spendReaction(holder, 'Mana Charm');
+      parts.push(['Mana Charm', -1]);
+      log(`${holder.name} uses Mana Charm: -1 to ${m.name}'s spell roll.`, 'play');
+      return id;
+    }
+  }
+  return null;
+}
+// v1.18 Pack Hunter (NPC-14, user-locked 12/6): another creature of the pack (npcAbil packKinds) is next to the target hero
+function packOK(m, h) { const kinds = npcAbil(m, 'packKinds'); return liveMonsters().some(o => o !== m && adjacent(o, h) && (!kinds || kinds.includes(o.kind))); }
 async function resolveNpcAttack(m, h, mode, opt = {}) {
   const ranged = !mode.melee, melee = !!mode.melee;
   const R = { hit: false, cancel: false, survive: false, reduce: 0 };
   // a Down hero: the attack roll is made as usual; a hit counts as 1 of the 3 hits that kill (no Damage, no reactions)
   if (isDownHero(h)) {
-    const d = roll(C.combat.die), parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]);
+    const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]); if (mode.spell && countercharmAtkPenalty(h)) parts.push(['Countercharm', -1]);
+    const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
     const tot = d + parts.reduce((a, p) => a + p[1], 0), tough = effTough(h), hit = tot >= tough;
-    log(`${m.name} attacks ${h.name} (Down) with ${mode.name}: d6 ${d} ${parts.map(p => `${p[1] < 0 ? '−' : '+'} ${Math.abs(p[1])}${p[0] !== 'Attack' ? ` (${p[0]})` : ''}`).join(' ')} = ${tot} vs Toughness ${tough} → ${hit ? 'HIT' : 'MISS'}.`, hit ? 'hit' : 'miss');
+    log(`${m.name} attacks ${h.name} (Down) with ${mode.name}: ${formatNpcAttackDice(rollA, parts, tot)} vs Toughness ${tough} → ${hit ? 'HIT' : 'MISS'}.`, hit ? 'hit' : 'miss');
     renderTable(); const travel = animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
     if (hit) downHit(h, m); else missPuff(h);
     renderTable(); return { hit, crit: false };
@@ -2503,7 +3672,16 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       if (spot) { p.c = spot.c; p.r = spot.r; } log(`${p.name} Intercepts: moves next to ${h.name} and becomes the target.`, 'play'); h = p;
       if (enforce() && !mode.area && !modeOK(mode, dist(m, h))) { log(`${m.name} can no longer reach ${h.name}.`, 'muted'); renderTable(); return { hit: false }; } }
   }
-  const d = roll(C.combat.die); let tough = effTough(h); const life0 = h.life; HOLD.n++;
+  if (mode.save || mode.kind === 'save' || mode.vs === 'res') {
+    const dc = mode.dc != null ? mode.dc : ((C.areaSpells && C.areaSpells.dcBase) || 3) + (m.stats.skill || 0);
+    const sv = resolveSpellSave(m, h, { name: mode.name, dc });
+    renderTable();
+    return { hit: !sv.ok, save: sv };
+  }
+  const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6; let tough = effTough(h); const life0 = h.life; HOLD.n++;
+  if (R.toughBonus) { tough += R.toughBonus; log(`${h.name} gets +${R.toughBonus} Toughness against this attack (${tough})${C.openQuestions?.reactionIgnoresToughCap ? ' (reaction, ignores the L1 cap)' : ''}.`, 'play'); }
+  if (h.fx.some(f => f.toughVsTaunted) && dist(m, h) <= 3) { tough += 1; log(`Taunt: ${h.name} gets +1 Toughness against ${m.name} (${tough}).`, 'play'); }
+  // v1.16: Kite Shield is always-on +1 Toughness to you and an adjacent hero (no once-per-round Block). Paladin Block is unchanged.
   if (ranged && G.heroes.some(p => p.life > 0 && hasFlag(p, 'auraRanged') && dist(p, h) <= 2)) tough += 1; // Aura of Protection
   const parts = [['Attack', m.stats.atk]];
   if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]);
@@ -2511,31 +3689,41 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   const ch = m.fx.find(f => f.challengedBy); if (ch && ch.challengedBy !== h.id) parts.push(['Challenged', C.spells.challengedAtkPenalty]);
   if (fxSum(h, 'atkVsMe')) parts.push([h.fx.filter(f => f.atkVsMe).map(f => f.label).join(', '), fxSum(h, 'atkVsMe')]);
   if (melee && modSum(h, 'meleeAtkVsMe')) parts.push(['Dodge / shield', modSum(h, 'meleeAtkVsMe')]);
+  if (melee && fxSum(h, 'looseVsMe')) parts.push(['Loose It (open to melee)', fxSum(h, 'looseVsMe')]);
   if (mode.atk) parts.push([mode.name, mode.atk]);
-  if (npcAbil(m, 'packHunter') && liveMonsters().some(o => o !== m && adjacent(o, h))) parts.push(['Pack Hunter', npcAbil(m, 'packHunter')]);
+  if (npcAbil(m, 'packHunter') && packOK(m, h)) parts.push(['Pack Hunter', npcAbil(m, 'packHunter')]);
+  { const au = G.monsters.find(w => w !== m && w.life > 0 && npcAbil(w, 'aura')?.atk && npcAbil(w, 'aura').kinds.includes(m.kind) && dist(w, m) <= npcAbil(w, 'aura').radius); if (au) parts.push(['Warchief aura', npcAbil(au, 'aura').atk]); }   // v1.18: other Goblins within 3 get +1 Attack
   if (ranged && !mode.area && engaged(m)) parts.push(['Close Quarters', mode.spell ? C.npc.spellCloseQuarters : (C.npc.rangedCloseQuarters ?? -1)]);
   if (ranged && !engaged(h) && modSum(h, 'rangedAtkVsMeIfNotEngaged')) parts.push(["Ranger's Cloak", modSum(h, 'rangedAtkVsMeIfNotEngaged')]);
   if (ranged && modSum(h, 'rangedAtkVsMe')) parts.push(['Cloak / ring', modSum(h, 'rangedAtkVsMe')]);
   if (ranged && (terrainAt(m)?.type === 'fog' || terrainAt(h)?.type === 'fog')) parts.push(['Fog', -2]);
   const ot = terrainAt(m); if (ot && (ot.type === 'overgrowth' || ot.type === 'thorns') && hasMod(byId(ot.owner) || {}, 'overgrowthAtk')) parts.push(['Overgrowth Mastery', -1]);
+  if (mode.spell && countercharmAtkPenalty(h)) parts.push(['Countercharm', -1]);
+  await offerCuttingWords(m, parts, { target: h, melee, ranged, spell: !!mode.spell });
+  if (mode.spell) await offerManaCharm(m, parts);
   const tot = () => d + parts.reduce((a, p) => a + p[1], 0);
   if (!opt.area) m.fx = m.fx.filter(f => f.until !== 'nextAttack');
-  R.hit = tot() >= tough;
-  const crit = R.hit && d >= C.npc.critOn;
+  const natCrit = d >= C.npc.critOn;
+  R.hit = natCrit || tot() >= tough;
+  const crit = R.hit && natCrit;
   const how = opt.legendary ? `(Legendary: ${mode.name}${ranged ? `, ${dist(m, h)} sp` : ''})` : mode.area ? `(${mode.name}, area, ${dist(m, h)} sp)` : null;
-  log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: d6 ${d} ${parts.map(p => `${p[1] < 0 ? '−' : '+'} ${Math.abs(p[1])}${p[0] !== 'Attack' ? ` (${p[0]})` : ''}`).join(' ')} = ${tot()} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
+  log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: ${formatNpcAttackDice(rollA, parts, tot())} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
   renderTable(); const travel = animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
   // Shield (Wizard reaction spell): +2 Toughness against this attack
-  if (R.hit && !h.comp) for (const id of h.spells.filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'hit' && !h.spellDown.has(id))) {
+  if (R.hit && !h.comp && canUseReaction(h)) for (const id of h.spells.filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'hit' && !h.spellDown.has(id))) {
     if (await asHero(h, () => ask(`${esc(h.name)} is hit!`, `${cardImg(id, 'small')}<p>Cast <b>${esc(CARD[id].name)}</b> (+${FX[id].spell.tough} Toughness against this attack)?</p>`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
-      flipDown(h, id); tough += FX[id].spell.tough; R.hit = tot() >= tough;
+      flipDown(h, id); spendReaction(h, CARD[id].name); tough += FX[id].spell.tough; R.hit = tot() >= tough;
       log(`${h.name} casts ${CARD[id].name}: Toughness ${tough} → ${R.hit ? 'still a HIT' : 'the attack MISSES'}.`, 'play'); break; }
   }
   if (R.hit) { const ev = await offerReaction(h, 'reactHit', `${esc(h.name)} is hit!`, 'The attack hits.');
-    if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; log(`${CARD[ev].name}: the attack misses instead.`, 'play'); } } }
+    if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; R.negated = true; log(`${CARD[ev].name}: the attack misses instead — ${h.name} takes no Damage.`, 'play'); } } }
   if (R.hit) { const ar = await offerAllyReaction(h, 'reactAllyHit', `${esc(h.name)} is hit!`, 'The attack hits.');
     if (ar) { const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
-  if (R.hit && !mode.noDamage) {
+  if (R.hit && !h.comp) {
+    const bd = await offerReaction(h, 'reactBeforeDamage', `${esc(h.name)} is hit!`, 'Before Damage:');
+    if (bd) { const x = { h, m, R, card: CARD[bd] }; for (const op of FX[bd].do || []) await KW.run(E, x, op); }
+  }
+  if (R.hit && !mode.noDamage && !C.v114) {
     const blocker = [h, ...liveHeroes().filter(x => x !== h && adjacent(x, h))].find(x => cardsOf(x).some(id => FX[id]?.shield === 'kite') && !x.blockUsed);
     if (blocker) {
       blocker.blockUsed = true; const need = hasFlag(blocker, 'shieldExpert') ? 4 : 5, b = roll(6);
@@ -2543,19 +3731,23 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       else log(`${blocker.name} tries to Block (d6 ${b}, needs ${need}+) — fails.`, 'muted');
     }
   }
+  if (R.negated) R.hit = false;   // v1.19: a hit that a reaction negated (Arcane Shield) can never deal Damage later in the sequence
   if (R.hit) {
     let dmg = mode.noDamage ? 0 : (mode.dmg ?? C.combat.baseDamage);
     const cd = crit ? npcAbil(m, 'crit') : null;
+    const dmgParts = dmg > 0 ? [[mode.name || 'Hit', mode.dmg ?? C.combat.baseDamage]] : [], dmgMit = [];
     if (dmg > 0) {
-      if (crit && C.combat.critBonusDamage) { dmg += C.combat.critBonusDamage; log(`Critical hit: +${C.combat.critBonusDamage} Damage (user rule).`, 'play'); }
-      if (cd?.dmg && C.npc.brutalStacksWithCrit !== false) { dmg += cd.dmg; log(`Brutal: Critical hit, +${cd.dmg} Damage (stacks with the Critical +1 — OPEN).`, 'play'); }
-      if (npcAbil(m, 'cheapShot') && !G.acted.has(h.id) && current() !== h && !h.comp) { dmg += npcAbil(m, 'cheapShot'); log(`Cheap Shot: ${h.name} is Off Guard (hasn't acted this round, OPEN) — +${npcAbil(m, 'cheapShot')} Damage.`, 'play'); }
+      if (crit && C.combat.critBonusDamage) { dmg += C.combat.critBonusDamage; dmgParts.push(['Critical', C.combat.critBonusDamage]); log(`Critical hit: +${C.combat.critBonusDamage} Damage (user rule).`, 'play'); }
+      if (cd?.dmg && C.npc.brutalStacksWithCrit !== false) { dmg += cd.dmg; dmgParts.push(['Brutal', cd.dmg]); log(`Brutal: Critical hit, +${cd.dmg} Damage (stacks with the Critical +1 — OPEN).`, 'play'); }
+      if (npcAbil(m, 'cheapShot') && !G.acted.has(h.id) && current() !== h && !h.comp) { const cs = npcAbil(m, 'cheapShot'); dmg += cs; dmgParts.push(['Cheap Shot', cs]); log(`Cheap Shot: ${h.name} is Off Guard (hasn't acted this round, OPEN) — +${cs} Damage.`, 'play'); }
+      if (npcAbil(m, 'packDmg') && packOK(m, h)) { const pd = npcAbil(m, 'packDmg'); dmg += pd; dmgParts.push(['Pack Hunter', pd]); log(`Pack Hunter: ${h.name} is next to another ${m.kind} — +${pd} Damage.`, 'play'); }
+      if (isRaging(h)) { dmg += 1; dmgParts.push(['Raging (vs you)', 1]); }
     }
-    const minD = C.minHitDamage ?? 1;   // v1.9 USER RULE: a hit always deals at least 1 Damage
-    if (dmg > minD && hasFlag(h, 'plate') && !h.plateUsed) { h.plateUsed = true; dmg = Math.max(minD, dmg - 1); log(`${h.name}'s Plate Armor reduces the Damage by 1 (to ${dmg}; a hit always deals at least ${minD}).`, 'muted'); }
+    const minD = (R.minDamage != null) ? R.minDamage : (C.minHitDamage ?? 1);   // Brace (Q96): min 0; otherwise a hit deals at least 1
+    if (dmg > minD && hasFlag(h, 'plate') && !h.plateUsed) { h.plateUsed = true; dmg = Math.max(minD, dmg - 1); dmgMit.push(['Plate Armor', -1]); log(`${h.name}'s Plate Armor reduces the Damage by 1 (to ${dmg}${minD ? `; a hit always deals at least ${minD}` : ''}).`, 'muted'); }
     if (melee && !h.comp) { const sd = await offerReaction(h, 'reactMeleeHitMe', `${esc(m.name)}'s melee attack hits ${esc(h.name)}.`, ''); if (sd) for (const op of FX[sd].do) await KW.run(E, { h, R, card: CARD[sd] }, op); }
-    if (R.reduce && dmg > minD) { const d0 = dmg; dmg = Math.max(minD, dmg - R.reduce); log(`Damage reduced by ${d0 - dmg} (a hit always deals at least ${minD}).`, 'play'); }
-    else if (R.reduce && dmg > 0) log(`The reduction does nothing: a hit always deals at least ${minD} Damage (user rule).`, 'muted');
+    if (R.reduce && dmg > minD) { const d0 = dmg; dmg = Math.max(minD, dmg - R.reduce); dmgMit.push(['Reduced', dmg - d0]); log(`Damage reduced by ${d0 - dmg}${minD ? ` (a hit always deals at least ${minD})` : ' (minimum 0)' }.`, 'play'); }
+    else if (R.reduce && dmg > 0 && dmg <= minD) log(`The reduction does nothing: a hit always deals at least ${minD} Damage (user rule).`, 'muted');
     if (dmg > 0 && h.life - dmg <= 0 && !h.comp) {
       let saved = await offerReaction(h, 'reactDrop', `${esc(h.name)} would drop to 0 Life!`, '');
       if (!saved) { const ar = await offerAllyReaction(h, 'reactAllyDrop', `${esc(h.name)} would drop to 0 Life!`, '', { notSelf: true }); if (ar) saved = ar.id; }
@@ -2563,10 +3755,11 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       else { const wt = liveHeroes().find(x => cardsOf(x).some(id => FX[id]?.worldTree) && dist(x, h) <= 3 && !x.usedFight.has('worldTree'));
         if (wt) { wt.usedFight.add('worldTree'); h.life = 1; if (G.lifeSeen) G.lifeSeen[h.id] = Math.max(G.lifeSeen[h.id] ?? 1, 1); dmg = 0; log(`World Tree Seed (${wt.name}): ${h.name} stays at 1 Life and heals 1.`, 'play'); gainLife(h, 1, `World Tree Seed (${wt.name})`); } }
     }
-    if (dmg > 0) { const dealt = damage(h, dmg, { crit, src: m }); m.hurtTick = G.tick; log(`${h.name} takes ${dealt} Damage (${h.life}/${h.maxLife} Life left).`, 'hit');
+    if (dmg > 0) { const dealt = damage(h, dmg, { crit, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
+      await flushAfterDamage();
       // Healing Word (Druid reaction spell): a hero within 3 heals 1 afterwards
       if (h.life > 0 && !h.comp) for (const x of liveHeroes()) { const id = (x.spells || []).find(id => FX[id]?.spell?.on === 'allyDamaged' && !x.spellDown.has(id) && dist(x, h) <= FX[id].spell.range);
-        if (id && await asHero(x, () => ask('Healing Word?', `${esc(h.name)} took Damage. ${esc(x.name)}: cast <b>${esc(CARD[id].name)}</b> (heal ${FX[id].spell.heal})?`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) { flipDown(x, id); log(`${x.name} casts ${CARD[id].name} (reaction).`, 'play'); healBy(x, h, FX[id].spell.heal, `${CARD[id].name} (${x.name})`); break; } }
+        if (id && canUseReaction(x) && await asHero(x, () => ask('Healing Word?', `${esc(h.name)} took Damage. ${esc(x.name)}: cast <b>${esc(CARD[id].name)}</b> (heal ${FX[id].spell.heal})?`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) { flipDown(x, id); spendReaction(x, CARD[id].name); log(`${x.name} casts ${CARD[id].name} (reaction).`, 'play'); healBy(x, h, FX[id].spell.heal, `${CARD[id].name} (${x.name})`); break; } }
       if (mode.drain && m.life > 0) gainLife(m, mode.drain, `Drain (${m.name}'s ${mode.name} hit)`);
     }
     if (h.life > 0) {
@@ -2575,21 +3768,26 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       if (cd?.poison && mode.key === 'main') { log('Dirty Blade: Critical hit.', 'play'); poison(h, cd.poison); }
       if (crit && mode.critPoison) { log(`${mode.name}: Critical hit — Poisoned ${mode.critPoison}.`, 'play'); poison(h, mode.critPoison); }
       if (crit && cd?.weaken) weaken(h, m, `Takedown (${m.name})`);
+      if (crit && cd?.prone) { log(`Takedown: Critical hit — ${h.name} is knocked Prone.`, 'play'); applyProne(h, m); }
       if (mode.poison) poison(h, mode.poison);
       if (mode.push) pushUnit(m, h, mode.push, 1);
+      if (mode.prone && h.life > 0) { log(`${m.name}'s ${mode.name}: ${h.name} is knocked Prone.`, 'play'); applyProne(h, m); }
     }
   } else if (h.life > 0 && !h.comp) {
     await asHero(h, () => fireTriggers(h, 'enemyMissedMe', { t: m }));
-    const ex = await offerReaction(h, 'reactMissed', `${esc(m.name)} missed ${esc(h.name)}.`, '');
-    if (ex) for (const op of FX[ex].do) await KW.run(E, { h, card: CARD[ex] }, op);
-    if (melee && has(h, 'WAR-EQP-06') && adjacent(m, h) && (h.riposteUsed || 0) < (hasFlag(h, 'shieldExpert') ? 2 : 1)) {
-      if (await asHero(h, () => ask('Riposte?', `${esc(m.name)} missed ${esc(h.name)}. Make a Basic Attack back (Buckler)?`, [{ label: 'Riposte', value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
+    const ex = await offerReaction(h, 'reactMissed', `${esc(m.name)} missed ${esc(h.name)}.`, '', { melee, attacker: m });
+    if (ex) for (const op of FX[ex].do || []) await KW.run(E, { h, t: m, card: CARD[ex] }, op);
+    await offerAnOpeningReactions(m, h, melee);
+    if (melee && has(h, 'WAR-EQP-06') && adjacent(m, h) && (h.riposteUsed || 0) < (hasFlag(h, 'shieldExpert') ? 2 : 1) && (!C.reaction?.equipmentUsesReaction || canUseReaction(h))) {
+      if (await asHero(h, () => ask('Riposte?', `${esc(m.name)} missed ${esc(h.name)}. Make a Basic Attack back (Buckler)? This uses your reaction.`, [{ label: 'Riposte', value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
         h.riposteUsed = (h.riposteUsed || 0) + 1;
+        if (C.reaction?.equipmentUsesReaction) spendReaction(h, 'Buckler Riposte');
         const bw = cardsOf(h).filter(id => FX[id]?.weapon?.kind === 'melee').sort((a, b) => (FX[b].weapon.atk || 0) - (FX[a].weapon.atk || 0))[0] || '';   // v1.9: the weapon's Attack counts
-        const A = { tok: { mode: { kind: 'melee' } }, weapon: bw, kind: 'melee', mods: {}, played: [] };
-        const atk = attackParts(h, A).reduce((s, p) => s + p[1], 0), r = roll(6), mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= C.npc.critOn;
-        log(`${h.name} ripostes ${m.name}: d6 ${r} + ${atk} = ${r + atk} vs ${mt} → ${rc ? 'CRITICAL HIT' : ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
-        if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), dealt = damage(m, n, { crit: rc, byHero: true }); log(`${m.name} takes ${dealt} Damage (${m.life}/${m.maxLife}).`, 'hit'); }
+        const A = { tok: { mode: { kind: 'melee' } }, weapon: bw, kind: 'melee', mods: {}, played: [], target: m.id };
+        const atk = attackParts(h, A).reduce((s, p) => s + p[1], 0); A.atkTotal = atk; rollAttackDice(A, m);
+        const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= C.npc.critOn;
+        log(`${h.name} ripostes ${m.name}: ${formatAttackRoll(A)} vs ${mt} → ${rc ? 'CRITICAL HIT' : ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
+        if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), parts = [['Riposte', C.combat.baseDamage]]; if (rc && C.combat.critBonusDamage) parts.push(['Critical', C.combat.critBonusDamage]); damage(m, n, { crit: rc, byHero: true, parts }); }
       }
     }
   }
@@ -2597,11 +3795,23 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (melee && !h.comp && h.life > 0) { const tb = await offerReaction(h, 'reactMeleeResolved', `${esc(m.name)}'s attack on ${esc(h.name)} resolved.`, '');
     if (tb) for (const op of FX[tb].do) await KW.run(E, { h, card: CARD[tb] }, op); }
   if (h.control === 'npc' && h.freeMove > 0 && h.life > 0 && !h.comp) { aiStepAway(h); h.freeMove = 0; }
+  // v1.19 Shield of Protection (PAL-EQP-14): once per round, when an enemy misses you with a melee attack, an adjacent hero heals 1 Life
+  if (!R.hit && !R.negated && melee && !h.comp && h.life > 0 && hasFlag(h, 'shieldOfProtection') && !h.usedRound.has('shieldProt') && canUseReaction(h)) {
+    const ht = mostHurt(helpHeroes().filter(u => u !== h && adjacent(u, h) && u.life < u.maxLife));
+    if (ht) { h.usedRound.add('shieldProt'); spendReaction(h, 'Shield of Protection'); heal(ht, 1, `Shield of Protection (${h.name}'s shield, after ${m.name}'s melee attack missed)`); }
+  }
   if (!R.hit) missPuff(h);
   narrate('attack', { a: m, t: h, hit: R.hit, dmg: Math.max(0, life0 - h.life), crit, w: mode.name, ranged });
   releaseHold();
   renderTable();
   return { hit: R.hit, crit };
+}
+// v1.18: an area option that is a Resilience check, not an attack roll (Flame Thrower, Fireball, Hellfire, Lightning Bolt): 1d6 + the hero's Resilience vs the DC; a fail takes the Damage
+async function npcAreaCheck(m, t, mode) {
+  const dc = mode.check === 'skill' ? 3 + (m.stats.skill || 0) : +mode.check;
+  const r = resolveSpellSave(null, t, { name: mode.name, dc, d6: mode.forceD6 });
+  if (!r.ok && mode.dmg > 0) { dmgNoRoll(t, mode.dmg, mode.name, { fire: !!mode.fire }); await flushAfterDamage(); }
+  return r;
 }
 // one NPC attack action (Multiattack N gives N of these per turn). key = 'main' / 'alt' / a mode object; no key = Auto DM choice.
 async function monsterAttack(m, h, key) {
@@ -2616,10 +3826,12 @@ async function monsterAttack(m, h, key) {
     spendMode(m, mode);
     log(`${m.name} uses ${mode.name} (${mode.area === 'burst' ? `every hero within ${mode.radius}` : mode.area === 'engaged' ? 'every hero Engaged with it' : mode.area === 'chain' ? `${ts[0].name} + ${mode.extra || 1} hero within ${mode.radius} of it` : `${ts[0].name} + every hero within ${mode.radius} of it`}): ${ts.map(x => x.name).join(', ')} — one roll per hero.`, 'play');
     m.fx = m.fx.filter(f => f.until !== 'nextAttack');
-    for (const t of ts) { if (m.life <= 0 || G.over) break; await resolveNpcAttack(m, t, mode, { area: true }); }
+    for (const t of ts) { if (m.life <= 0 || G.over) break;
+      if (mode.check != null) { await npcAreaCheck(m, t, mode); continue; }
+      await resolveNpcAttack(m, t, mode, { area: true }); }
     renderTable(); return;
   }
-  if (isHidden(h)) { log(`${h.name} is Hidden — ${m.name} can't target them.`, 'muted'); return; }
+  if (isConcealed(h) && !canSee(m, h)) { log(`${h.name} is ${isInvisible(h) ? 'Invisible' : 'Hidden'} — ${m.name} can't target them.`, 'muted'); return; }
   spendMode(m, mode);
   await resolveNpcAttack(m, h, mode);
 }
@@ -2785,7 +3997,7 @@ function pickTarget(m) {
     if (dn.length && C.dying.autoDmTargetsDown === 'lastResort' && !standing.some(h => canReachToAttack(m, h, reach))) list = dn; }
   if (!list.length) list = all;
   const pred = npcHas(m, 'predator');
-  return list.map(h => ({ h, k: Math.random() })).sort((a, b) => (pred ? effTough(a.h) - effTough(b.h) || a.h.life - b.h.life : 0) || dist(m, a.h) - dist(m, b.h) || a.h.life - b.h.life || effTough(a.h) - effTough(b.h) || a.k - b.k)[0]?.h;
+  return list.map(h => ({ h, k: rnd() })).sort((a, b) => (pred ? effTough(a.h) - effTough(b.h) || a.h.life - b.h.life : 0) || dist(m, a.h) - dist(m, b.h) || a.h.life - b.h.life || effTough(a.h) - effTough(b.h) || a.k - b.k)[0]?.h;
 }
 // the best target it can attack right now (standing heroes first)
 function attackableNow(m, prefer) {
@@ -2814,6 +4026,9 @@ function tacticPlan(m, h) {
   const ready = npcModes(m).filter(x => modeReady(m, x));
   const rangedOpt = ready.filter(x => !x.melee && !x.noDamage && !x.area).sort((a, b) => modeRange(b) - modeRange(a))[0];
   const meleeOpt = ready.find(x => x.melee && !x.area);
+  // v1.21: Auto DM melee stickiness — once an NPC is engaged in melee (adjacent to a hero) and has a melee attack,
+  // keep it fighting in melee instead of backing away to use a ranged attack.
+  if (engaged(m) && meleeOpt) return { move: false, why: 'stays in melee (engaged)' };
   if (/skirm/i.test(m.tactic || '') && rangedOpt) {
     if (engaged(m) && C.npc.skirmisherNoStepTwice && m.steppedAway === m.turnCount - 1) return { move: false, why: "stays: a Skirmisher can't step away two turns in a row" };
     const near = Math.min(99, ...liveHeroes().map(x => dist(m, x)));
@@ -2836,10 +4051,10 @@ function autoMove(m, h, plan = {}) {
 }
 // USER RULE (2026-10-18): NPC Dash. No hero in range of any of its attacks from anywhere it can reach -> it moves up to 2 x Speed, no attack.
 function npcDash(m, why) {
-  const mult = C.npc.dash?.multiplier || 2, sp = effSpeed(m);
+  const spent = Math.max(0, effSpeed(m) - (m.moveLeft || 0));
   m.dashed = true; m.attacksLeft = 0; m.attacked = true;
-  m.moveLeft = (m.moveLeft || 0) + sp * (mult - 1);
-  log(`${m.name} Dashes (${mult} × Speed ${sp} = ${sp * mult} spaces this turn)${why ? ': ' + why : ''} — no attack this turn.`, 'play');
+  m.moveLeft = Math.max(0, effSpeed(m) - spent);
+  log(`${m.name} Dashes (${effSpeed(m)} spaces this turn)${why ? ': ' + why : ''} — no attack this turn.`, 'play');
 }
 async function autoMonsterTurn(m) {
   const g0 = G;
@@ -2915,6 +4130,7 @@ const VIEW = { pin: null, temp: null, last: null };
 const viewMode = () => ((SET().view || window.__TEST_VIEW || C.view?.default || 'follow') === 'dm' ? 'dm' : 'follow');   // __TEST_VIEW: the older e2e checks run in the DM view
 function viewer() {
   if (!G) return { kind: 'dm' };
+  if (MP.viewer) { const v = MP.viewer(); if (v) return v; }   // M2: a joined player always sees their own hero
   if (VIEW.temp) return VIEW.temp;
   const heroV = id => { const h = byId(id); return h && h.side === 'pc' && !h.comp ? { kind: 'hero', id } : null; };
   if (VIEW.pin) return VIEW.pin === 'dm' ? { kind: 'dm' } : (heroV(VIEW.pin) || { kind: 'dm' });
@@ -2953,7 +4169,8 @@ function publicBadges(u, viewerHero) {
   if (u.life <= 0) b.push('<span class="st dead">Down</span>');
   if (isHidden(u)) b.push('<span class="st hidden">Hidden</span>');
   if (u.poison > 0) b.push(`<span class="st poison">Poisoned ${u.poison}</span>`);
-  if (u.fx.some(f => f.speedZero)) b.push('<span class="st pin">Speed 0</span>');
+  if (u.fx.some(f => f.prone)) b.push('<span class="st pin">Prone</span>');
+  if (u.fx.some(f => f.speedZero && !f.prone)) b.push('<span class="st pin">Speed 0</span>');
   if (u.stunned) b.push('<span class="st stun">Stunned</span>');
   if (G.phase === 'battle' && offGuard(u, viewerHero)) b.push('<span class="st og">Off Guard</span>');
   if (G.heroes.some(h => h.quarry === u.id)) b.push('<span class="st mark">Quarry</span>');
@@ -3011,9 +4228,9 @@ function openHeroCategory(hid, cat, startId) {
   const hv = heroViewOf(); if (hv && hv.id !== h.id) { toast(`Hidden: ${h.name}'s cards are private in your hero view.`); return; }
   const canAct = current() === h && h.control !== 'npc' && G.phase === 'battle' && !G.over;
   const ids = heroCatIds(h, cat), ACT = activeCards(h);
-  const items = ids.map(id => { const c = CARD[id], it = { id, img: c.imgFull || c.img, thumb: c.img, name: c.name, sub: `${c.type || ''}${c.level ? ' · L' + c.level : ''}`, text: c.text };
+  const items = ids.map(id => { const c = CARD[id], it = { id, img: faceOf(id, h, true), thumb: faceOf(id, h), name: c.name, sub: `${c.type || ''}${c.level ? ' · L' + c.level : ''}`, text: c.text };
     if (cat === 'equip' && h.thrown[id] && !usableW(h, id)) it.sub += ' · thrown (pick it up first)';
-    if (cat === 'spells') { it.sub += h.spellSpent.has(id) ? ' · cast (once per fight)' : h.spellDown.has(id) ? ' · face down' : ' · face up';
+    if (cat === 'spells') { it.sub += h.spellSpent.has(id) ? ' · cast (once per fight)' : h.spellDown.has(id) ? ` · ${flipCountdownText(h, id)}` : ` · face up · Flip ${spellFlipValue(id)}`;
       const sp = FX[id]?.spell; if (canAct && !['reaction', 'smite', 'strike'].includes(sp?.kind)) { const why = canCast(h, id); it.actions = [{ label: 'Cast', disabled: !!why, why, fn: () => { pushUndo(`cast ${c.name}`); return castSpell(h, id); } }]; } }
     if (cat === 'hand') { const os = playOptions(h, id); if (os.length) it.actions = os.map(o => ({ label: o.label, disabled: o.disabled, why: o.why, fn: () => o.fn() })); }
     // v1.11: cards that can't be activated now are greyed; Abilities (and Equipment) with a turn activation can be used from here; weapons/spells can be selected for Attack
@@ -3021,9 +4238,14 @@ function openHeroCategory(hid, cat, startId) {
     it.ty = tyOf(id); if (c.type === 'Power-up') { it.timing = puTiming(id); it.sub += ` · ${PUT_LBL[it.timing]}`; }
     if (canAct && cat === 'spells' && ['smite', 'strike'].includes(FX[id]?.spell?.kind) && G.atk && G.atk.d6 != null && smiteOptions(h, G.atk).includes(id))
       it.actions = [{ label: `⚡ Cast ${c.name} on this hit`, fn: () => { pushUndo(`cast ${c.name}`); return castSmite(h, id); } }];
-    if (canAct && (cat === 'abil' || cat === 'equip') && FX[id]?.activate && activations(h, 'turn').includes(id)) (it.actions = it.actions || []).push({ label: FX[id].activate.label, fn: () => { pushUndo(`use ${c.name}`); return useActivation(h, id); } });
+    if (canAct && (cat === 'abil' || cat === 'equip') && FX[id]?.activate) {
+      if (id === FLUTE_ID) {
+        const why = fluteWhy(h);
+        (it.actions = it.actions || []).push({ label: 'Activate', disabled: !!why, why: why || '', fn: () => { pushUndo(`use ${c.name}`); return useActivation(h, id); } });
+      } else if (activations(h, 'turn').includes(id)) (it.actions = it.actions || []).push({ label: FX[id].activate.label, fn: () => { pushUndo(`use ${c.name}`); return useActivation(h, id); } });
+    }
     if (canAct && !AUTOARM() && ((cat === 'equip' && (FX[id]?.weapon || (id === h.classCard && !noBasic(h)))) || (cat === 'spells' && selectableSpell(h, id))) && ACT.has(id))
-      (it.actions = it.actions || []).unshift({ label: '☝ Select for Attack', fn: () => { UI.sel[h.id] = { kind: cat === 'spells' ? 'spell' : 'weapon', id: id === h.classCard ? 'basic' : id }; syncSel(h); } });
+      (it.actions = it.actions || []).unshift({ label: '☝ Select for Attack', fn: () => selectFor(h, { kind: cat === 'spells' ? 'spell' : 'weapon', id: id === h.classCard ? 'basic' : id }) });
     return it; });
   const title = `${h.name} — ${CATS[cat]} (${ids.length})${cat === 'deck' ? ' · shown A–Z, the draw order stays hidden' : ''}`;
   return openGallery(title, items, Math.max(0, ids.indexOf(startId)));
@@ -3083,7 +4305,7 @@ function cardBrowserItems(h) {
   const items = h.hand.map(id => { const o = playOptions(h, id)[0] || { label: 'Play', disabled: true, why: 'Not now.' };
     return { id, kind: 'Power-up', label: o.label, ok: !o.disabled, why: o.why, run: () => o.fn() }; });
   h.spells.forEach(id => { const why = canCast(h, id), sp = FX[id]?.spell;
-    items.push({ id, kind: `Spell${h.spellDown.has(id) ? ' · face down' : ''}${isOnce(id) ? ' · once per fight' : ''}`, label: ['reaction', 'smite', 'strike'].includes(sp?.kind) ? 'Automatic' : 'Cast', ok: !why, why: why || '',
+    items.push({ id, kind: `Spell${h.spellDown.has(id) ? ' · ' + flipCountdownText(h, id) : ' · Flip ' + spellFlipValue(id)}`, label: ['reaction', 'smite', 'strike'].includes(sp?.kind) ? 'Automatic' : 'Cast', ok: !why, why: why || '',
       run: () => { pushUndo(`cast ${CARD[id].name}`); return castSpell(h, id); } }); });
   return items;
 }
@@ -3093,7 +4315,7 @@ function openCardBrowser(h, start = 0) {
   const m = modal(`<div class="cb-head"><h3>${esc(h.name)}'s cards <span class="muted small">${h.hand.length} power-up${h.hand.length === 1 ? '' : 's'} in hand · ${h.spells.length} spell${h.spells.length === 1 ? '' : 's'} · plays ${h.playsUsed}/${h.picks.play}</span></h3><button data-close>✕ Close</button></div>
     <div class="cb-wrap"><button class="cb-nav" id="cbPrev" title="Previous">‹</button><div class="cb-strip" id="cbStrip">
     ${items.map((it, i) => `<div class="cb-item ${it.ok ? 'playable' : ''}" data-cbi="${i}">
-      <img src="${CARD[it.id].imgFull || CARD[it.id].img}" data-cbzoom="${i}" alt="${esc(CARD[it.id].name)}" title="Click for a full-size close-up">
+      <img src="${faceOf(it.id, h, true)}" data-cbzoom="${i}" alt="${esc(CARD[it.id].name)}" title="Click for a full-size close-up">
       <div class="cb-name"><b>${esc(CARD[it.id].name)}</b><div class="muted small">${esc(it.kind)}</div></div>
       <button class="primary" data-cbplay="${i}" ${it.ok ? '' : 'disabled'}>${esc(it.label)}</button>${it.ok ? '' : `<div class="muted small cb-why">${esc(it.why)}</div>`}
     </div>`).join('')}</div><button class="cb-nav" id="cbNext" title="Next">›</button></div>
@@ -3123,7 +4345,8 @@ function statusBadges(u, viewer) {
   if (u.side === 'npc') b.push(`<span class="st lvl" title="NPC Level">L${u.level || 1}</span><span class="st tac" title="Tactic (Auto DM): ${/skirm/i.test(u.tactic) ? 'keeps at range, not adjacent' : 'charges into melee'}">${esc(u.tactic || 'Charger')}</span>${u.role && !/^L\d$/.test(u.role) ? `<span class="st role" title="Role">${esc(u.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}`);
   if (isHidden(u)) b.push('<span class="st hidden">Hidden</span>');
   if (u.poison > 0) b.push(`<span class="st poison">Poisoned ${u.poison}</span>`);
-  if (u.fx.some(f => f.speedZero)) b.push(`<span class="st pin">${u.fx.some(f => f.held) ? 'Held: Speed 0' : 'Speed 0'}</span>`);
+  if (u.fx.some(f => f.prone)) b.push('<span class="st pin">Prone</span>');
+  if (u.fx.some(f => f.speedZero && !f.prone)) b.push(`<span class="st pin">${u.fx.some(f => f.held) ? 'Held: Speed 0' : 'Speed 0'}</span>`);
   if (u.stunned) b.push('<span class="st stun">Stunned</span>');
   if (u.side === 'npc' && G.phase === 'battle' && offGuard(u, viewer)) b.push('<span class="st og">Off Guard</span>');
   if (u.side === 'npc' && G.heroes.some(h => h.quarry === u.id)) b.push('<span class="st mark">Quarry</span>');
@@ -3134,7 +4357,7 @@ function statusBadges(u, viewer) {
     npcModes(u).filter(x => x.key !== 'main').forEach(x => b.push(`<span class="st ${x.spell ? 'spell' : 'ranged'} ${modeReady(u, x) ? '' : 'used'}" title="Second attack: ${esc(x.name)}${x.type ? ' — ' + esc(x.type) : ''}${x.melee ? ', melee' : `, Range ${x.range}`}${x.atk ? `, ${x.atk} Attack` : ''}, ${x.noDamage ? 'no Damage' : x.dmg + ' Damage'}${x.poison ? `, Poisoned ${x.poison}` : ''}${x.push ? `, Push ${x.push}` : ''}${x.area ? ', area' : ''}${x.uses ? ' · ' + modeUseText(u, x) : ''}. Source: ${esc(x.src || 'sheet')}">${x.melee ? '✋' : x.spell ? '🔥' : '🏹'} ${esc(x.name)}${x.melee ? '' : ' R' + modeRange(x)}${x.uses ? ` (${modeUseText(u, x)})` : ''}</span>`));
     if (u.la) b.push(`<span class="st la" title="Legendary Action: ${esc(u.la.text)}${u.la.damaging ? ' (damaging)' : ''}">⚡ ${esc(u.la.name)}${npcAbil(u, 'ownPool') ? ` ${u.laLeft ?? npcAbil(u, 'ownPool')}/${npcAbil(u, 'ownPool')}` : ''}</span>`);
     if (u.dashed) b.push('<span class="st eng">Dashed</span>');
-    Object.entries(u.abil || {}).forEach(([k, a]) => { if (a.blink && u.usedFight.has('blink')) return b.push('<span class="st used" title="Blink used (once per fight)">Blink used</span>');
+    Object.entries(u.abil || {}).forEach(([k, a]) => { if (a.blink && a.blink.per === 'fight' && u.usedFight.has('blink')) return b.push('<span class="st used" title="Blink used (once per fight)">Blink used</span>');
       if (a.unbreakable && u.ubUsed) return b.push(`<span class="st ab" title="${esc(a.note || '')}">Unbreakable ${a.unbreakable - u.ubUsed}/${a.unbreakable}</span>`);
       if ((a.fogCloud && u.usedFight.has('fogCloud')) || (a.unyielding && u.usedFight.has('unyielding'))) return b.push(`<span class="st used">${esc(a.badge)} used</span>`);
       b.push(`<span class="st ab ${a.regenerate ? 'regen' : ''} ${a.auto === 'partial' ? 'partial' : ''}" title="${esc(a.note || '')}">${esc(a.badge || k)}</span>`); });
@@ -3145,24 +4368,25 @@ function statusBadges(u, viewer) {
 const fxList = u => { const l = u.fx.filter(f => !f.hidden && !f.markedBy); return l.length ? `<div class="fx">${l.map(f => `<span>${esc(f.label)}${f.atk ? ` ${f.atk > 0 ? '+' : ''}${f.atk} Atk` : ''}${f.tough ? ` ${f.tough > 0 ? '+' : ''}${f.tough} Tough` : ''}${f.dmg ? ` +${f.dmg} Dmg` : ''}${f.speed ? ` +${f.speed} Spd` : ''}${f.speedZero ? ' Speed 0' : ''}${f.offGuard ? ' Off Guard' : ''}${f.targetsOffGuard ? ' targets Off Guard' : ''}${f.taunt ? ' Taunt' : ''}</span>`).join('')}</div>` : ''; };
 
 function heroPanel(h, extra = '') {
-  const cur = current() === h, open = cur || UI.open.has(h.id) || extra.includes('solo');
-  return `<div class="hero-panel parchment ${extra} ${cur ? 'active' : ''} ${open ? 'expanded' : 'collapsed'} ${h.life <= 0 ? 'down' : ''} ${h.dead ? 'dead' : isDownHero(h) ? 'dying' : ''}" data-unit="${h.id}">
-    <div class="hp-head" title="${cur ? 'Active hero' : open ? 'Click to collapse' : 'Click to expand'}">${cardImg(h.classCard, 'cls')}<div class="hp-title"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(h.name)}</b> <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Who plays this hero: you or the computer">${h.control === 'npc' ? '🤖 NPC' : '🎮 Me'}</button><div class="muted small">L${h.level} ${esc(h.style)} · ${esc(h.owner)}${h.initRoll != null ? ` · Init ${h.initRoll}` : ''} · <span class="lifetxt">❤ ${h.life}/${h.maxLife}</span></div>${lifeBar(h)}</div>${lifeBtns(h)}</div>
+  const cur = current() === h, open = cur || UI.open.has(h.id) || extra.includes('solo'), mine = isMine(viewer(), h);
+  return `<div class="hero-panel parchment ${extra} ${cur ? 'active' : ''} ${mine ? 'mine' : ''} ${isOwnedByMe(h) ? 'owned' : ''} ${open ? 'expanded' : 'collapsed'} ${h.life <= 0 ? 'down' : ''} ${h.dead ? 'dead' : isDownHero(h) ? 'dying' : ''}" data-unit="${h.id}">
+    <div class="hp-head" title="${cur ? 'Active hero' : open ? 'Click to collapse' : 'Click to expand'}">${cardImg(h.classCard, 'cls')}<div class="hp-title"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(h.name)}</b> <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Who plays this hero: you or the computer">${h.control === 'npc' ? '🤖 NPC' : '🎮 Me'}</button><div class="muted small">L${h.level} ${esc(h.style)} · ${esc(h.owner)}${h.initRoll != null ? ` · Init ${h.initRoll}` : ''} · <span class="lifetxt">❤ ${h.life}/${h.maxLife}</span></div>${lifeBar(h)}</div>${lifeBtns(h)}${reactionBoxHtml(h)}</div>
     <div class="badges hp-status">${statusBadges(h)}</div>
     <div class="hp-body">
     ${statChips(h)}${fxList(h)}
     <div class="hp-row" data-cat="equip" data-h="${h.id}" title="Click to see all Equipment cards large"><span class="lbl">Equip</span>${h.cards.equipment.map(id => cardImg(id, 'tiny' + (h.thrown[id] && !usableW(h, id) ? ' thrown' : ''))).join('')}</div>
-    <div class="hp-row" data-cat="abil" data-h="${h.id}" title="Click to see all Ability cards large"><span class="lbl">Abil.</span>${h.cards.abilities.map(id => cardImg(id, 'tiny')).join('')}</div>
-    ${h.spells.length ? `<div class="hp-row spellrow" data-cat="spells" data-h="${h.id}" title="Click to see all Spell cards large"><span class="lbl">Spells</span>${h.spells.map(id => `<span class="spellwrap ${h.spellDown.has(id) ? 'down' : ''}" title="${h.spellSpent.has(id) ? 'Cast (once per fight)' : h.spellDown.has(id) ? 'Face down — flips up at the start of your next turn' : 'Face up'}">${cardImg(id, 'tiny spell')}</span>`).join('')}</div>` : ''}
-    ${h.lohLeft != null && h.style === 'Paladin' ? `<div class="muted small">🙏 Lay on Hands: ${h.lohLeft} left</div>` : ''}${h.markId && byId(h.markId)?.life > 0 ? `<div class="muted small">🎯 Marked: ${esc(byId(h.markId).name)}</div>` : ''}
+    <div class="hp-row" data-cat="abil" data-h="${h.id}" title="Click to see all Ability cards large"><span class="lbl">Abil.</span>${h.cards.abilities.map(id => cardImg(id, 'tiny', h)).join('')}</div>
+    ${h.spells.length ? `<div class="hp-row spellrow" data-cat="spells" data-h="${h.id}" title="Click to see all Spell cards large"><span class="lbl">Spells</span>${h.spells.map(id => `<span class="spellwrap ${h.spellDown.has(id) ? 'down' : ''}" title="${esc(spellStatusTitle(h, id))}">${cardImg(id, 'tiny spell', h)}${h.spellDown.has(id) ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : `<span class="flip-badge">Flip ${spellFlipValue(id)}</span>`}</span>`).join('')}</div>` : ''}
+    ${h.lohLeft > 0 && h.style === 'Paladin' ? `<div class="muted small">🙏 Lay on Hands: ${h.lohLeft} left</div>` : ''}${h.markId && byId(h.markId)?.life > 0 ? `<div class="muted small">🎯 Marked: ${esc(byId(h.markId).name)}</div>` : ''}
     <div class="hp-row deckrow"><span class="pile" data-cat="deck" data-h="${h.id}" title="Power-up draw deck (click: see the cards, order hidden)">Deck ${h.deck.length}</span><span class="pile" data-cat="discard" data-h="${h.id}" title="Discard (click to see)">Discard ${h.discard.length}</span>
-      <span class="hand-mini" data-cat="hand" data-h="${h.id}" title="Click to see your power-ups large">Hand ${h.hand.length}/${h.picks.slots}: ${h.hand.map(id => `<img class="cardimg tiny" src="${CARD[id].img}" data-hand="${h.id}|${id}" title="${esc(CARD[id].name)}">`).join('')}</span></div>
+      <span class="hand-mini" data-cat="hand" data-h="${h.id}" title="Click to see your power-ups large">Hand ${h.hand.length}/${h.picks.slots}: ${h.hand.map(id => `<img class="cardimg tiny" src="${faceOf(id, h)}" data-hand="${h.id}|${id}" title="${esc(CARD[id].name)}">`).join('')}</span></div>
     ${h.freeMove > 0 && current() !== h ? `<div class="note small">May move ${h.freeMove} space${h.freeMove > 1 ? 's' : ''} now — drag the token.</div>` : ''}
   </div></div>`;
 }
 function monsterRow(m, mode = '') {
   const cur = current() === m, human = G.dmMode === 'human' && cur && G.phase === 'battle' && !G.over && mode !== 'noact';
-  const viewer = current()?.side === 'pc' ? current() : null;
+  const monMine = isMine(viewer(), m);
+  const viewHero = current()?.side === 'pc' ? current() : null;
   let act = '';
   if (human) {
     const tg = [...liveHeroes(), ...G.heroes.filter(isDownHero)].map(h => ({ h, why: monsterCanAttack(m, h) }));
@@ -3188,10 +4412,10 @@ function monsterRow(m, mode = '') {
       <div class="muted small">Drag ${esc(m.tag)}: ${moveBudget(m)} space${moveBudget(m) === 1 ? '' : 's'} left (green hexes)${npcHas(m, 'flies') ? ', Flies over creatures' : ''}. ${npcRanged(m) ? `${esc(m.atkName)}: Range ${m.range} (red hexes).` : m.alt ? `Melee = adjacent; ${esc(m.alt.name)}: ${m.alt.melee ? 'adjacent' : 'Range ' + modeRange(m.alt)} (red hexes).` : 'Melee = adjacent.'}${m.la ? ` Legendary Action ${esc(m.la.name)}: offered at the end of each hero's turn.` : ''}</div></div>`;
   }
   if (mode === 'pop') return act || '<p class="muted">Nothing to do right now.</p>';
-  return `<div class="mon ${cur ? 'active' : ''} ${m.life <= 0 ? 'down' : ''}" data-unit="${m.id}">
+  return `<div class="mon ${cur ? 'active' : ''} ${monMine ? 'mine' : ''} ${m.life <= 0 ? 'down' : ''}" data-unit="${m.id}">
     ${m.card && CARD[m.card] ? `<img class="cardimg npcthumb" src="${CARD[m.card].img}" data-ncat="${m.id}" title="${esc(CARD[m.card].name)}: click for all NPC stat blocks, large">` : ''}
     <div class="mon-head"><span class="mtag" style="--tc:${m.color || '#8b1d1d'}">${esc(m.tag)}</span><b title="${esc(m.kindLabel || '')}">${esc(m.name)}</b><span class="muted small">${m.ep} EP${m.initRoll != null ? ' · Init ' + m.initRoll : ''}</span>${lifeBtns(m)}</div>
-    ${lifeBar(m)}${statChips(m)}<div class="badges" data-ncat="${m.id}" title="Click for the full stat block and abilities">${statusBadges(m, viewer)}</div>${fxList(m)}${act}
+    ${lifeBar(m)}${statChips(m)}<div class="badges" data-ncat="${m.id}" title="Click for the full stat block and abilities">${statusBadges(m, viewHero)}</div>${fxList(m)}${act}
   </div>`;
 }
 function actionDock() {
@@ -3218,24 +4442,27 @@ function actionDock() {
     atkHtml = `<div class="atk-tag">${esc(A.tok.label)}${A.tok.kind === 'special' ? ` <span class="muted small">(${h.attacks.filter(x => x.group === A.tok.group).length} left)</span>` : ''}${ACT_ON() && h.level > 1 ? ` <span class="atkleft" id="atkLeft" title="Actions this turn (Level ${h.level} ${h.type})">· this turn you can still make: ${esc(actText(h))}</span>` : ''} · ${A.kind} · range ${attackRange(h, A)}</div>
       <div class="aim"><div><label>Target</label><select id="atkTarget">${liveMonsters().map(mm => { const w = targetCheck(h, A, mm); return `<option value="${mm.id}" ${mm.id === A.target ? 'selected' : ''} ${w && enforce() ? 'disabled' : ''}>${esc(mm.name)} — Tough ${effTough(mm)}, ${dist(h, mm)} sp${offGuard(mm, h) ? ', Off Guard' : ''}${w ? ' ✗' : ''}</option>`; }).join('')}</select></div>
       <div><label>Weapon</label><select id="atkWeapon">${weaponChoices(h, A.tok).map(o => `<option value="${o.v}" ${o.v === A.weapon ? 'selected' : ''} ${o.disabled ? 'disabled' : ''}>${esc(o.label)}</option>`).join('')}</select></div>
-      <button id="rollAtk" class="primary big" ${why && enforce() ? 'disabled' : ''}>🎲 Roll 1d6 + ${parts.reduce((s, p) => s + p[1], 0)}</button></div>
+      <button id="rollAtk" class="primary big" ${why && enforce() ? 'disabled' : ''}>🎲 ${tt && advantageReason(A.kind, tt) ? `Roll 2d6 Advantage (${esc(advantageReason(A.kind, tt))}), keep higher` : 'Roll 1d6'} + ${parts.reduce((s, p) => s + p[1], 0)}</button></div>
       <div class="muted small">${parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : ''}${p[1]}`).join(' · ')} — need ${tt ? effTough(tt) : '?'}+${tt ? `; Critical on ${critMin(h, A, tt)}+` : ''}.${isHidden(h) ? ' <b>You are Hidden.</b>' : ''}
       ${why ? `<span class="warn">⚠ ${esc(why)}${enforce() ? ' Move closer (green hexes) or pick another target.' : ' (Free move is on: rules not enforced.)'}</span>` : ''}</div>`;
   } else {
-    atkHtml = `<div class="result ${A.hit ? 'hit' : 'miss'}"><span class="die">${A.face}</span>${A.critical ? '<small>(as 6)</small>' : ''} + ${A.atkTotal} = <b>${A.face + A.atkTotal}</b> vs Toughness ${A.tough} → <b>${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}</b>${A.deadeye ? ' <span class="badge">Deadeye</span>' : ''}${A.offGuard ? ' <span class="st og">Off Guard</span>' : ''}${A.hiddenAtRoll ? ' <span class="st hidden">from Hidden</span>' : ''}</div>
-      ${A.hit ? `<div class="dmg">Damage: ${A.dmgParts.map(p => `${esc(p[0])} ${p[1]}`).join(' + ')}${A.adjust ? ` ${A.adjust > 0 ? '+' : '−'} ${Math.abs(A.adjust)} (manual)` : ''} = <b>${A.dmg}</b>
+    atkHtml = `<div class="result ${A.hit ? 'hit' : 'miss'}"><span class="die">${A.face}</span>${A.critical ? '<small>(as 6)</small>' : ''}${A.advantage && A.d6s ? `<small> (${A.d6s[0]}, ${A.d6s[1]} keep ${A.d6}, Advantage (${esc(A.advantage)}))</small>` : ''} + ${A.atkTotal} = <b>${A.face + A.atkTotal}</b> vs Toughness ${A.tough} → <b>${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}</b>${A.deadeye ? ' <span class="badge">Deadeye</span>' : ''}${A.offGuard ? ' <span class="st og">Off Guard</span>' : ''}${A.hiddenAtRoll ? ' <span class="st hidden">from Hidden</span>' : ''}</div>
+      ${A.hit ? `<div class="dmg">Damage: ${A.dmgParts.map(p => `${esc(p[0])} ${p[1]}`).join(' + ')}${A.adjust ? ` ${A.adjust > 0 ? '+' : '−'} ${Math.abs(A.adjust)} (manual)` : ''} = <b>${A.dmg}</b>${(A.mitigations || []).length ? ` <span class="warn">${A.mitigations.map(p => `${esc(p[0])} ${p[1]}`).join(', ')} → <b>${A.dmgDealt}</b> dealt</span>` : ''}
         <span class="lifeadj"><button id="dmgMinus" title="Manual damage adjust">−</button><button id="dmgPlus" title="Manual damage adjust">+</button></span>${A.onHitOps.length ? ` <span class="badge">${esc([...new Set(A.onHitOps.map(o => o[0].name))].join(', '))}</span>` : ''}</div>
-        <button id="applyDmg" class="primary big">Apply ${A.dmg} Damage to ${esc(t.name)}</button>` : `<button id="missOk" class="big">OK (miss)</button>`}
+        <button id="applyDmg" class="primary big">Apply ${A.dmgDealt ?? A.dmg} Damage to ${esc(t.name)}</button>` : `<button id="missOk" class="big">OK (miss)</button>`}
       ${smiteBtns(h, A)}${activations(h, 'afterRoll').filter(() => !A.locked).map(id => `<button data-act="${id}">${esc(FX[id].activate.label)}</button>`).join('')}
       <div class="muted small">You can still play a power-up that triggers now (cards with a gold edge).</div>`;
   }
   let acts = activations(h, 'turn').map(id => `<button data-act="${id}" ${A && A.d6 != null ? 'disabled' : ''}>${esc(FX[id].activate.label)} (${esc(CARD[id].name)})</button>`).join('');
+  if (hasSilverFlute(h) && !activations(h, 'turn').includes(FLUTE_ID)) acts += fluteActHtml(h, A && A.d6 != null);
+  if (hasFleetFooted(h) && !activations(h, 'turn').includes(FLEET_ID)) acts += fleetActHtml(h, A && A.d6 != null);
+  if (h.attacks.some(t => t.kind === 'wolf') && (!A || A.tok.kind !== 'wolf')) acts += `<button type="button" id="wolfAtkBtn" ${(A && A.d6 != null) ? 'disabled' : ''} title="Wolf makes its own melee attack (1d6+1, 1 Damage) even if you attack">🐺 Wolf Attack</button>`;
   if (h.style === 'Paladin' && h.lohLeft > 0) acts += `<button id="loh" ${(A && A.d6 != null) ? 'disabled' : ''} title="Free: you or an adjacent hero heals 2">🙏 Lay on Hands (${h.lohLeft})</button>`;
   if (h.fx.some(f => f.bear)) acts += '<button id="endBear" title="Free: end Bear form">End Bear form</button>';
   const smites = A && A.d6 != null ? smiteOptions(h, A) : [];
   const spellBar = h.spells.length && (AUTOARM() || !CMD.on) ? `<div class="spellbar"><span class="lbl">✨ Spells${h.extraCasts ? ` (+${h.extraCasts} extra cast)` : ''}:</span>${h.spells.map(id => { const why = canCast(h, id); const sp = FX[id]?.spell;
       const passive = ['reaction', 'smite', 'strike'].includes(sp?.kind);
-      return `<button class="small spellbtn ${h.spellDown.has(id) ? 'down' : ''} ${passive ? 'passive' : ''}" data-cast="${id}" ${why ? 'disabled' : ''} title="${esc(CARD[id].text)}${why ? ' — ' + esc(why) : ''}">${h.spellDown.has(id) ? '⤓ ' : ''}${esc(CARD[id].name)}</button>`; }).join('')}
+      return `<button class="small spellbtn ${h.spellDown.has(id) ? 'down' : ''} ${passive ? 'passive' : ''}" data-cast="${id}" ${why ? 'disabled' : ''} title="${esc(CARD[id].text)}${why ? ' — ' + esc(why) : ''}">${h.spellDown.has(id) ? '⤓ ' : ''}${esc(CARD[id].name)}${h.spellDown.has(id) ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : `<span class="flip-badge">Flip ${spellFlipValue(id)}</span>`}</button>`; }).join('')}
 </div>` : '';
   const mvWhy = moveBlockReason(h);
   const moveInfo = `<div class="moveinfo ${mvWhy ? 'blocked' : ''}" id="moveInfo">${mvWhy ? `🚫 <b>Can't move:</b> ${esc(mvWhy)}` : `🏃 <b>Move:</b> ${moveBudget(h)} space${moveBudget(h) === 1 ? '' : 's'} left — drag your token (green hexes).`}</div>`;
@@ -3246,11 +4473,11 @@ function actionDock() {
       <div class="btnrow toprow">${moveInfo}${CMD.on ? '' : dashBtn}${acts}${CMD.on ? '' : `<button id="endTurn" ${A && A.d6 != null ? 'disabled title="Finish the current attack first"' : ''}>End turn ➜</button>`}</div>
       ${dashBtn && dWhy && !h.attackedThisTurn && !h.castThisTurn ? `<div class="muted small" id="dashWhy">Dash unavailable: ${esc(dWhy)}</div>` : ''}${atkHtml}${spellBar}</div>
     ${CMD.on ? '' : `<div class="dock-hand"><div class="lbl">Power-up hand (${h.hand.length}/${h.picks.slots}) · Deck ${h.deck.length} · Discard ${h.discard.length} <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Scroll through your power-ups and spells as larger cards; click one for a full-size close-up">🔍 Browse cards</button></div>
-      <div class="hand">${h.hand.map(id => `<img class="cardimg hand-card ${playOptions(h, id).some(o => !o.disabled) ? 'playable' : ''}" src="${CARD[id].img}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('') || '<span class="muted">No power-ups in hand.</span>'}</div></div>`}
+      <div class="hand">${h.hand.map(id => `<img class="cardimg hand-card ${playOptions(h, id).some(o => !o.disabled) ? 'playable' : ''}" src="${faceOf(id, h)}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('') || '<span class="muted">No power-ups in hand.</span>'}</div></div>`}
   </div>`;
 }
 // =====================================================================
-// v1.11 GAME SCREEN: map top-left, Game Log + Initiative on the right, a card tray at the bottom
+// v1.13.2 / v1.15.2 GAME SCREEN: map top-left, Character area + Game Log on the right (Initiative list removed), card tray at the bottom
 // =====================================================================
 const LEGACYUI = () => { try { return ['1', '2'].includes(localStorage.getItem('adventuresInc.legacyPool')); } catch (_) { return false; } };   // test-only: '2' = the v1.11.1 step creator on the v0.3 pools, '1' = also the pre-v0.3 Style decks
 const LEGACYPOOL = () => { try { return localStorage.getItem('adventuresInc.legacyPool') === '1'; } catch (_) { return false; } };   // test-only (older regression tests): creator picks from the pre-v0.3 Style decks
@@ -3260,7 +4487,7 @@ UI.sel = {}; UI.armed = {}; UI.dmPop = null; UI.fullLog = false;
 const turnKey = () => `${G.round}:${G.turn}`;
 const layOf = h => h.type === 'Caster' ? 'caster' : h.type === 'Hybrid' ? 'hybrid' : 'fighter';
 const selName = s => s.id === 'basic' ? 'Basic Attack' : CARD[s.id]?.name || s.id;
-function isArmed(h, A) { return AUTOARM() || !CMD.on || UI.armed[h.id] === turnKey() || (A && A.tok && (A.tok.kind === 'special' || A.tok.kind === 'extra')) || h.control === 'npc'; }
+function isArmed(h, A) { return AUTOARM() || !CMD.on || UI.armed[h.id] === turnKey() || (A && A.tok && (A.tok.kind === 'special' || A.tok.kind === 'extra' || A.tok.kind === 'wolf')) || h.control === 'npc'; }
 const ownTurn = h => !!h && current() === h && h.control !== 'npc' && G.phase === 'battle' && !G.over;
 const selectableSpell = (h, id) => !['reaction', 'smite', 'strike'].includes(FX[id]?.spell?.kind);
 function attackState(h) {
@@ -3284,6 +4511,16 @@ async function pressAttack(h) {
     if (want) { A.weapon = want.v; A.kind = attackKind(A.tok, A.weapon); } else if (s.id !== 'basic') toast(`${selName(s)} can't be used for this attack; using ${opts[0]?.label || 'the default'}.`); }
   UI.armed[h.id] = turnKey(); renderTable();
 }
+// ---- M1: player actions that used to edit G inside click handlers, as named functions (so they can be sent to the DM's device) ----
+function selectFor(h, s) { if (!h) return; if (s) UI.sel[h.id] = s; else delete UI.sel[h.id]; syncSel(h); renderTable(); }
+function setAtkTarget(tid) { if (!G.atk || G.atk.d6 != null) return; G.atk.target = tid; renderTable(); }
+function setAtkWeapon(v) { if (!G.atk || G.atk.d6 != null) return; G.atk.weapon = v; G.atk.kind = attackKind(G.atk.tok, G.atk.weapon); const hh = current(); if (hh && hh.side === 'pc') UI.sel[hh.id] = { kind: 'weapon', id: !v ? 'basic' : v.split('|')[0] }; renderTable(); }
+function adjDmg(d) { if (!G.atk) return; G.atk.adjust += d < 0 ? -1 : 1; evalAttack(); renderTable(); }
+function endBearForm(h) { h.fx = h.fx.filter(f => !f.bear); log(`${h.name} ends Bear form.`, 'play'); renderTable(); }
+function renameHero(h, v) { v = String(v || '').trim().slice(0, 50); if (!h || !v) { renderTable(); return; }
+  const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch) { ch.name = v; save(); } renderTable(); }
+function playFromHand(h, id) { const fx = FX[id] || {}; if (fx.when === 'beforeRoll' && !G.atk) G.atk = newAttack(h); return playCard(h, id); }
+function dashNow(h) { doDash(h); renderTable(); }
 // v1.13 (notes 2, 6, 7): the selected weapon or spell drives the range highlight. Selecting a weapon card also switches the
 // pending attack to that weapon (and the Weapon dropdown follows); selecting a spell shows that spell's range.
 function syncSel(h) {
@@ -3347,7 +4584,11 @@ function pileHtml(h, cat, label, ids, act, selOk) {
     <div class="plbl">${esc(label)} <span>${ids.length}</span></div>
     <div class="fan" style="${fanStyle(ids.length)}">${ids.map(id => {
       const isSel = sel && sel.id === id, can = selOk(id), down = cat === 'spells' && h.spellDown.has(id);
-      return trayCard(id, `${isSel ? 'raised' : ''} ${act.has(id) ? 'act' : grey ? 'off' : ''} ${down ? 'facedown' : ''} ${can ? 'selectable' : ''}`, `data-tcard="${id}" ${can ? `data-sel="${cat === 'spells' ? 'spell' : 'weapon'}|${id}"` : ''}`); }).join('') || '<span class="muted small empty">none</span>'}</div></div>`;
+      const face = trayCard(id, `${isSel ? 'raised' : ''} ${act.has(id) ? 'act' : grey ? 'off' : ''} ${down ? 'facedown' : ''} ${can ? 'selectable' : ''}`, `data-tcard="${id}" ${can ? `data-sel="${cat === 'spells' ? 'spell' : 'weapon'}|${id}"` : ''}`);
+      if (id === FLUTE_ID && cat === 'equip' && ownTurn(h)) return `<span class="tray-card-wrap" data-flute-card="${FLUTE_ID}">${face}${fluteActHtml(h)}</span>`;
+      if (id === FLEET_ID && cat === 'abil' && ownTurn(h)) return `<span class="tray-card-wrap" data-fleet-card="${FLEET_ID}">${face}${fleetActHtml(h)}</span>`;
+      if (cat === 'spells') return `<span class="tray-card-wrap" data-spell="${id}">${face}<span class="flip-badge">Flip ${spellFlipValue(id)}</span>${down ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : ''}</span>`;
+      return face; }).join('') || '<span class="muted small empty">none</span>'}</div></div>`;
 }
 function heroTray(h) {
   const act = activeCards(h), own = ownTurn(h), lay = layOf(h);
@@ -3355,7 +4596,7 @@ function heroTray(h) {
   const sOk = id => own && selectableSpell(h, id) && !h.spellSpent.has(id) && !h.spellDown.has(id);
   const cls = h.classCard, basicOK = !noBasic(h);   // v1.13 note 8: a Caster's Character Card has no attack
   const csel = UI.sel[h.id] && UI.sel[h.id].id === 'basic';
-  const hand = h.hand.map(id => `<img class="cardimg fcard hand-card ty-pu ${act.has(id) ? 'playable act' : 'off'}" data-timing="${puTiming(id)}" src="${CARD[id].img}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('');
+  const hand = h.hand.map(id => `<img class="cardimg fcard hand-card ty-pu ${act.has(id) ? 'playable act' : 'off'}" data-timing="${puTiming(id)}" src="${faceOf(id, h)}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('');
   return `<div class="tray-in hero lay-${lay}" data-h="${h.id}">
     ${lay === 'fighter' ? cmdPanel(h, false) : ''}
     <div class="pgroup charcard" data-tcat="equip" data-h="${h.id}"><div class="plbl">${esc(h.style)} · L${h.level} <span>❤ ${h.life}/${h.maxLife}</span></div>
@@ -3363,7 +4604,7 @@ function heroTray(h) {
     ${pileHtml(h, 'equip', 'Equipment', h.cards.equipment, act, wOk)}
     ${pileHtml(h, 'abil', 'Abilities', h.cards.abilities, act, () => false)}
     <div class="pgroup pu ${h.hand.some(id => act.has(id)) ? '' : 'dim'}" data-tcat="hand" data-h="${h.id}"><div class="plbl">Power-ups <span>${h.hand.length}/${h.picks.slots}</span> <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Browse your power-ups and spells as large cards">🔍</button></div>
-      <div class="pu-row"><div class="pdeck" data-tcat="deck" data-h="${h.id}" title="Draw deck: ${h.deck.length} cards face down (click: see them A–Z, order hidden)"><span>${h.deck.length}</span></div>
+      <div class="pu-row"><div class="pdeck" data-tcat="deck" data-h="${h.id}" ${C.deckBacks?.[h.type] ? `style="background:url(${IMGV(C.deckBacks[h.type])}) center/cover"` : ''} title="Draw deck: ${h.deck.length} cards face down (click: see them A–Z, order hidden)"><span>${h.deck.length}</span></div>
       <div class="fan" style="${fanStyle(h.hand.length)}">${hand || '<span class="muted small empty">no power-ups drawn</span>'}</div>
       <span class="pdisc small" data-tcat="discard" data-h="${h.id}" title="Discard pile">Discard ${h.discard.length}</span></div></div>
     ${h.spells.length ? pileHtml(h, 'spells', 'Spells', h.spells, act, sOk) : ''}
@@ -3401,8 +4642,12 @@ function logHtml() {
     : l.cls === 'round' ? `<div class="round">${esc(l.msg)}</div>` : `<div class="${l.k === 'roll' ? 'roll' : 'brief ' + (l.k || '')}">${esc(l.k === 'roll' ? l.msg : briefText(l))}</div>`).join('');
 }
 function pickBar() {
+  if (PICK.unit) { const P = PICK.unit;
+    return `<div class="pickbar unit" id="unitBar">🎯 <b>${esc(P.title)}</b>: click ${P.max > 1 ? `up to ${P.max} highlighted enemies (${P.chosen.length}/${P.max} chosen)` : 'a highlighted enemy'} on the map. <button id="unitAuto" class="small">Pick for me</button>${P.max > 1 ? ` <button id="unitDone" class="small primary" ${P.chosen.length ? '' : 'disabled'}>Done</button>` : ''}</div>`; }
   if (PICK.react) { const R = PICK.react, h = byId(R.id);
-    return `<div class="pickbar react" id="reactBar">✨ <b>${esc(R.label)}</b>: drag ${esc(h?.name || '')} to a highlighted space (up to ${R.n}${R.teleport ? ', Teleport' : ''}) or click one. <button id="reactAuto" class="small">Pick for me</button></div>`; }
+    const autoBtn = R.noAuto ? '' : `<button id="reactAuto" class="small">Pick for me</button>`;
+    const cancelBtn = R.cancelable ? `<button id="reactCancel" class="small">Cancel</button>` : '';
+    return `<div class="pickbar react" id="reactBar">✨ <b>${esc(R.label)}</b>: drag ${esc(h?.name || '')} to a highlighted space (up to ${R.n}${R.teleport ? ', Teleport' : ''}) or click one. ${autoBtn}${cancelBtn}</div>`; }
   if (PICK.area) { const A = PICK.area, h = byId(A.h), cr = A.at ? areaCreatures(h, areaCellsAt(h, A.shape, A.at), A.shape) : null;
     const how = A.shape.kind === 'self' ? `every ${A.shape.enemiesOnly ? 'enemy' : 'creature'} within ${A.shape.radius} of ${esc(h.name)}` : A.shape.kind === 'chain'
       ? `click an enemy within Range ${A.shape.range} (yellow), then up to ${A.shape.jumps} more, each within ${A.shape.within} of the last (${(A.chain || []).length}/${1 + A.shape.jumps} chosen; click a chosen enemy to undo back to it)` : A.shape.kind === 'line' ? `click a space to aim the ${A.shape.len}-space line` : `click a space within Range ${A.shape.range} (yellow) to place the area (radius ${A.shape.radius})`;
@@ -3427,11 +4672,11 @@ function overlaySvg() {
     if (u.side === 'pc' && !G.atk && u.attacks.length) G.atk = newAttack(u);
     if (u.side === 'pc' && !(G.atk && G.atk.d6 != null) && !(hvw && hvw !== u)) {
       const HR = highlightRange(u), rng = HR ? HR.n : 0; G.hlRange = HR ? { n: rng, spell: HR.spell, by: u.id } : null;
-      for (let r = 0; r <= GMAX.r; r++) for (let c = 0; c <= GMAX.c; c++) { if (!inMap(c, r)) continue; const d = hexDist(u, { c, r }); if (d >= 1 && d <= rng) polys.push(`<polygon class="rg${HR.spell ? ' sp' : ''}${d === rng ? ' edge' : ''}" points="${hexPoly(c, r)}"/>`); }
+      for (let r = 0; r <= GMAX.r; r++) for (let c = 0; c <= GMAX.c; c++) { if (!inBounds(c, r)) continue; const d = hexDist(u, { c, r }); if (d >= 1 && d <= rng) polys.push(`<polygon class="rg${HR.spell ? ' sp' : ''}${d === rng ? ' edge' : ''}" points="${hexPoly(c, r)}"/>`); }
     }
     if (u.side === 'npc' && G.dmMode === 'human' && !G.busy && !hvw) {
       if (u.blinking) blinkHexes(u).forEach(p => polys.push(`<polygon class="blink" points="${hexPoly(p.c, p.r)}"/>`));
-      else if (npcAnyRanged(u) && !u.attacked && !u.dashed) for (let r = 0; r <= GMAX.r; r++) for (let c = 0; c <= GMAX.c; c++) { if (!inMap(c, r)) continue; const d = hexDist(u, { c, r }); if (d >= 1 && d <= npcMaxRange(u)) polys.push(`<polygon class="rg${d === npcMaxRange(u) ? ' edge' : ''}" points="${hexPoly(c, r)}"/>`); }
+      else if (npcAnyRanged(u) && !u.attacked && !u.dashed) for (let r = 0; r <= GMAX.r; r++) for (let c = 0; c <= GMAX.c; c++) { if (!inBounds(c, r)) continue; const d = hexDist(u, { c, r }); if (d >= 1 && d <= npcMaxRange(u)) polys.push(`<polygon class="rg${d === npcMaxRange(u) ? ' edge' : ''}" points="${hexPoly(c, r)}"/>`); }
     }
   }
   for (const [k, t] of G.terrain || []) { const [c, r] = k.split(',').map(Number); polys.push(`<polygon class="terr ${t.type}" points="${hexPoly(c, r)}"><title>${t.type} (${esc(byId(t.owner)?.name || '')})</title></polygon>`); }
@@ -3449,15 +4694,16 @@ function tokensHtml() {
   const W0 = HW / GR.imgW * 100, hv = heroViewOf();
   return units().filter(u => !u.dead && !(u.comp && u.life <= 0 && compOwner(u)?.dead)).map(u => { const p = hexPx(u.c, u.r);
     const W = W0 * (u.side !== 'npc' ? 1 : u.size === 'Giant' ? 2.9 : u.size === 'Large' ? 1.25 : 1), sz = u.side === 'npc' ? 'sz-' + (u.size || 'Medium').toLowerCase() : '';
-    return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
+    return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${PICK.unit && PICK.unit.ids.includes(u.id) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
      title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(img/cards/${u.classCard}.jpg)"></span>` : `${u.card ? `<span class="portrait npcp" style="background-image:url(${IMGV('img/tokens/npc/' + u.card + '.png')})"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
 }
 function renderTable() {
   if (!G) return;
+  if (MP.onRender) queueMicrotask(() => MP.onRender());   // M2: the DM's device sends the new state to the room
   auditLife();
   const v = viewer(), hv = v.kind === 'hero' ? byId(v.id) : null;
   document.body.className = 'table ' + (hv ? 'view-hero' : 'view-dm');
-  const order = trackerHtml(v);
+  
   // v1.11 tray owner: the hero whose view this is; in the DM view a Run-by-me hero's own turn shows that hero's tray, otherwise the DM tray
   const cu0 = G.phase === 'battle' && !G.over ? current() : null;
   const trayH = hv || (cu0 && cu0.side === 'pc' && !cu0.comp && cu0.control !== 'npc' ? cu0 : null);
@@ -3478,7 +4724,6 @@ function renderTable() {
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
       <aside class="side">${pickBar()}
       <section class="log parchment"><h3>Game Log <button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
-      <div class="trk"><div class="tk-lbl">⏳ Initiative</div>${order}</div>
       <section class="dock parchment">${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>
       <div class="details">
       ${hv ? `<aside class="heroes solo" id="heroList"><div class="hl-head muted small">👁 Hero view: ${esc(hv.name)}</div>${heroPanel(hv, 'solo')}${enemyList(hv)}</aside>`
@@ -3499,11 +4744,13 @@ function renderTable() {
 function wire() {
   wireZoom(app);
   { const rb = $('#reactAuto'); if (rb) rb.onclick = () => endPick('react', PICK.react?.auto);
+    const rcan = $('#reactCancel'); if (rcan) rcan.onclick = () => endPick('react', null);
     const ok = $('#areaOk'); if (ok) ok.onclick = () => { if (PICK.area?.at) endPick('area', PICK.area.at); };
     const cc = $('#areaCancel'); if (cc) cc.onclick = () => endPick('area', null);
+    { const ua = $('#unitAuto'); if (ua) ua.onclick = () => unitPickAuto(); const ud = $('#unitDone'); if (ud) ud.onclick = () => unitPickDone(); }
     const aa = $('#areaAuto'); if (aa) aa.onclick = () => { const P = PICK.area; if (!P) return; const a = autoArea(byId(P.h), P.id); if (a) { P.at = a.at; if (a.at.ids) P.chain = [...a.at.ids]; renderTable(); } else toast(`${CARD[P.id].name}: no good place (no enemy, or more allies than enemies). Pick a space or Cancel.`); };
     const mp = $('#map');
-    if (mp && !(PICK.react || PICK.area)) mp.addEventListener('click', ev => clickMove(ev, mp));   // v1.10: click a green hex to move (heroes and Human-DM NPCs)
+    if (mp && !(PICK.react || PICK.area || PICK.unit)) mp.addEventListener('click', ev => clickMove(ev, mp));   // v1.10: click a green hex to move (heroes and Human-DM NPCs)
     if (mp && (PICK.react || PICK.area)) mp.addEventListener('click', ev => {
       const m2 = $('#map') || mp, r = m2.getBoundingClientRect(); if (!r.width) return; const hx = pxToHex((ev.clientX - r.left) / r.width * GR.imgW, (ev.clientY - r.top) / r.height * GR.imgH);
       if (PICK.react) { const p = PICK.react.cells.find(x => x.c === hx.c && x.r === hx.r); if (p) endPick('react', p); else toast(`${PICK.react.label}: pick a highlighted space.`); return; }
@@ -3522,12 +4769,10 @@ function wire() {
   on('#attackBtn', () => pressAttack(current()));
   on('#logFull', () => { UI.fullLog = !UI.fullLog; renderTable(); });
   on('#notesBtn', () => { const h = byId($('#cmdPanel')?.dataset.h); if (h) openNotes(h); });
-  { const hn = $('#heroName'); if (hn) hn.onchange = () => { const h = byId($('#cmdPanel').dataset.h); const v = hn.value.trim().slice(0, 50); if (!h || !v) { renderTable(); return; }
-      const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch) { ch.name = v; save(); } renderTable(); }; }
+  { const hn = $('#heroName'); if (hn) hn.onchange = () => renameHero(byId($('#cmdPanel').dataset.h), hn.value); }
   $$('[data-sel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); const h = byId(el.closest('[data-h]').dataset.h); if (!h || !ownTurn(h)) return;
     const [kind, id] = el.dataset.sel.split('|'); const s = UI.sel[h.id];
-    if (s && s.id === id) delete UI.sel[h.id]; else UI.sel[h.id] = { kind, id };
-    syncSel(h); renderTable(); }));
+    selectFor(h, s && s.id === id ? null : { kind, id }); }));
   $$('[data-tcat]').forEach(el => el.addEventListener('click', e => { if (e.target.closest('[data-sel], [data-hand], button')) return; e.stopPropagation();
     const inner = e.target.closest('[data-tcat]'); if (inner !== el) return;
     const card = e.target.closest('[data-tcard]'); openHeroCategory(el.dataset.h, el.dataset.tcat, card ? card.dataset.tcard : null); }));
@@ -3536,14 +4781,14 @@ function wire() {
     else openNpcCategory(m.id); });
   on('#dmPopClose', () => { UI.dmPop = null; renderTable(); });
   on('#settingsBtn', () => openSettings());
-  on('#dash', U('Dash', () => { doDash(current()); renderTable(); }));
+  on('#dash', U('Dash', () => dashNow(current())));
   on('#browseCards', () => openCardBrowser(current()));
   { const vs = $('#viewSel'); if (vs) vs.onchange = e => setView(e.target.value); }
   $$('[data-cat]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); e.preventDefault();
     const card = e.target.closest('[data-zoom], [data-card], [data-hand]'); const sid = card ? (card.dataset.zoom || card.dataset.card || (card.dataset.hand || '').split('|')[1]) : null;
     openHeroCategory(el.dataset.h, el.dataset.cat, sid); }, true));
   $$('[data-ncat]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); openNpcCategory(el.dataset.ncat); }, true));
-  $$('.token.pc').forEach(t => t.addEventListener('click', () => { if (t.dataset.dragged || PICK.react || PICK.area || Date.now() - LAST_DRAG < 350) return;
+  $$('.token.pc').forEach(t => t.addEventListener('click', () => { if (t.dataset.dragged || PICK.react || PICK.area || PICK.unit || Date.now() - LAST_DRAG < 350) return;
     const m = current(); if (!m || m.side !== 'npc' || G.dmMode !== 'human' || heroViewOf() || G.busy) return;
     const h = byId(t.dataset.tok); if (!h || monsterCanAttack(m, h)) { toast(`${m.name} can't target ${h ? h.name : 'that'}: ${h ? monsterCanAttack(m, h) : ''}`); return; }
     UI.dmTarget = { m: m.id, h: h.id }; renderTable(); }));
@@ -3565,19 +4810,20 @@ function wire() {
   on('#rematch', () => startTable());
   on('#toLobby', () => { G = null; showLobby(); });
   on('#toDmSetup', () => { G = null; showDmSetup(); });
-  const at = $('#atkTarget'); if (at) at.onchange = e => { G.atk.target = e.target.value; renderTable(); };
-  const aw = $('#atkWeapon'); if (aw) aw.onchange = e => { G.atk.weapon = e.target.value; G.atk.kind = attackKind(G.atk.tok, G.atk.weapon); const hh = current(); if (hh && hh.side === 'pc') { const v = G.atk.weapon; UI.sel[hh.id] = { kind: 'weapon', id: !v ? 'basic' : v.split('|')[0] }; } renderTable(); };
+  const at = $('#atkTarget'); if (at) at.onchange = e => setAtkTarget(e.target.value);
+  const aw = $('#atkWeapon'); if (aw) aw.onchange = e => setAtkWeapon(e.target.value);
   on('#rollAtk', U('attack roll', rollHeroAttack));
   on('#applyDmg', U('apply Damage', () => finishAttack(true)));
   on('#missOk', U('miss', () => finishAttack(false)));
-  on('#dmgMinus', U('Damage adjust', () => { G.atk.adjust--; evalAttack(); renderTable(); }));
-  on('#dmgPlus', U('Damage adjust', () => { G.atk.adjust++; evalAttack(); renderTable(); }));
+  on('#dmgMinus', U('Damage adjust', () => adjDmg(-1)));
+  on('#dmgPlus', U('Damage adjust', () => adjDmg(1)));
   on('#endTurn', U(() => `end ${current()?.name}'s turn`, () => endTurn()));
   $$('[data-cast]').forEach(b => b.onclick = U(() => `cast ${CARD[b.dataset.cast].name}`, async () => { const h = current(); await castSpell(h, b.dataset.cast); }));
   $('#smiteRow')?.scrollIntoView({ block: 'nearest' });   // v1.11.1: keep the post-hit Smite / Strike buttons in view in the turn panel
   $$('[data-smite]').forEach(b => b.onclick = U(() => `cast ${CARD[b.dataset.smite].name}`, async () => { await castSmite(current(), b.dataset.smite); }));
   on('#loh', U('Lay on Hands', () => layOnHands(current())));
-  on('#endBear', U('end Bear form', () => { const h = current(); h.fx = h.fx.filter(f => !f.bear); log(`${h.name} ends Bear form.`, 'play'); renderTable(); }));
+  on('#wolfAtkBtn', () => selectWolfAttack(current()));
+  on('#endBear', U('end Bear form', () => endBearForm(current())));
   const dmAtk = key => async () => { const m = current(); let h = byId($('#dmTarget')?.value); const mo = npcModeFor(m, h, key);
     if (mo.area === 'burst' || mo.area === 'engaged') { if (!areaTargets(m, mo).length) { UNDO.stack.pop(); renderTable(); toast(`${mo.name}: no hero in its area.`); return; } }
     else if (!h) { UNDO.stack.pop(); renderTable(); toast('Pick a target first.'); return; }
@@ -3598,16 +4844,16 @@ function wire() {
     if (h.control === 'npc' && current() === h && G.phase === 'battle' && !G.over && !G.busy && !G.aiTurn && !(G.atk && G.atk.d6 != null)) await autoHeroTurn(h); });
   on('#dmBlink', () => { pushUndo('Blink'); const m = current(); if (canBlink(m)) { m.blinking = true; renderTable(); } });
   on('#dmBlinkCancel', () => { current().blinking = false; renderTable(); });
-  $$('.token.npc').forEach(t => t.addEventListener('click', () => { if (t.dataset.dragged || PICK.react || PICK.area) return;   // v1.9: during a hex pick the map handles the click
+  $$('.token.npc').forEach(t => t.addEventListener('click', () => { if (PICK.unit) { unitPickClick(byId(t.dataset.tok)); return; } if (t.dataset.dragged || PICK.react || PICK.area) return;   // v1.9: during a hex pick the map handles the click
     const u = byId(t.dataset.tok), hc = current();
-    if (hc && hc.side === 'pc' && G.atk && G.atk.d6 == null && !t.classList.contains('down') && G.atk.target !== u.id) { G.atk.target = u.id; renderTable(); return; }
+    if (hc && hc.side === 'pc' && G.atk && G.atk.d6 == null && !t.classList.contains('down') && G.atk.target !== u.id) { setAtkTarget(u.id); return; }
     if (u.card && CARD[u.card] && !heroViewOf()) openNpcCategory(u.id); }));
   wireDrag();
 }
 // v1.10: click-to-move. Clicking a highlighted (green) hex moves the unit whose turn it is, with undo, exactly like dragging it there.
 let LAST_DRAG = 0;
 function clickMove(ev, mp) {
-  if (!G || G.phase !== 'battle' || G.over || G.busy || PICK.react || PICK.area || Date.now() - LAST_DRAG < 350) return;
+  if (!G || G.phase !== 'battle' || G.over || G.busy || PICK.react || PICK.area || PICK.unit || Date.now() - LAST_DRAG < 350) return;
   if (ev.target.closest('.token')) return;
   const u = current(); if (!u || !canDrag(u)) return;
   const hv = heroViewOf(); if (hv && hv !== u) return;
@@ -3649,16 +4895,81 @@ function wireDrag() {
 }
 
 // test hook (used by the automated browser test only)
-window.__AI = { setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], migrateV03, V03_MIGRATED: () => V03_MIGRATED, levelBase, t: { occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
+// =====================================================================
+// M1 (multiplayer plan §4.3): the game state as plain JSON. Sets/Maps are tagged and objects that appear in two places
+// (e.g. G.atk.tok is also h.attacks[0]) keep their identity, so a restored game plays on exactly like the original.
+// =====================================================================
+const STATE_VERSION = 1;
+function encodeState(root) {
+  const count = new Map();
+  (function scan(x) { if (!x || typeof x !== 'object') return; const n = (count.get(x) || 0) + 1; count.set(x, n); if (n > 1) return;
+    if (x instanceof Map) x.forEach((v, k) => { scan(k); scan(v); }); else if (x instanceof Set) x.forEach(scan); else Object.values(x).forEach(scan); })(root);
+  const ids = new Map(); let next = 0;
+  const enc = x => {
+    if (x === undefined) return null; if (typeof x === 'number' && !isFinite(x)) return { $num: String(x) };
+    if (!x || typeof x !== 'object') return x;
+    if (ids.has(x)) return { $ref: ids.get(x) };
+    const shared = count.get(x) > 1, id = shared ? ++next : 0; if (shared) ids.set(x, id);
+    let out;
+    if (x instanceof Set) out = { $set: [...x].map(enc) };
+    else if (x instanceof Map) out = { $map: [...x].map(([k, v]) => [enc(k), enc(v)]) };
+    else if (Array.isArray(x)) out = shared ? { $arr: x.map(enc) } : x.map(enc);
+    else { out = {}; for (const k of Object.keys(x)) { const v = x[k]; if (typeof v !== 'function' && v !== undefined) out[k] = enc(v); } }
+    if (shared) out.$id = id;
+    return out; };
+  return enc(root);
+}
+function decodeState(data) {
+  const ids = new Map();
+  const dec = x => {
+    if (!x || typeof x !== 'object') return x;
+    if (Array.isArray(x)) return x.map(dec);
+    if ('$ref' in x) return ids.get(x.$ref);
+    if ('$num' in x) return Number(x.$num);
+    let out;
+    if ('$set' in x) { out = new Set(); if (x.$id) ids.set(x.$id, out); x.$set.forEach(v => out.add(dec(v))); return out; }
+    if ('$map' in x) { out = new Map(); if (x.$id) ids.set(x.$id, out); x.$map.forEach(([k, v]) => out.set(dec(k), dec(v))); return out; }
+    if ('$arr' in x) { out = []; if (x.$id) ids.set(x.$id, out); x.$arr.forEach(v => out.push(dec(v))); return out; }
+    out = {}; if (x.$id) ids.set(x.$id, out);
+    for (const k of Object.keys(x)) if (k !== '$id') out[k] = dec(x[k]);
+    return out; };
+  return dec(data);
+}
+function snapshotGame(g = G) { return g ? { v: STATE_VERSION, dataVersion: C.version, assetVersion: C.assetVersion, seq: g.seq || 0, dice: DICE.state, state: encodeState(g) } : null; }
+function restoreGame(snap) {
+  if (!snap) { G = null; return null; }
+  if (snap.v !== STATE_VERSION) throw new Error(`Saved game format ${snap.v} needs version ${STATE_VERSION}: please reload.`);
+  const g = decodeState(snap.state);
+  if (g.atk && !Object.getOwnPropertyDescriptor(g.atk, 'spell')) { const A = g.atk; Object.defineProperty(A, 'spell', { get: () => isSpellA(A), enumerable: false }); }
+  G = g; if (G.map) setGrid(G.map);
+  return G;
+}
+// M1 (plan §3): player actions go through these entry points. In hot-seat play they run here as before; on a joined player's
+// device (MP.remote) they are sent to the DM's device, which checks and runs them and sends back the new state.
+const MP_ACTIONS = {};
+const mpWrap = (name, f) => { MP_ACTIONS[name] = f; return function (...a) { return MP.remote ? MP.send(name, a) : f.apply(this, a); }; };
+tryMove = mpWrap('tryMove', tryMove); pressAttack = mpWrap('pressAttack', pressAttack); rollHeroAttack = mpWrap('rollHeroAttack', rollHeroAttack);
+finishAttack = mpWrap('finishAttack', finishAttack); endTurn = mpWrap('endTurn', endTurn); castSpell = mpWrap('castSpell', castSpell);
+castSmite = mpWrap('castSmite', castSmite); playFromHand = mpWrap('playFromHand', playFromHand); useActivation = mpWrap('useActivation', useActivation);
+layOnHands = mpWrap('layOnHands', layOnHands); selectWolfAttack = mpWrap('selectWolfAttack', selectWolfAttack); dashNow = mpWrap('dashNow', dashNow); selectFor = mpWrap('selectFor', selectFor);
+setAtkTarget = mpWrap('setAtkTarget', setAtkTarget); setAtkWeapon = mpWrap('setAtkWeapon', setAtkWeapon); adjDmg = mpWrap('adjDmg', adjDmg);
+endBearForm = mpWrap('endBearForm', endBearForm); renameHero = mpWrap('renameHero', renameHero); doUndo = mpWrap('doUndo', doUndo);
+{ const fx = (k, a) => { if (MP.fx) MP.fx(k, a); };   // M3: the DM's animations are replayed on the players' devices
+  const aa = animateAttack; animateAttack = (a, t, kind) => { fx('atk', [a?.id, t?.id, kind]); return aa(a, t, kind); };
+  const fh = flashHurt; flashHurt = u => { fx('hurt', [u?.id]); return fh(u); };
+  const mp_ = missPuff; missPuff = u => { fx('miss', [u?.id]); return mp_(u); };
+  const pw = playWalk; playWalk = m => { const pts = WALK[m.id]; if (pts && pts.length > 1) fx('walk', [m.id, pts]); return pw(m); }; }
+{ const pu = pushUndo; pushUndo = (label, force) => { if (MP.remote) { MP.lastLabel = typeof label === 'string' ? label : ''; return false; } const ok = pu(label, force); if (ok && G) G.seq = (G.seq || 0) + 1; return ok; }; }
+window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], migrateV03, V03_MIGRATED: () => V03_MIGRATED, levelBase, t: { occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
     npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
-    damage: (t, n, o) => damage(t, n, o), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
-    nextTurn: () => nextTurn(), refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK },
+    damage: (t, n, o) => damage(t, n, o), mitigateHit: (t, n, o, apply) => mitigateHit(t, n, o, apply), evalAttack: () => evalAttack(), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
+    nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, speedDoubledOnce, speedDoubleCount, flatSpeed, hasDoubleSpeedGear, hasSpeedBoost, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },
   get G() { return G; }, UNDO, UI, VIEW, viewer: () => viewer(), setView: v => setView(v), isMine: (v, u) => isMine(v, u), openGallery, openHeroCategory: (h, c, s) => openHeroCategory(h, c, s), openNpcCategory: s => openNpcCategory(s), capRange, applyRangeRule, npcScaleAtk: m => npcScaleAtk(m), partyLevelG: () => partyLevelG(), ANIM, HURT, autoMonsterTurn: m => autoMonsterTurn(m), narrate: (k, d) => narrate(k, d), applySettings, openSettings, paceMs, npcModes: m => npcModes(m), npcModeFor: (m, h, k) => npcModeFor(m, h, k), monsterAttack: (m, h, k) => monsterAttack(m, h, k), moveBlockReason: u => moveBlockReason(u), dashBlock: h => dashBlock(h), FX, CARD, store, MON, creatureToken, current: () => G && current(), hexPx, hexDist, reachable: (u, n) => reachable(u, n), tryMove: (u, h) => tryMove(u, h), byId, renderTable: () => renderTable(), syncLife: () => syncLife() };
 
 applyRangeRule();
 applySettings();
 const V03_MIGRATED = migrateV03();
 const V112_MIGRATED = migrateV112();   // v1.12: every saved character gets a level-by-level build (cards unchanged)
-if (store.current && store.players.includes(store.current)) showLobby(); else showStart();
+if (MP.boot && MP.boot()) { /* online table: net.js shows the join screen or reconnects */ } else if (store.current && store.players.includes(store.current)) showLobby(); else showStart();
 if (V03_MIGRATED.length) setTimeout(() => toast(`Updated ${V03_MIGRATED.length} saved character${V03_MIGRATED.length > 1 ? 's' : ''} to the v0.3 decks (cut cards swapped; see Edit).`), 300);
 })();

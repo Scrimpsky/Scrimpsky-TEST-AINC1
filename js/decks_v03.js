@@ -41,6 +41,12 @@
     (D[st] = D[st] || []).push({ id: c.id, type: c.type, name: c.name, level: c.level, style: c.style, text: c.text, flavor: '', img: `img/cards/${c.id}.jpg`, imgFull: `img/cards/full/${c.id}.jpg`, hasArt: false, textOnly: true, v04new: true });
     FX[c.id] = c.type === 'Power-up' ? { when: 'manual', textOnly: true } : c.type === 'Spell' ? { spell: { kind: 'manual' }, textOnly: true } : { textOnly: true };
   }
+  // v1.13.2 / v1.15.2: Barbarians are always Raging in battle; Bloodlust is a real on-hit (no Rage toggle).
+  FX['BAR-PWR-04'] = { when: 'onHit', auto: true, do: [['hitDmg', 1], ['heal', 1]], note: 'Always on in battle — no Rage toggle.' };
+  const bl = Object.values(D).flat().find(c => c && c.id === 'BAR-PWR-04');
+  if (bl) { bl.textOnly = false; bl.text = 'Play when your attack hits: it deals +1 Damage, and you heal 1 Life.'; }
+  const barC = Object.values(D).flat().find(c => c && c.id === 'BAR-CLS-01');
+  if (barC && barC.text) barC.text = barC.text.replace(/Rage:[\s\S]*?(?=\s*"\s*,|\s*$)/, 'Rage: you are Raging for the whole fight (always on; no toggle). While Raging, your melee hits deal +1 Damage and every hit against you deals +1 Damage.');
   // v1.12 (brief v0.4): power-up deck 10 at every level; play (= draw) / in play per round: Fighter 2/3/4 & 3/4/5, Caster + Hybrid 1/2/3 & 2/3/4.
   // Equipment / Abilities / Spells known = picks so far (Caster spells: +2 -1 at L2 and L3). The old table stays as picksLegacy (older test creator only).
   if (P) {
@@ -61,6 +67,19 @@
     .replace(/\s*Paladin protector upgrade\./, ' Protector upgrade.');
   for (const c of Object.values(D).flat()) if (c && c.type !== 'Class') { if (c.text) c.text = window.NO_STYLE_TEXT(c.text); if (c.stats) c.stats = window.NO_STYLE_TEXT(c.stats); }
   for (const s of Object.values(C.styles).flat()) if (!M[s]) M[s] = { style: s, file: 'DECK_CONSOLIDATION_REVIEW_v0.3.xlsx', version: 'v0.3 (consolidated)', complete: true, playable: true, missingArt: [] };
+  // v1.14 STAND-ALONE SCOPE (user, 2026-11-01): only the Fighter and Caster decks, only Level 1. The Hybrid deck (Paladin, Ranger) and every
+  // Level 2 / Level 3 card, option and creature are out of this version (their data stays in the files, unreachable). CONFIG.maxLevel = 1.
+  if (!window.__FULLSCOPE) {   // the old engine-regression suite sets __FULLSCOPE to keep its Level 2-3 / Hybrid fixtures
+  C.maxLevel = 1;
+  C.playableTypes = ['Fighter', 'Caster'];
+  const HYB = new Set((V.groups.Hybrid || {}).styles || []);
+  delete V.groups.Hybrid; delete C.styles.Hybrid;
+  const LV = {}; for (const c of Object.values(D).flat()) if (c && c.id) LV[c.id] = c.level || 1;
+  for (const g of Object.values(V.groups)) g.ids = g.ids.filter(id => (LV[id] || 1) <= C.maxLevel);
+  if (P) P.cards = P.cards.filter(c => c.cls !== 'Hybrid' && (c.level || 1) <= C.maxLevel);
+  C.forceComingSoon = [...new Set([...(C.forceComingSoon || []), ...HYB])];
+  // v1.18 (user 2026-12-11): hero CREATION is Level 1 only, but the DM and the encounter builder keep EVERY NPC (Level 1-3) and every encounter pool (CONFIG.dmMaxLevel = 3).
+  }
   window.GROUP_POOL = g => (V.groups[g]?.ids || []);
   window.MERGED_INTO = id => { for (const m of Object.values(V.merges)) if (m[id]) return m[id]; return null; };
 })();

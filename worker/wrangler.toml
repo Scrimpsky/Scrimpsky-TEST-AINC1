@@ -1,0 +1,24 @@
+# Adventures Inc online tables (multiplayer M2): one Worker serves the site and one Durable Object per table ("room").
+# Free plan: Workers Free + SQLite-backed Durable Objects, free *.workers.dev address. Nothing here costs money.
+name = "adventures-inc"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/ws/*"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# v1.21.0 Dev Notes on LIVE: same Workers KV free-tier namespace as NEXT ("adventures-inc-next-devnotes"), so notes from LIVE and NEXT
+# land together and tools/pull_devnotes.sh pulls both. The dev key is the secret DEV_NOTES_KEY.
+[[kv_namespaces]]
+binding = "DEVNOTES"
+id = "d9ff761007144448917b2ad53ff9f7d8"

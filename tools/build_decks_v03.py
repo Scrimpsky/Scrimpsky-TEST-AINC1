@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""v1.11.1: build js/decks_v03.js (consolidated Fighter/Caster/Hybrid decks) + text-only card faces.
+Sources (read only): cards/notes/deck_consolidation_cutlist_v0.3.csv (Malcom's cut list: decisions)
+                     cards/DECK_CONSOLIDATION_REVIEW_v0.3.xlsx (rules text for NEW cards, MERGE targets)
+Deck = KEEP + RESTORED + NEW rows. Old IDs kept. Does NOT touch data.js / NPC stats (build_data.py is not used)."""
+import csv, json, re, sys, os, textwrap
+import openpyxl
+from PIL import Image, ImageDraw, ImageFont
+SRC = '/home/box/shared/adventures-inc/cards'
+OUT = os.path.join(os.path.dirname(__file__), '..')
+rows = list(csv.DictReader(open(f'{SRC}/notes/deck_consolidation_cutlist_v0.3.csv')))
+wb = openpyxl.load_workbook(f'{SRC}/DECK_CONSOLIDATION_REVIEW_v0.3.xlsx', data_only=True)
+X = {}
+for g in ['Fighter', 'Caster', 'Hybrid']:
+    rs = list(wb[g].iter_rows(values_only=True)); hi = next(i for i, r in enumerate(rs) if r and r[1] == 'Card ID'); h = rs[hi]
+    for r in rs[hi + 1:]:
+        if r and r[1]: X[(g, r[1])] = {str(h[i]): r[i] for i in range(len(h)) if h[i]}
+groups = {g: {'styles': [], 'ids': [], 'home': {}} for g in ['Fighter', 'Caster', 'Hybrid']}
+new, merges, cuts = {}, {}, set()
+for r in rows:
+    g, cid, dec = r['group'], r['card_id'], r['decision']; x = X.get((g, cid), {})
+    if dec in ('KEEP', 'RESTORED', 'NEW'):
+        if cid not in groups[g]['ids']: groups[g]['ids'].append(cid)
+        groups[g]['home'][cid] = r['style']   # home style in the v0.3 deck (Bard spells can reuse WIZ/DRU ids)
+        if r['type'] == 'Class': groups[g]['styles'].append(r['style'])
+        if dec == 'NEW' and cid not in new:
+            new[cid] = dict(id=cid, type=r['type'], name=r['name'], level=int(r['level']), style=r['style'], text=str(x.get('Rules text') or ''),
+                            group=g, shared=r['shared_scope'] if r['shared'] == 'Y' else '', textOnly=True)
+    elif dec == 'MERGE':
+        m = re.search(r'Duplicate of ([A-Z]{3}-[A-Z]{3}-\d+[a-zA-Z]?)', str(x.get('Duplicate') or r['reason']))
+        merges.setdefault(g, {})[cid] = m.group(1) if m else None
+    elif dec == 'CUT': cuts.add(cid)
+for g, n in {'Fighter': 66, 'Caster': 84, 'Hybrid': 66}.items():
+    assert len(groups[g]['ids']) == n, (g, len(groups[g]['ids']))
+# class-card stats line for the 3 new styles (from their text: "Life 6 / Speed 3 / ..." or "<Type> line 3/2/2/1/1/1")
+LINES = {'Fighter': '5/3/4/1/1/1', 'Caster': '3/2/2/1/1/1', 'Hybrid': '4/3/3/1/1/1'}
+styleStats = {}
+for c in new.values():
+    if c['type'] != 'Class': continue
+    m = re.search(r'Life (\d+) / Speed (\d+) / Toughness (\d+) / Attack (\d+) / Resilience (\d+) / Skill (\d+)', c['text'])
+    v = list(map(int, m.groups())) if m else list(map(int, (re.search(r'line (\d/\d/\d/\d/\d/\d)', c['text']) or [None, LINES[c['group']]])[1].split('/')))
+    styleStats[c['style']] = dict(zip(['life', 'speed', 'tough', 'atk', 'res', 'skill'], v))
+    c['stats'] = f"Life {v[0]} | Speed {v[1]} | Toughness {v[2]} | Attack {v[3]} | Resilience {v[4]} | Skill {v[5]}"
+# ---- text-only card faces (swap later by overwriting img/cards/<id>.jpg + img/cards/full/<id>.jpg) ----
+TINT = {'Class': (122, 46, 46), 'Equipment': (52, 98, 140), 'Ability': (58, 112, 70), 'Power-up': (176, 112, 30), 'Spell': (110, 72, 152)}
+F = '/usr/share/fonts/truetype/dejavu/DejaVuSerif'
+def face(c, W=750, H=1050):
+    im = Image.new('RGB', (W, H), (240, 230, 205)); d = ImageDraw.Draw(im); t = TINT.get(c['type'], (90, 90, 90))
+    d.rectangle([0, 0, W - 1, H - 1], outline=t, width=18); d.rectangle([18, 18, W - 19, 150], fill=t)
+    fb = ImageFont.truetype(F + '-Bold.ttf', 50); fs = ImageFont.truetype(F + '.ttf', 30); fi = ImageFont.truetype(F + '.ttf', 26)
+    d.text((W / 2, 70), c['name'], font=fb, fill='white', anchor='mm'); d.text((W / 2, 125), f"{c['type']} · Level {c['level']} · {c['style']}", font=fs, fill=(250, 240, 220), anchor='mm')
+    y = 200
+    for para in (c['text'] + (('\n' + c['stats']) if c.get('stats') else '')).split('\n'):
+        for ln in textwrap.wrap(para, 36): d.text((50, y), ln, font=fs, fill=(40, 30, 20)); y += 42
+        y += 14
+    d.rectangle([18, H - 110, W - 19, H - 19], fill=(225, 212, 180)); d.text((W / 2, H - 64), 'v0.3 · text-only card · art coming', font=fi, fill=(110, 90, 60), anchor='mm')
+    return im
+os.makedirs(f'{OUT}/img/cards/full', exist_ok=True)
+for c in new.values():
+    im = face(c); im.save(f"{OUT}/img/cards/full/{c['id']}.jpg", quality=88); im.resize((375, 525), Image.LANCZOS).save(f"{OUT}/img/cards/{c['id']}.jpg", quality=88)
+    c['img'] = f"img/cards/{c['id']}.jpg"; c['imgFull'] = f"img/cards/full/{c['id']}.jpg"; c['hasArt'] = False
+data = dict(version='v0.3', source='deck_consolidation_cutlist_v0.3.csv + DECK_CONSOLIDATION_REVIEW_v0.3.xlsx', groups=groups, newCards=list(new.values()),
+            merges=merges, cuts=sorted(cuts), styleStats=styleStats)
+open(f'{OUT}/js/decks_v03_data.js', 'w').write('// GENERATED by tools/build_decks_v03.py (v1.11.1). Do not edit by hand.\nwindow.DECKS_V03 = ' + json.dumps(data, indent=1) + ';\n')
+print({g: len(v['ids']) for g, v in groups.items()}, 'new', len(new), 'styles', {g: v['styles'] for g, v in groups.items()}, styleStats)

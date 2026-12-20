@@ -296,7 +296,15 @@ table.init{margin:0 auto;border-collapse:collapse}table.init td{padding:2px 10px
 .spellbtn.passive{font-style:italic}
 .spellrow .spellwrap{display:inline-block;position:relative}
 .spellrow .spellwrap.down img{filter:grayscale(1) brightness(.6)}
-.spellrow .spellwrap.down::after{content:"↻";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:bold}
+.spellrow .spellwrap.down::after{content:none}
+.flip-badge{display:inline-block;margin-left:.3em;padding:0 5px;border:1px solid #8a7350;border-radius:3px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#5c4a22;background:#f4e6c4;line-height:1.4}
+.flip-cd{display:block;font-size:10px;line-height:1.2;color:#6b3a10;font-weight:700;margin-top:2px}
+.spellrow .spellwrap .flip-badge{display:none}
+.spellrow .spellwrap .flip-cd{position:absolute;left:0;right:0;bottom:0;margin:0;background:rgba(40,24,8,.85);color:#f4e6c4;padding:1px 2px;text-align:center;font-size:8px}
+.spellbtn.down{opacity:.7;text-decoration:none}
+.spellbtn .flip-cd{display:inline;margin-left:.35em;font-size:9px;font-weight:600;color:#6b3a10}
+.tray-card-wrap .flip-badge{display:block;margin:.2em auto 0;width:max-content}
+.tray-card-wrap .flip-cd{text-align:center;color:#6b3a10;font-weight:700;font-size:10px;margin-top:2px}
 .token.comp{border-radius:50%;background:var(--tc,#6b5a3a)!important}
 .token .mlabel.comp{font-size:18px}
 .overlay polygon.terr.overgrowth{fill:#3d8a2a55;stroke:#2e6b1e}
@@ -488,8 +496,8 @@ body.table .table-grid{height:calc(100vh - 46px - 30px)}
 .token.sz-giant .portrait.npcp{border:4px solid #e1b55a;box-shadow:0 0 0 3px #5e1212aa,0 3px 10px #000}
 .token.sz-giant{z-index:1}
 /* ---- v1.11.0 game screen: map top-left, Game Log + Initiative right, card tray at the bottom ---- */
-body.table .table-grid.v111{--trayH:clamp(170px,30vh,280px);--ch:calc(var(--trayH) - 52px);--cw:calc(var(--ch) * .714);
-  display:grid;height:calc(100vh - 46px);grid-template-columns:minmax(0,1fr) clamp(260px,27vw,400px);grid-template-rows:minmax(0,1fr) var(--trayH);
+body.table .table-grid.v111{--trayH:clamp(138px,23vh,224px);--ch:calc(var(--trayH) - 42px);--cw:calc(var(--ch) * .714);
+  display:grid;height:calc(100vh - 46px);grid-template-columns:minmax(0,1fr) clamp(235px,22vw,330px);grid-template-rows:minmax(0,1fr) var(--trayH);
   grid-template-areas:"center side" "tray tray";gap:6px;padding:6px;box-sizing:border-box}
 .table-grid.v111>.center{grid-area:center;position:relative;align-items:flex-start;justify-content:flex-start}
 .table-grid.v111>.side{grid-area:side;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:auto;scrollbar-width:thin}
@@ -676,14 +684,17 @@ body.table .table-grid.v111{--trayH:clamp(170px,30vh,280px);--ch:calc(var(--tray
 .cr2 .pfan{flex:1;min-height:0;overflow:hidden;align-content:flex-start;justify-content:flex-start}
 .cr2 .pc img.crc{height:var(--ch,110px);width:auto}
 .cr2 .pc .tonly{font-size:11px}
-/* ===== v1.13.0 table layout (note 10): the right sidebar runs Character (hero panels / DM area) at the TOP, then the turn panel,
-   then the Game Log at the BOTTOM. PCs get no Initiative list (it stays on the DM screen, where NPC turns are run). ===== */
+/* ===== v1.13.2 / v1.15.2: right sidebar is Character area (top) + turn panel + Game Log (bottom). The Initiative list is removed. ===== */
 .table-grid.v111>.side>.pickbar,.table-grid.v111>.side>.areabar{order:0}
 .table-grid.v111>.side>.details{order:1;flex:1 1 0;min-height:120px}
 .table-grid.v111>.side>.dock{order:2;flex:0 1 auto;max-height:42%}
-.table-grid.v111>.side>.trk{order:3}
-.table-grid.v111>.side>.log{order:4;flex:0 0 24%;min-height:90px;max-height:none}
-.table-grid.v111.lay-fighter>.side>.trk,.table-grid.v111.lay-caster>.side>.trk,.table-grid.v111.lay-hybrid>.side>.trk,.table-grid.v111.heroview>.side>.trk{display:none}
+.table-grid.v111>.side>.trk{display:none!important}
+.table-grid.v111>.side>.log{order:4;flex:1 1 32%;min-height:140px;max-height:none}
+.hero-panel.mine .hp-title b,.hero-panel.owned .hp-title b{font-weight:800}
+.hero-panel:not(.mine):not(.owned) .hp-title b{font-weight:500}
+.mon.mine b{font-weight:800}
+.mon:not(.mine) b{font-weight:500}
+#enemyList .enemy.active,.mon.active{box-shadow:0 0 0 3px #2f6fd6,0 0 12px #4a8cff88;background:linear-gradient(160deg,#dce9fa,#bcd3f0)}
 /* v1.13 note 11 (pass 2): card grids. fitBox() sets --cols/--slot/--ch; a card wider than its slot overlaps the next one (hover lifts it). */
 .cr2 .pfan,.cr2 .crow{display:grid;grid-template-columns:repeat(var(--cols,6),var(--slot,80px));grid-auto-rows:var(--ch,110px);gap:6px 0;padding:2px}
 .cr2 .pc,.cr2 .cslot{width:var(--slot,80px);min-width:0;position:relative;overflow:visible}
@@ -695,3 +706,94 @@ body.table .table-grid.v111{--trayH:clamp(170px,30vh,280px);--ch:calc(var(--tray
 /* v1.13 note 11: the built hand runs two sections per row (an odd last section spans the row), so each row is twice as tall */
 .cr2-chosen{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:minmax(0,1fr);gap:6px}
 .cr2-chosen > .chosen:last-child:nth-child(odd){grid-column:1 / -1}
+
+/* ---------- online tables (multiplayer M2) ---------- */
+#mpRoom{margin-bottom:12px}
+#mpRoom .mpcode{font:700 26px/1.1 monospace;letter-spacing:4px;background:#3a2a17;color:#f6dd8e;border-radius:8px;padding:4px 12px;display:inline-block}
+#mpRoom .mplink{display:flex;gap:6px;align-items:center;margin:6px 0}#mpRoom .mplink input{flex:1;min-width:0;font-size:12px}
+.mpmembers{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.mpm{background:#efe0bd;border-radius:8px;padding:5px 8px}.mpm-head{display:flex;align-items:center;gap:6px;font-weight:700}
+.mpm .dot{width:9px;height:9px;border-radius:50%;background:#9a8b6c;display:inline-block}.mpm.on .dot{background:#2f9a4a}
+.mpm .tagdm{background:#6b2a1a;color:#fff4d6;border-radius:6px;padding:0 6px;font-size:11px}
+.mpm-heroes{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.mph img{height:34px;width:auto;border-radius:3px;vertical-align:middle;margin-right:4px}.mph{display:inline-flex;align-items:center;background:#fff7e2;border:1px solid #c9b48a;border-radius:6px;padding:1px 6px;font-size:12px}
+#mpBar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:60;background:#2b1f12;color:#f6dd8e;border-radius:10px;padding:5px 12px;font-size:13px;display:flex;gap:8px;align-items:center;box-shadow:0 2px 8px #0006}
+#mpWait,#mpOffline{position:fixed;left:50%;top:52px;transform:translateX(-50%);z-index:61;background:#fff4d6;border:2px solid #b38a3c;border-radius:10px;padding:6px 12px;font-size:13px;display:flex;gap:8px;align-items:center;box-shadow:0 2px 8px #0005}
+#mpOffline{border-color:#a33}
+body.mp-player #startBattle,body.mp-player #rematch,body.mp-player #toDmSetup,body.mp-player #dmToggle,body.mp-player #freeMove,body.mp-player #viewSel,
+body.mp-player #undo,body.mp-player [data-life],body.mp-player [data-hctl],body.mp-player #joinTable,body.mp-player #encUse{display:none!important}
+body.mp-player.lobby #dmToggle{display:flex!important}.mpallow{display:block;margin:4px 0}
+
+/* v1.14: per-person narrator voice toggle (lobby, table, player view) */
+#narrToggle{position:fixed;left:10px;bottom:10px;z-index:62;border-radius:16px;padding:4px 12px;font-size:13px;background:#2b1f12;color:#f6dd8e;border:1px solid #b38a3c;box-shadow:0 2px 6px #0006;cursor:pointer}
+#narrToggle:not(.on){background:#5a4a3a;color:#e8dcc0}
+body.start #narrToggle{display:none}
+
+
+/* v1.16.0: one-reaction status on every hero panel (DM sees each hero; each player sees their own). */
+.react-box{
+  flex:0 0 auto;
+  margin-left:6px;
+  padding:5px 11px;
+  border-radius:8px;
+  font-weight:800;
+  font-size:13px;
+  letter-spacing:.02em;
+  line-height:1.2;
+  border:2px solid;
+  white-space:nowrap;
+  box-shadow:0 1px 4px #0008;
+  text-transform:none;
+}
+.react-box.available{background:#1b7a38;color:#e9ffe9;border-color:#8dffad;}
+.react-box.used{background:#5c5c5c;color:#e6e6e6;border-color:#b0b0b0;}
+.hero-panel .hp-head{flex-wrap:wrap;}
+.hero-panel.collapsed .react-box,.hero-panel.expanded .react-box,.table-grid.heroview .react-box{display:inline-block;}
+
+
+/* v1.16.1 Silver Flute: Activate on the equipment card, greyed recharge reason */
+.tray-card-wrap{position:relative;display:inline-block;vertical-align:top}
+.tray-card-wrap .flute-act{display:block;margin:4px auto 0;padding:3px 8px;font-size:11px;font-weight:700;letter-spacing:.02em;border-radius:6px;border:1px solid #c9a44a;background:#f3e3b0;color:#3a2a00;cursor:pointer}
+.tray-card-wrap .flute-act:hover:not([disabled]){background:#ffe58a}
+.flute-act[disabled],button.flute-act[disabled],button[data-flute-act][disabled]{opacity:.55;cursor:not-allowed;filter:grayscale(.7);background:#9a9a9a;color:#ececec;border-color:#6e6e6e}
+.flute-why{display:block;margin:2px 6px 0;font-size:11px;line-height:1.25;color:#6b5b2a;max-width:11rem}
+#reactBar #reactCancel{margin-left:.4rem}
+
+/* v1.19: click-to-target spells */
+.pickbar.unit{background:linear-gradient(90deg,#8a1d1d,#b83a3a);box-shadow:0 0 0 2px #ff9a9a}
+.token.pickable{outline:3px solid #ffd54a;outline-offset:3px;cursor:crosshair;animation:pk19 1s ease-in-out infinite alternate}
+.token.picked{outline:4px solid #ff4d4d;outline-offset:3px}
+@keyframes pk19{from{outline-color:#ffd54a}to{outline-color:#fff2b0}}
+
+/* v1.19.1 layout: back to the v1.18 map size and top-left vertical placement. The map is only SHIFTED RIGHT past the turn panel
+   (name / Notes / Attack / Dash / End turn), which stays where it was in v1.18 (floating at the top-left, left 10px, 200px wide).
+   The column (--cmdCol = 10 + 200 + 8px gap) is always reserved, so the map never jumps when the panel is not shown.
+   Size = the v1.18 size, min(center width, center height * 16/9), unless that would not fit between the column and the right sidebar;
+   then it shrinks (keeping 16:9) instead of overlapping. Its height can never exceed the map area, so it never reaches the card tray. */
+/* Only layouts that have the floating turn panel (Caster / Hybrid hero views) shift; Fighter and DM views keep the v1.18 position. */
+/* v1.21.0 layout: map is ALWAYS centered horizontally inside the play area (setup + Fighter, Caster, Hybrid, DM)
+   with a constant reserved left column for the turn panel so the map NEVER shifts or jumps between turns,
+   and ~10% larger than v1.19.1 via a slightly trimmer card tray & sidebar. Zero overlap at 1024x536..1600x900. */
+.table-grid.v111>.center{--cmdCol:clamp(168px,15vw,196px);display:flex;align-items:center;justify-content:center;padding-left:var(--cmdCol);box-sizing:border-box}
+.table-grid.v111>.center>.map{margin:0;width:min(100cqw,calc(100cqh * 16 / 9));height:auto;max-height:100%}
+.table-grid.v111>.center>.cmd.cmd-over{position:absolute;left:6px;top:6px;width:calc(var(--cmdCol) - 14px);z-index:6;box-sizing:border-box}
+
+/* v1.21.0 Encounter Builder weapon-range badges */
+.rngtabs{margin-top:4px}
+.st.rng.melee{background:#4a3520;color:#f5dfc0}
+.st.rng.ranged{background:#1f4a32;color:#d6f7e3}
+.st.rng.spell{background:#3a245c;color:#e7d6ff}
+
+/* v1.21.0 Floating & Draggable Dev Notes bar: never shrinks/pushes down the game layout or covers spell confirm buttons. */
+#devBar{position:fixed;bottom:8px;right:12px;z-index:80;display:flex;align-items:center;gap:6px;height:38px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:4px 8px;background:#1b1030f2;color:#f1e6ff;border:2px solid #9b6bff;border-radius:12px;box-shadow:0 6px 24px #000a;font-size:12px;backdrop-filter:blur(4px)}
+#devBar.dragging{cursor:grabbing;user-select:none;box-shadow:0 10px 30px #000d}
+#devBar .devdrag{cursor:grab;user-select:none;padding:2px 5px;color:#cdbcf0;font-size:15px;line-height:1;border-radius:5px;touch-action:none}
+#devBar .devdrag:hover{background:#3a2660}
+#devBar button{background:#3a2660;color:#f1e6ff;border:1px solid #9b6bff;border-radius:7px;padding:3px 8px;cursor:pointer;font-size:12px;white-space:nowrap}
+#devBar button.on{background:#a3122b;border-color:#ff6b81}
+#devBar .devrec{white-space:nowrap;color:#b9a8d8;font-weight:bold}
+#devBar.rec .devrec{color:#ff4d5e;animation:devblink 1s steps(2) infinite}
+@keyframes devblink{50%{opacity:.35}}
+#devBar .devstrip{flex:1 1 90px;min-width:50px;max-width:220px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-style:italic;color:#ffe9a8;background:#0003;border-radius:6px;padding:2px 6px;min-height:18px}
+#devBar input{flex:0 1 180px;min-width:80px;border-radius:6px;border:1px solid #9b6bff;padding:3px 6px;background:#fff;color:#1c1510}
+#devBar .devcount,#devBar .devstatus{white-space:nowrap;color:#cdbcf0;font-size:11px}
+#devBar .devlock,#devBar .devreset{padding:2px 6px}

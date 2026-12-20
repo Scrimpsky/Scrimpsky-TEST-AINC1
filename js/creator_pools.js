@@ -2614,7 +2614,7 @@ window.CREATOR_POOLS = {
    "type": "Power-up",
    "level": 2,
    "style": "Barbarian",
-   "text": "Play when your melee attack hits while you are Raging: +1 Damage and you heal 1.",
+   "text": "Play when your attack hits: it deals +1 Damage, and you heal 1 Life.",
    "owner": "Barbarian"
   },
   {

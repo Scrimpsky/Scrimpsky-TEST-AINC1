@@ -18,6 +18,17 @@ window.KW = (() => {
     // ---- Normal / Extra / Replace attacks ----
     extraAttack: (E, x, n) => { for (let i = 0; i < n; i++) E.addAttackToken(x.h, { kind: 'extra', label: 'Extra attack' }); },
     attackMode: (E, x, mode) => E.attackMode(x.h, mode, x.card),
+    charge: (E, x) => {
+      const h = x.h;
+      E.addFx(h, { speed: 2, charge: { c: h.c, r: h.r } }, 'endTurn', h, 'Charge (+2 Speed)');
+      E.log(`${h.name} Charges: +2 Speed this turn. Move at least 2 spaces toward an enemy, then make an extra melee attack against it with +1 Attack.`, 'play');
+    },
+    speedBoost: (E, x) => {
+      const h = x.h;
+      E.addFx(h, { speedBoost: true }, 'endTurn', h, 'Speed Boost (double Speed)');
+      E.log(`${h.name}'s Speed is doubled this turn (${E.effSpeed(h)}).`, 'play');
+    },
+    anOpening: (E, x) => E.resolveAnOpening(x.h, x.t, x.opt || {}),
     // ---- this attack (played before the roll) ----
     thisAttack: (E, x, mods) => { const A = x.A; Object.entries(mods).forEach(([k, v]) => { A.mods[k] = (typeof v === 'number' ? (A.mods[k] || 0) + v : v); }); A.played.push(x.card.name); E.evalAttack(); },
     // ---- Critical ----
@@ -59,8 +70,12 @@ window.KW = (() => {
     healT: (E, x, n) => E.healBy(x.h, x.t || x.h, n, `${x.card?.name || 'card'} (${x.h.name})`),
     healNear: async (E, x, n) => { const t = E.mostHurt([x.h, ...E.helpHeroes().filter(u => E.adjacent(u, x.h))]); if (t) E.healBy(x.h, t, n, `${x.card?.name || 'card'} (${x.h.name})`); },
     dmgT: (E, x, n) => E.dmgNoRoll(x.t, n, x.card?.name, { fire: E.isFire(x.card) }),
+    autoHit: (E, x, n) => {
+      E.log(`${x.h.name}'s ${x.card?.name || 'spell'} hits ${x.t.name} automatically: ${n} Damage (no roll).`, 'play');
+      return E.dmgNoRoll(x.t, n, x.card?.name, { fire: E.isFire(x.card) });
+    },
     pushT: (E, x, n) => E.push(x.h, x.t, n, 1),
-    pullT: (E, x, n) => E.push(x.h, x.t, n, -1),
+    pullT: (E, x, n, pick) => pick ? E.pullToward(x.h, x.t, n) : E.push(x.h, x.t, n, -1),
     pushOrPull: async (E, x, n) => { const d = await E.ask(x.card?.name || 'Push or pull', 'Push or pull the target?', [{ label: 'Push ' + n, value: 1, cls: 'primary' }, { label: 'Pull ' + n, value: -1 }, { label: 'Neither', value: 0 }]); if (d) E.push(x.h, x.t, n, d); },
     stunFull: (E, x) => { if (E.resistStun(x.t)) return; x.t.stunned = true; E.addFx(x.t, { speedZero: true, held: true }, 'bearerEndNextTurn', x.h, 'Held'); E.log(`${x.t.name} can't move or attack on its next turn.`, 'play'); E.narrate?.('cond', { t: x.t, cond: 'held' }); },
     hideT: (E, x) => E.hide(x.t || x.h),

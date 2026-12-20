@@ -63,7 +63,7 @@ window.NPC_SIZES = {
 };
 (() => { const S = window.NPC_SIZES; (window.NPC_CARDS || []).forEach(c => { if (S[c.id]) c.size = S[c.id]; }); })();
 // ---- v1.13.0: Hand Axe is a thrown ranged weapon (user note 5, 2026-10-29). Wording from the user via the parent. ----
-// Its art (img/cards/RNG-EQP-03.jpg) still prints the old melee/Range 3 text: Angela needs to re-render it.
+// v1.16.2: Angela re-rendered Hand Axe art (Range 5. +1 Damage; no QTY). r16 fighter face is the in-game image.
 (() => {
   const c = window.DECKS && window.DECKS.Ranger && window.DECKS.Ranger.find(x => x.id === 'RNG-EQP-03');
   if (c) Object.assign(c, { text: 'Weapon, one-handed. Ranged, Range 5. You carry a bundle of axes; thrown axes never need to be picked up.', stats: 'Ranged, Range 5', v113: true });

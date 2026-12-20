@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+DEV_LINK.txt
+worker/dist/
+screenshots/
+screenshotsv113-*/
+tests/last-run-v119-logs/
+__pycache__/
+*.pyc
+.DS_Store

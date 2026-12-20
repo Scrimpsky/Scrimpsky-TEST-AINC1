@@ -4,8 +4,8 @@
 // Items marked OPEN are placeholders the user has not decided yet.
 // =====================================================================
 window.CONFIG = {
-  version: 'v1.13.0 (local prototype)',
-  assetVersion: '1.13.0', // cache-busting for card images (bump when Angela re-renders)
+  version: "v1.21.0 (storybook full-art cards, centered map, Fleet-Footed, Power Hit, Misty Step, Auto DM melee)",
+  assetVersion: '1.21.0', // cache-busting for card images (bump when Angela re-renders)
 
   // Base stats per Type (LOCKED 2026-10-16).
   baseStats: {
@@ -68,6 +68,22 @@ window.CONFIG = {
   // It stacks with card bonuses that also trigger on a Critical (hero: Steady Aim, Barbed Arrows, Twin Daggers, Deep Cut, Potent Spells;
   // NPC: Brutal - see npc.brutalStacksWithCrit). Not added to fixed-Damage or no-Damage attacks (Assassinate, Brew Flask, Wing Buffet).
   combat: { die: 6, baseDamage: 1, critBonusDamage: 1, critBonusUserApproved: true },
+  // An Opening (ASN-PWR-04): when an enemy in the holder's melee range misses a melee attack against any hero.
+  // Melee range = the holder's weapon reach if the game models reach, otherwise adjacent (1). See heroMeleeRange().
+  anOpening: { range: 'melee' },
+
+  // One reaction per hero until the start of THAT hero's next turn (not a global round reset).
+  // Q100 FINAL (user 2026-11-29): Buckler Riposte and Glaive count as the reaction.
+  reaction: { onePerHeroUntilOwnTurn: true, equipmentUsesReaction: true, equipmentUsesReactionFinal: true },
+
+  // Q95–Q97, Q99, Q100 decided (user 2026-11-29). Q98: L3 Ability Cleave (WAR-ABL-10) is removed; L1 Power-Up Cleave (FTR-PWR-07) stays.
+  openQuestions: {
+    thrownQtyUnlimited: true,        // Q95 DECIDED: thrown weapons are unlimited; no QTY tracking. Hand Axe no longer displays QTY-3 (v1.16.1).
+    reactionIgnoresToughCap: true,   // Q96 DECIDED: Shield Up and Brace may go over the L1 +2 always-on Toughness cap
+    shortbowRangedCap: null,         // Q97 DECIDED: Shortbow, Bracers, and Focused Aim stack with no cap (null = no cap)
+    thrownIgnoreCloseQuarters: true, // Q99 DECIDED: thrown weapons are exempt from Close Quarters
+    resetSpellsFaceUpAtBattleStart: true // Q101 FINAL (user 2026-12-05): all spells reset face up at the start of each battle. Flag: C.spells.resetFaceUpAtBattleStart
+  },
 
   // LOCKED: at Level 1, Equipment + Abilities together add at most +2 to any one stat. Not decided for L2/L3 (OPEN: no cap enforced).
   statCap: { 1: 2, 2: null, 3: null },
@@ -193,8 +209,16 @@ window.CONFIG = {
   },
   // ---- Spells, casters and hybrids (rulebook §12-13, website_numbers.md). Everything here is OPEN unless noted ----
   spells: {
-    // Face up / face down (user-confirmed): cast -> face down; all face-down spells flip up at the start of your next turn.
-    // "Once per fight" spells (text says so) stay face down for the rest of the fight.
+    // Spell Flip (v1.16.5, user ruling): each spell has a Flip N. Flip 0 stays face up and can be recast next turn.
+    // FINAL (user 2026-12-05): Flip N = number of the caster's own turns the card can't be played.
+    // Flip 0 never flips. Flip 1: cast T1, unavailable T2, playable T3. Flip 2 sits out 2 turns; Flip 3 sits out 3. Range 0-3.
+    // Stored countdown is Flip N + flipCountdownOffset (default 0). The offset stays configurable; do not change the default.
+    // Set to -1 if Flip N should come back one turn sooner.
+    // Q101 FINAL (user 2026-12-05, rulebook §21): all spells reset face up at the start of each battle.
+    flipEnabled: true,
+    flipCountdownOffset: 0,
+    flipMax: 3,
+    resetFaceUpAtBattleStart: true, // Q101 FINAL: confirmed default on; the flag remains if a later fight needs leftover face-down state
     castIsYourAction: true,      // OPEN: casting a spell uses your one action (instead of your normal attack)
     oneSpellPerTurn: true,       // OPEN: one spell per turn (Mana Potion / Mana Surge / Spellblade allow one more)
     spellCheckBase: 3,           // OPEN: Spell Check = 1d6 + Skill (+ Spell Check bonuses), success if >= 3 + target Resilience
@@ -212,6 +236,28 @@ window.CONFIG = {
     challengedAtkPenalty: -2,    // Paladin Challenge: its attacks vs other heroes get -2 Attack; Auto DM must go for the Paladin
     auraRadius: { 'Aura 1': 1, 'Aura 2': 2 },
   },
+  // Entangle (DRU-SPL-02) FINAL (user 2026-12-02): area lasts until the start of the caster's next turn;
+  // creatures that enter later also check; stuck creatures re-check at the start of their turn; allies check; the caster does not.
+  entangle: {
+    range: 7,
+    radius: 3,
+    until: 'ownerNextTurn',      // FINAL: Overgrown area lasts until the start of the caster's next turn
+    checkOnEnter: true,          // FINAL: creatures entering the area later also make a Resilience check
+    recheckAtTurnStart: true,    // FINAL: a stuck creature re-rolls Resilience at the start of its turn; pass = can move again
+    affectsAllies: true,         // FINAL: "targets within the area" includes allies
+    affectsCaster: false         // FINAL: the caster is not a target of their own Entangle
+  },
+  // Daze (WIZ-SPL-09) FINAL (user 2026-12-02): targets re-check at the start of each of their turns; ends after maxTurns failed rechecks.
+  daze: { maxTurns: 2, recheckAtTurnStart: true, range: 5, targets: 2 },
+  // Vicious Mockery (BRD-SPL-01). Q104 / Q105 FINAL (user 2026-12-02).
+  viciousMockery: {
+    range: 5,              // Q104 FINAL: range 5
+    applySpellDmg: false   // Q105 FINAL: Ember Wand / Spell Blaster boost Spell Attacks only; Mockery stays a flat 1. Toggle stays configurable.
+  },
+  // Lifeward Pendant (WIZ-EQP-08). Q106 FINAL (user 2026-12-02): off-turn reaction after a hero within 5 takes Damage.
+  lifeward: { range: 5, heal: 1, includeSelf: true, autoNpcWhenWounded: true },
+  // Caster copy of Endurance (WAR-PWR-09) FINAL (user 2026-12-02): it is a Reaction, same as the Fighter copy.
+  enduranceUsesReaction: true,
   // ---- v1.9 USER-APPROVED (2026-10-18 playtest notes) ----
   // Hero stat growth: +1 Life, +1 Attack, +1 Skill for every level above 1 (all 7 heroes). Warrior L1 5/1/1 -> L3 7/3/3.
   levelGrowth: { life: 1, atk: 1, skill: 1, userApproved: true },
