@@ -1572,7 +1572,7 @@ function placeArea(list, area) {
   list.forEach(u => { u.c = -9; u.r = -9; const h = spaced.find(h => !occupied(h.c, h.r, u)) || { c: Math.round(17 * GK), r: Math.round(9 * GK) }; u.c = h.c; u.r = h.r; });
 }
 function startTable() {
-  Object.assign(camera, { x: 0, y: 0, zoom: 1, details: false, log: true });
+  Object.assign(camera, { x: 0, y: 0, zoom: 1, log: true });
   UNDO.stack = []; UI.open.clear();
   const chars = [...store.seats.map(id => store.characters.find(c => c.id === id)), ...(MP.extraChars ? MP.extraChars() : [])].filter(c => c && isPlayable(c.style)).slice(0, C.maxHeroes || 99);
   if (!chars.length) { showLobby(); return; }
@@ -4180,11 +4180,6 @@ function publicBadges(u, viewerHero) {
   if (u.bloodiedDone) b.push('<span class="st downb">Bloodied</span>');
   return b.join('');
 }
-function enemyList(hv) {
-  return `<div class="enemies parchment" id="enemyList"><div class="lbl">Enemies <span class="muted small">(what your hero can see)</span></div>${G.monsters.filter(m => !m.dead).map(m => `<div class="enemy ${m.life <= 0 ? 'down' : ''} ${current() === m ? 'active' : ''}" data-unit="${m.id}">
-    <span class="mtag" style="--tc:${m.color || '#8b1d1d'}">${esc(m.tag)}</span><b>${esc(m.name)}</b> <span class="elife" title="Life">❤ ${m.life}/${m.maxLife}</span> <span class="muted small">🛡 ${effTough(m)} · L${m.level || 1}</span>${lifeBar(m)}
-    <div class="badges">${publicBadges(m, hv)}</div></div>`).join('')}</div>`;
-}
 function publicDock(hv) {
   const u = current(); if (!u) return '';
   const who = u.side === 'npc' ? `🐉 ${esc(u.name)} (the DM's turn${G.dmMode === 'auto' ? ', Auto DM' : ''})` : u.control === 'npc' ? `🤖 ${esc(u.name)} (computer-run hero)` : `🎮 ${esc(u.name)}'s turn (${esc(u.owner || '')})`;
@@ -4427,7 +4422,7 @@ function actionDock() {
     <p class="muted small">${G.enc?.custom ? `DM's encounter: ${G.enc.ep}/${G.enc.budget} EP${G.enc.ep > G.enc.budget ? ' <span class="warn" style="display:inline">(over budget, harder fight)</span>' : ''}.` : `Random encounter: ${G.enc.ep}/${G.enc.budget} EP.`}</p>
     <button id="startBattle" class="primary big">⚔ Start Battle (roll initiative)</button> <button id="toDmSetup">← DM setup</button></div>`;
   if (!u) return '';
-  if (u.side === 'npc') return `<div class="dock-msg"><h3>${esc(u.name)}'s turn</h3><p>${G.dmMode === 'auto' ? 'Auto DM is moving and attacking…' : 'Human DM: click a green hex (or drag the token) to move the NPC; click a hero token to pick its target; then open Heroes & DM to attack, Dash, Blink and End turn. Undo works for every step.'}</p></div>`;
+  if (u.side === 'npc') return `<div class="dock-msg"><h3>${esc(u.name)}'s turn</h3><p>${G.dmMode === 'auto' ? 'Auto DM is moving and attacking…' : 'Human DM: click a green hex (or drag the token) to move the NPC; click a hero token to pick its target; then use the DM area below to attack, Dash, Blink and End turn. Undo works for every step.'}</p></div>`;
   const h = u;
   if (h.control === 'npc') return `<div class="dock-msg"><h3>🤖 ${esc(h.name)} (NPC hero) is taking its turn…</h3><p class="muted">The computer moves, plays power-ups and attacks for this hero. Switch it to 🎮 in its panel to take over from its next turn.</p></div>`;
   if (!G.atk && h.attacks.length) G.atk = newAttack(h);
@@ -4470,7 +4465,7 @@ function actionDock() {
   const dWhy = dashBlock(h);
   const dashBtn = C.dash?.enabled && !h.dashed ? `<button id="dash" ${dWhy ? `disabled title="${esc(dWhy)}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>🏃‍♂️ Double move (Dash)</button>` : '';
   return `<div class="dock-hero">
-    <div class="dock-left"><h3>${esc(h.name)}'s turn <span class="muted small">(${esc(h.owner)}) · Move ${moveBudget(h)} left · Attacks ${h.attacks.length} · Plays ${h.playsUsed}/${h.picks.play}${liveComps().filter(c => c.ownerId === h.id).map(c => ` · ${c.icon} ${c.moveLeft} move`).join('')}</span></h3>
+    <div class="dock-left"><h3 ${CMD.on && !liveComps().some(c => c.ownerId === h.id) ? 'hidden' : ''}>${esc(h.name)}'s turn <span class="muted small">(${esc(h.owner)}) · Move ${moveBudget(h)} left · Attacks ${h.attacks.length} · Plays ${h.playsUsed}/${h.picks.play}${liveComps().filter(c => c.ownerId === h.id).map(c => ` · ${c.icon} ${c.moveLeft} move`).join('')}</span></h3>
       <div class="btnrow toprow">${moveInfo}${CMD.on ? '' : dashBtn}${acts}${CMD.on ? '' : `<button id="endTurn" ${A && A.d6 != null ? 'disabled title="Finish the current attack first"' : ''}>End turn ➜</button>`}</div>
       ${dashBtn && dWhy && !h.attackedThisTurn && !h.castThisTurn ? `<div class="muted small" id="dashWhy">Dash unavailable: ${esc(dWhy)}</div>` : ''}${atkHtml}${spellBar}</div>
     ${CMD.on ? '' : `<div class="dock-hand"><div class="lbl">Power-up hand (${h.hand.length}/${h.picks.slots}) · Deck ${h.deck.length} · Discard ${h.discard.length} <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Scroll through your power-ups and spells as larger cards; click one for a full-size close-up">🔍 Browse cards</button></div>
@@ -4567,17 +4562,45 @@ function activeCards(h) {
   h.hand.forEach(id => { if (playOptions(h, id).some(o => !o.disabled)) out.add(id); });
   return out;
 }
-function cmdPanel(h, over) {
-  const st = attackState(h), own = ownTurn(h), A = G.atk, dWhy = dashBlock(h);
+function heroSheet(h, heroView) {
   const ch = store.characters.find(c => c.id === h.charId);
-  return `<div class="cmd parchment ${over ? 'cmd-over' : ''}" id="cmdPanel" data-h="${h.id}">
-    <input id="heroName" class="hname" maxlength="50" value="${esc(h.name)}" title="Your character's name (click to edit, up to 50 characters)">
-    <button id="notesBtn" class="small notesbtn" title="Open your notes">📝 Notes${ch?.notes ? ' •' : ''}</button>
-    <div class="resources small">Move ${moveBudget(h)} · Attacks ${h.attacks.length}<br>Plays left ${Math.max(0,h.picks.play-h.playsUsed)} · Reaction ${h.reactionUsed ? 'used' : 'ready'}</div>
+  const stats = atkSummary(h.stats.atk, cardsOf(h), h.type);
+  const best = stats.length ? Math.max(...stats.map(x => x.v)) : h.stats.atk;
+  const basic = ownTurn(h) && !noBasic(h);
+  const selected = UI.sel[h.id]?.id === 'basic';
+  const pair = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
+  return `<section class="sheet" id="cmdPanel" data-h="${h.id}">
+    <div class="sheet-line"><strong>Character sheet</strong><button id="notesBtn" class="small">Notes${ch?.notes ? ' •' : ''}</button></div>
+    <div class="identity">
+      <div class="charcard" data-tcat="equip" data-h="${h.id}">${trayCard(h.classCard, selected ? 'raised' : '', `data-tcard="${h.classCard}" ${basic ? 'data-sel="weapon|basic"' : ''}`)}</div>
+      <div><input id="heroName" aria-label="Character name" maxlength="50" value="${esc(h.name)}" title="Edit name">
+        <div>Level ${h.level} · ${esc(h.style)}</div>
+        <small>${esc(h.owner || '')}</small>
+        ${heroView ? `<button class="small ctlbtn" data-hctl="${h.id}">${h.control === 'npc' ? 'NPC' : 'Me'}</button>` : ''}
+      </div>
+    </div>
+    <div class="sheet-line"><b>Life &nbsp; ${h.life} / ${h.maxLife}</b>${heroView ? lifeBtns(h) : ''}</div>${lifeBar(h)}
+    <dl class="attributes">
+      ${pair('Speed',effSpeed(h))}${pair('Toughness',effTough(h))}
+      <div title="${esc(stats.map(x => x.k + ' +' + x.v).join(', '))}"><dt>Attack</dt><dd>${best}</dd></div>
+      ${pair('Resilience',h.stats.res)}${pair('Skill',h.stats.skill)}${pair('Initiative',h.initRoll ?? '—')}
+    </dl>
+    <div class="badges">${statusBadges(h)}</div>${fxList(h)}
+    ${h.lohLeft > 0 && h.style === 'Paladin' ? `<small>Lay on Hands · ${h.lohLeft} left</small>` : ''}
+    ${h.markId && byId(h.markId)?.life > 0 ? `<small>Marked · ${esc(byId(h.markId).name)}</small>` : ''}
+    ${h.freeMove > 0 && current() !== h ? `<small>Free move · ${h.freeMove} spaces</small>` : ''}
+    <div class="sheet-line"><strong>${ownTurn(h) ? 'Your turn' : 'Actions'}</strong>${reactionBoxHtml(h)}</div>
+    <dl class="budget">${pair('Move',moveBudget(h))}${pair('Attacks',h.attacks.length)}${pair('Plays left',Math.max(0,h.picks.play-h.playsUsed))}</dl>
+    <div class="sheet-cards">${[['equip','Equipment'],['abil','Abilities'],['hand','Hand'],...(h.spells.length ? [['spells','Spells']] : [])].map(([key,label]) => `<button class="small" data-cat="${key}" data-h="${h.id}">${label}</button>`).join('')}</div>
+  </section>`;
+}
+function cmdPanel(h) {
+  const st = attackState(h), own = ownTurn(h), A = G.atk, dWhy = dashBlock(h);
+  return `<div class="sheet-actions">
     <div class="cmd-btns"><button id="attackBtn" class="primary ${st.off ? '' : 'ready'}" ${st.off ? 'disabled' : ''} title="${esc(st.why || 'Roll with the selected card')}">${esc(st.label)}</button>
     ${C.dash?.enabled && !h.dashed ? `<button id="dash" ${!own || dWhy ? `disabled title="${esc(dWhy || 'Not your turn.')}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>🏃‍♂️ Dash</button>` : h.dashed ? '<span class="muted small">🏃‍♂️ Dashing</span>' : ''}
     <button id="endTurn" ${!own || (A && A.d6 != null) ? `disabled title="${!own ? 'Not your turn.' : 'Finish the current attack first'}"` : ''}>End turn ➜</button></div>
-    ${st.off && st.why && own ? `<div class="cmd-why small">${esc(st.why)}</div>` : ''}</div>`;
+  </div>`;
 }
 const tyOf = id => ({ Equipment: 'equip', Ability: 'abil', Spell: 'spell', 'Power-up': 'pu', Class: 'cls' })[CARD[id]?.type] || 'other';
 function pileHtml(h, cat, label, ids, act, selOk) {
@@ -4596,13 +4619,8 @@ function heroTray(h) {
   const act = activeCards(h), own = ownTurn(h), lay = layOf(h);
   const wOk = id => own && !!FX[id]?.weapon && usableW(h, id);
   const sOk = id => own && selectableSpell(h, id) && !h.spellSpent.has(id) && !h.spellDown.has(id);
-  const cls = h.classCard, basicOK = !noBasic(h);   // v1.13 note 8: a Caster's Character Card has no attack
-  const csel = UI.sel[h.id] && UI.sel[h.id].id === 'basic';
   const hand = h.hand.map(id => `<img class="cardimg fcard hand-card ty-pu ${act.has(id) ? 'playable act' : 'off'}" data-timing="${puTiming(id)}" src="${faceOf(id, h)}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('');
   return `<div class="tray-in hero lay-${lay}" data-h="${h.id}">
-    ${cmdPanel(h, false)}
-    <div class="pgroup charcard" data-tcat="equip" data-h="${h.id}"><div class="plbl">${esc(h.style)} · L${h.level} <span>❤ ${h.life}/${h.maxLife}</span></div>
-      <div class="fan">${trayCard(cls, `${csel ? 'raised' : ''} ${own && h.attacks.length && basicOK ? 'selectable' : ''}`, `data-tcard="${cls}" ${own && basicOK ? 'data-sel="weapon|basic"' : ''}`)}</div></div>
     ${pileHtml(h, 'equip', 'Equipment', h.cards.equipment, act, wOk)}
     ${pileHtml(h, 'abil', 'Abilities', h.cards.abilities, act, () => false)}
     <div class="pgroup pu ${h.hand.some(id => act.has(id)) ? '' : 'dim'}" data-tcat="hand" data-h="${h.id}"><div class="plbl">Power-ups <span>${h.hand.length}/${h.picks.slots}</span> <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Browse your power-ups and spells as large cards">🔍</button></div>
@@ -4700,7 +4718,7 @@ function tokensHtml() {
      title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(img/cards/${u.classCard}.jpg)"></span>` : `${u.card ? `<span class="portrait npcp" style="background-image:url(${IMGV('img/tokens/npc/' + u.card + '.png')})"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
 }
 // Per-device view only. Reapply after table renders without changing G or the multiplayer snapshot.
-const camera = { x: 0, y: 0, zoom: 1, details: false, log: true };
+const camera = { x: 0, y: 0, zoom: 1, log: true };
 function wireCamera() {
   const map = $('#map'), area = map.parentElement;
   const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
@@ -4712,7 +4730,8 @@ function wireCamera() {
   }
   function zoom(factor, x = 0, y = 0) {
     if (map.querySelector('.dragging')) return;
-    const next = Math.max(0.6, Math.min(4, camera.zoom * factor));
+    const floor = Math.min(0.6, area.clientWidth / map.offsetWidth, area.clientHeight / map.offsetHeight);
+    const next = Math.max(floor, Math.min(4, camera.zoom * factor));
     const ratio = next / camera.zoom;
     camera.x = x + (camera.x - x) * ratio;
     camera.y = y + (camera.y - y) * ratio;
@@ -4753,7 +4772,7 @@ function wireCamera() {
   $('#zoomOut').onclick = () => zoom(1 / 1.2);
   $('#fitMap').onclick = () => {
     camera.x = camera.y = 0;
-    camera.zoom = Math.min(1, area.clientHeight / map.offsetHeight);
+    camera.zoom = Math.min(1, area.clientHeight / map.offsetHeight, area.clientWidth / map.offsetWidth);
     paint();
   };
   $$('#initTracker [data-unit]').forEach(item => {
@@ -4775,33 +4794,24 @@ function wireCamera() {
     };
     if (item.classList.contains('now')) item.scrollIntoView({block:'nearest', inline:'center'});
   });
-  const details = $('.side>.details'), log = $('.side>.log');
-  function showPanels() {
-    details.hidden = !camera.details;
-    $('#showDetails').setAttribute('aria-expanded', String(camera.details));
+  const log = $('.journal>.log');
+  function showLog() {
     log.classList.toggle('folded', !camera.log);
     $('#foldLog').textContent = camera.log ? '−' : '+';
     $('#foldLog').setAttribute('aria-expanded', String(camera.log));
   }
-  $('#showDetails').onclick = () => { camera.details = !camera.details; showPanels(); };
-  $('#foldLog').onclick = () => { camera.log = !camera.log; showPanels(); };
+  $('#foldLog').onclick = () => { camera.log = !camera.log; showLog(); };
   $('#logFull').addEventListener('click', () => { camera.log = true; }, true);
-  showPanels();
+  showLog();
   paint();
   camera.paint = paint;
-  const tray = $('.table-grid>.tray');
-  const preview = document.createElement('img');
-  preview.className = 'cardPreview';
-  preview.alt = '';
-  tray.querySelectorAll('img.fcard').forEach(card => {
+  const preview = $('.journal .cardPreview');
+  $$('.tray img.fcard, .sheet img.fcard').forEach(card => {
     card.onmouseenter = () => {
       preview.src = card.src;
-      const r = card.getBoundingClientRect();
-      preview.style.left = Math.max(8, Math.min(innerWidth - 330, r.left + r.width / 2 - 140)) + 'px';
-      preview.style.bottom = (innerHeight - tray.getBoundingClientRect().top + 6) + 'px';
-      tray.parentElement.append(preview);
+      preview.hidden = false;
     };
-    card.onmouseleave = card.onmousedown = () => preview.remove();
+    card.onmouseleave = card.onmousedown = () => { preview.hidden = true; };
   });
 }
 
@@ -4830,17 +4840,22 @@ function renderTable() {
     <div class="toggle small" id="dmToggle"><button data-dm="auto" class="${G.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${G.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
     <button id="leave">Leave table</button></header>
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
-      <aside class="side">
-      <button id="showDetails" class="small">${hv ? 'Character & enemies' : 'Heroes & DM'}</button>
-      ${pickBar()}
+      <aside class="journal">
       <section class="log parchment"><h3>Game Log <button id="foldLog" aria-label="Toggle game log" class="small"></button><button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
+        <img class="cardPreview" alt="" hidden>
+      </aside>
+      <aside class="side">
+        <div class="sheet-scroll">
+        ${trayH ? heroSheet(trayH, !!hv) : ''}
+        ${pickBar()}
       <section class="dock parchment">${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>
       <div class="details">
-      ${hv ? `<aside class="heroes solo" id="heroList"><div class="hl-head muted small">👁 Hero view: ${esc(hv.name)}</div>${heroPanel(hv, 'solo')}${enemyList(hv)}</aside>`
+      ${hv ? ''
       : `<aside class="heroes" id="heroList"><div class="hl-head muted small">Heroes (${G.heroes.length}) · click one to expand</div>${G.heroes.map(h => heroPanel(h)).join('')}</aside>`}
 
       ${hv ? '' : `<aside class="dm parchment"><h3>DM area <span class="muted small">${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
-      </div></aside>
+      </div></div>
+      ${trayH ? cmdPanel(trayH) : ''}</aside>
       <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${G.map.img})">${overlaySvg()}${tokensHtml()}</div>
         ${G.phase === 'battle' ? trackerHtml(v) : ''}
         <div class="mapTools" title="Right-drag the map to pan · Wheel to zoom">
@@ -4854,7 +4869,8 @@ function renderTable() {
   wire();
   wireCamera();
   const am = $('.dm .mon.active'); if (am) am.scrollIntoView({ block: 'nearest' });
-  { const sd = $('.table-grid.v111>.side'); if (sd) sd.scrollTop = 0; }
+  const prompt = $('.sheet-scroll .pickbar, .sheet-scroll .areabar, .sheet-scroll .dock .aim, .sheet-scroll .dock .result, .sheet-scroll .dock #startBattle, .sheet-scroll .dock #rematch');
+  if (prompt) prompt.scrollIntoView({block:'nearest'});
   fitTray();
   $$('.heroes .hero-panel.active').forEach(p => { if (p.offsetParent) p.scrollIntoView({ block: 'nearest' }); });
 }
