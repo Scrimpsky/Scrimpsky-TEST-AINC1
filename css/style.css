@@ -797,3 +797,67 @@ body.start #narrToggle{display:none}
 #devBar input{flex:0 1 180px;min-width:80px;border-radius:6px;border:1px solid #9b6bff;padding:3px 6px;background:#fff;color:#1c1510}
 #devBar .devcount,#devBar .devstatus{white-space:nowrap;color:#cdbcf0;font-size:11px}
 #devBar .devlock,#devBar .devreset{padding:2px 6px}
+
+/* Combat table: keep the map's aspect ratio and transform terrain, tokens and hit tests together. */
+body.table .table-grid.v111 {
+  --rail:clamp(240px,20vw,340px);
+  --trayH:clamp(164px,23vh,226px);
+  --ch:calc(var(--trayH) - 52px);
+  grid-template-columns:minmax(0,1fr) var(--rail);
+  grid-template-areas:"center center" "tray side";
+  gap:4px; padding:3px; position:relative;
+}
+.table-grid.v111>.center {padding:0; overflow:clip; background:#130e09}
+.table-grid.v111>.center>.map {flex:none; width:min(100cqw,260cqh); max-height:none; border:0; user-select:none}
+.map.panning,.map.panning * {cursor:grabbing!important}
+.map .token.located {outline:3px solid #ffe090; box-shadow:0 0 20px gold}
+.mapTools {position:absolute; right:9px; top:8px; display:grid; gap:5px; z-index:7}
+.mapTools button,#showDetails,#initTracker,.table-grid.v111>.tray,.v111 .tray .cmd,.v111 .side>.log {
+  background:linear-gradient(#291e16f7,#120e0bfd); border:1px solid #b08b48; color:#ffe3ab; box-shadow:0 3px 10px #0008;
+}
+.mapTools button {font:bold 19px Georgia; width:34px; padding:4px}
+#initTracker {position:absolute; top:0; left:50%; transform:translateX(-50%); z-index:6; max-width:60%; overflow:auto; flex-wrap:nowrap; display:flex; border-radius:0 0 14px 14px; padding:5px 10px; gap:7px; scrollbar-width:thin}
+#initTracker span {flex:none; background:transparent; color:#f5e8cb; border:0; display:grid; grid-template-columns:auto auto; font-size:12px; padding:2px 5px; cursor:pointer; user-select:none}
+#initTracker i {grid-row:span 2; width:32px; height:32px; border-radius:50%; background:center 15%/cover; border:2px solid #6da6da}
+#initTracker .npc i {border-color:#c04c35; background-position:center}
+#initTracker .now {background:#614514; box-shadow:0 0 0 1px #ffcc5e}
+#initTracker .now i {border-color:gold}
+#initTracker small {color:#c8ee99}
+.table-grid.v111>.side {overflow:visible; justify-content:flex-end; gap:4px}
+#showDetails,.table-grid.v111>.side>.details,.table-grid.v111>.side>.dock,.v111>.side>.pickbar,.v111>.side>.areabar {position:absolute; z-index:8}
+#showDetails {top:10px; left:10px}
+.table-grid.v111>.side>.details {top:46px; left:8px; width:min(350px,42vw); max-height:calc(100% - var(--trayH) - 60px); min-height:0; background:#201710; border-radius:10px}
+.table-grid.v111>.side>.details[hidden] {display:none}
+.table-grid.v111>.side>.dock {right:5px; bottom:calc(var(--trayH) + 9px); width:var(--rail); max-height:40%; padding:7px; border-radius:10px; opacity:.94}
+.table-grid.v111>.side>.dock:empty {display:none}
+.v111>.side>.pickbar,.v111>.side>.areabar {left:50%; transform:translateX(-50%); bottom:calc(var(--trayH) + 10px); max-width:50%; max-height:34%; overflow:auto}
+.table-grid.v111>.side>.log {flex:1; min-height:0; border-radius:10px; padding:7px}
+.v111 .side>.log :is(h3,.loglines div) {color:#f3ddaf}
+.v111 .side>.log .loglines .dmg {color:#ffab88}
+.v111 .side>.log.folded {flex:none; height:44px}
+.v111 .folded .loglines {display:none}
+.table-grid.v111>.tray {border-radius:10px; padding:5px 8px 19px; scrollbar-width:thin}
+.table-grid.v111 .tray-in {gap:8px; align-items:center; justify-content:space-evenly}
+.table-grid.v111 .tray-in>.pgroup {padding:2px 5px}
+.v111 .tray .pgroup>.plbl,.v111 .tray .plbl span,.v111 .tray .pdisc,.v111 .tray .muted {color:#efcf8c}
+.v111 .tray .fan {--ov:4px!important}
+.v111 .tray .cmd {width:clamp(152px,13vw,210px); padding:5px; gap:3px; overflow:auto; justify-content:flex-start}
+.v111 .cmd .resources {text-align:center; line-height:1.35; margin:auto 0}
+.v111 .cmd .cmd-btns {position:absolute; right:5px; bottom:6px; width:var(--rail); display:flex; flex-direction:row; gap:4px; height:40px; z-index:7}
+.v111 .cmd-btns button,.v111 .cmd-btns #attackBtn {flex:1; padding:3px; font-size:13px}
+.v111 .cmd-btns #endTurn {background:linear-gradient(#ffe599,#d69c35); color:#281405; font-weight:bold}
+.v111:has(#cmdPanel)>.side {padding-bottom:44px}
+.v111 .cmd-why {color:#efd49b}
+body.table #app {display:flex; flex-direction:column; height:100dvh}
+body.table .topbar {flex:none; flex-wrap:wrap; gap:5px 10px}
+body.table .table-grid.v111 {flex:1; min-height:0; height:auto}
+body.table #narrToggle {bottom:calc(clamp(164px,23vh,226px) + 10px)}
+.v111 .cardPreview {position:fixed; pointer-events:none; z-index:40; height:min(52vh,440px); border-radius:12px; box-shadow:0 5px 24px #000c}
+@media (max-width:1250px) {
+  body.table .topbar {font-size:12px; padding:3px 6px; gap:4px}
+  body.table .topbar button {font-size:12px; padding:4px}
+  .table-grid.v111 .tray-in {gap:4px}
+  .table-grid.v111 .tray-in>.pgroup {padding:1px 2px}
+}
+.v111 .tray .pgroup.dim {opacity:.88; filter:grayscale(.45)}
+.v111 .tray .pgroup>.plbl,.v111 .tray .pgroup .pdisc {color:#ffde99}

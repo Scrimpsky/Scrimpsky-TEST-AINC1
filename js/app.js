@@ -1572,6 +1572,7 @@ function placeArea(list, area) {
   list.forEach(u => { u.c = -9; u.r = -9; const h = spaced.find(h => !occupied(h.c, h.r, u)) || { c: Math.round(17 * GK), r: Math.round(9 * GK) }; u.c = h.c; u.r = h.r; });
 }
 function startTable() {
+  Object.assign(camera, { x: 0, y: 0, zoom: 1, details: false, log: true });
   UNDO.stack = []; UI.open.clear();
   const chars = [...store.seats.map(id => store.characters.find(c => c.id === id)), ...(MP.extraChars ? MP.extraChars() : [])].filter(c => c && isPlayable(c.style)).slice(0, C.maxHeroes || 99);
   if (!chars.length) { showLobby(); return; }
@@ -4426,7 +4427,7 @@ function actionDock() {
     <p class="muted small">${G.enc?.custom ? `DM's encounter: ${G.enc.ep}/${G.enc.budget} EP${G.enc.ep > G.enc.budget ? ' <span class="warn" style="display:inline">(over budget, harder fight)</span>' : ''}.` : `Random encounter: ${G.enc.ep}/${G.enc.budget} EP.`}</p>
     <button id="startBattle" class="primary big">⚔ Start Battle (roll initiative)</button> <button id="toDmSetup">← DM setup</button></div>`;
   if (!u) return '';
-  if (u.side === 'npc') return `<div class="dock-msg"><h3>${esc(u.name)}'s turn</h3><p>${G.dmMode === 'auto' ? 'Auto DM is moving and attacking…' : 'Human DM: click a green hex (or drag the token) to move the NPC; click a hero token to pick its target; then use the DM area on the right to attack, Dash, Blink and End turn. Undo works for every step.'}</p></div>`;
+  if (u.side === 'npc') return `<div class="dock-msg"><h3>${esc(u.name)}'s turn</h3><p>${G.dmMode === 'auto' ? 'Auto DM is moving and attacking…' : 'Human DM: click a green hex (or drag the token) to move the NPC; click a hero token to pick its target; then open Heroes & DM to attack, Dash, Blink and End turn. Undo works for every step.'}</p></div>`;
   const h = u;
   if (h.control === 'npc') return `<div class="dock-msg"><h3>🤖 ${esc(h.name)} (NPC hero) is taking its turn…</h3><p class="muted">The computer moves, plays power-ups and attacks for this hero. Switch it to 🎮 in its panel to take over from its next turn.</p></div>`;
   if (!G.atk && h.attacks.length) G.atk = newAttack(h);
@@ -4572,6 +4573,7 @@ function cmdPanel(h, over) {
   return `<div class="cmd parchment ${over ? 'cmd-over' : ''}" id="cmdPanel" data-h="${h.id}">
     <input id="heroName" class="hname" maxlength="50" value="${esc(h.name)}" title="Your character's name (click to edit, up to 50 characters)">
     <button id="notesBtn" class="small notesbtn" title="Open your notes">📝 Notes${ch?.notes ? ' •' : ''}</button>
+    <div class="resources small">Move ${moveBudget(h)} · Attacks ${h.attacks.length}<br>Plays left ${Math.max(0,h.picks.play-h.playsUsed)} · Reaction ${h.reactionUsed ? 'used' : 'ready'}</div>
     <div class="cmd-btns"><button id="attackBtn" class="primary ${st.off ? '' : 'ready'}" ${st.off ? 'disabled' : ''} title="${esc(st.why || 'Roll with the selected card')}">${esc(st.label)}</button>
     ${C.dash?.enabled && !h.dashed ? `<button id="dash" ${!own || dWhy ? `disabled title="${esc(dWhy || 'Not your turn.')}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>🏃‍♂️ Dash</button>` : h.dashed ? '<span class="muted small">🏃‍♂️ Dashing</span>' : ''}
     <button id="endTurn" ${!own || (A && A.d6 != null) ? `disabled title="${!own ? 'Not your turn.' : 'Finish the current attack first'}"` : ''}>End turn ➜</button></div>
@@ -4598,7 +4600,7 @@ function heroTray(h) {
   const csel = UI.sel[h.id] && UI.sel[h.id].id === 'basic';
   const hand = h.hand.map(id => `<img class="cardimg fcard hand-card ty-pu ${act.has(id) ? 'playable act' : 'off'}" data-timing="${puTiming(id)}" src="${faceOf(id, h)}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('');
   return `<div class="tray-in hero lay-${lay}" data-h="${h.id}">
-    ${lay === 'fighter' ? cmdPanel(h, false) : ''}
+    ${cmdPanel(h, false)}
     <div class="pgroup charcard" data-tcat="equip" data-h="${h.id}"><div class="plbl">${esc(h.style)} · L${h.level} <span>❤ ${h.life}/${h.maxLife}</span></div>
       <div class="fan">${trayCard(cls, `${csel ? 'raised' : ''} ${own && h.attacks.length && basicOK ? 'selectable' : ''}`, `data-tcard="${cls}" ${own && basicOK ? 'data-sel="weapon|basic"' : ''}`)}</div></div>
     ${pileHtml(h, 'equip', 'Equipment', h.cards.equipment, act, wOk)}
@@ -4628,7 +4630,7 @@ function fitTray() {
     const c = tr.querySelector('.fcard, .pdeck'); if (!c) break; const h = c.getBoundingClientRect().height, nh = Math.max(96, h / over - 3);
     if (nh >= h - 0.5) break; tr.style.setProperty('--ch', nh + 'px'); tr.style.setProperty('--cw', nh * 0.714 + 'px'); }
 }
-window.addEventListener('resize', () => { if (G && document.body.classList.contains('table')) fitTray(); });
+window.addEventListener('resize', () => { if (G && document.body.classList.contains('table')) { fitTray(); camera.paint?.(); } });
 function openNotes(h) {
   const ch = store.characters.find(c => c.id === h.charId);
   const m = modal(`<h3>📝 ${esc(h.name)} — notes</h3><textarea id="notesTxt" rows="12" placeholder="Anything you want to remember…">${esc(ch?.notes || h.notes || '')}</textarea><div class="btnrow"><button id="notesClose" class="primary">Save & close</button></div>`, 'notes');
@@ -4697,6 +4699,112 @@ function tokensHtml() {
     return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${PICK.unit && PICK.unit.ids.includes(u.id) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
      title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(img/cards/${u.classCard}.jpg)"></span>` : `${u.card ? `<span class="portrait npcp" style="background-image:url(${IMGV('img/tokens/npc/' + u.card + '.png')})"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
 }
+// Per-device view only. Reapply after table renders without changing G or the multiplayer snapshot.
+const camera = { x: 0, y: 0, zoom: 1, details: false, log: true };
+function wireCamera() {
+  const map = $('#map'), area = map.parentElement;
+  const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+  function paint() {
+    const w = map.offsetWidth * camera.zoom, h = map.offsetHeight * camera.zoom;
+    camera.x = clamp(camera.x, Math.max(area.clientWidth, w) / 2);
+    camera.y = clamp(camera.y, Math.max(area.clientHeight, h) / 2);
+    map.style.transform = `translate(${camera.x}px,${camera.y}px) scale(${camera.zoom})`;
+  }
+  function zoom(factor, x = 0, y = 0) {
+    if (map.querySelector('.dragging')) return;
+    const next = Math.max(0.6, Math.min(4, camera.zoom * factor));
+    const ratio = next / camera.zoom;
+    camera.x = x + (camera.x - x) * ratio;
+    camera.y = y + (camera.y - y) * ratio;
+    camera.zoom = next;
+    paint();
+  }
+  map.oncontextmenu = e => e.preventDefault();
+  let drag;
+  map.addEventListener('pointerdown', e => {
+    if (e.button !== 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+    map.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    map.classList.add('panning');
+  }, true);
+  map.onpointermove = e => {
+    if (!drag || drag.id !== e.pointerId || !(e.buttons & 2)) return;
+    camera.x += e.clientX - drag.x;
+    camera.y += e.clientY - drag.y;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    paint();
+  };
+  map.onlostpointercapture = map.onpointercancel = map.onpointerup = e => {
+    if (drag && drag.id === e.pointerId) {
+      drag = null;
+      map.classList.remove('panning');
+    }
+  };
+  map.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const r = area.getBoundingClientRect();
+    zoom(Math.pow(1.12, -Math.sign(e.deltaY)), e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+  }, { passive: false });
+  $('#zoomIn').onclick = () => zoom(1.2);
+  $('#zoomOut').onclick = () => zoom(1 / 1.2);
+  $('#fitMap').onclick = () => {
+    camera.x = camera.y = 0;
+    camera.zoom = Math.min(1, area.clientHeight / map.offsetHeight);
+    paint();
+  };
+  $$('#initTracker [data-unit]').forEach(item => {
+    const unit = byId(item.dataset.unit), token = tokEl(unit);
+    if (!token) return;
+    const icon = document.createElement('i');
+    icon.style.backgroundImage = token.querySelector('.portrait')?.style.backgroundImage || 'none';
+    icon.textContent = unit.comp ? unit.icon : '';
+    item.prepend(icon);
+    const hp = document.createElement('small');
+    hp.textContent = unit.life + '/' + unit.maxLife;
+    item.append(hp);
+    item.onmouseenter = () => token.classList.add('located');
+    item.onmouseleave = () => token.classList.remove('located');
+    item.ondblclick = () => {
+      camera.x = (0.5 - parseFloat(token.style.left) / 100) * map.offsetWidth * camera.zoom;
+      camera.y = (0.5 - parseFloat(token.style.top) / 100) * map.offsetHeight * camera.zoom;
+      paint();
+    };
+    if (item.classList.contains('now')) item.scrollIntoView({block:'nearest', inline:'center'});
+  });
+  const details = $('.side>.details'), log = $('.side>.log');
+  function showPanels() {
+    details.hidden = !camera.details;
+    $('#showDetails').setAttribute('aria-expanded', String(camera.details));
+    log.classList.toggle('folded', !camera.log);
+    $('#foldLog').textContent = camera.log ? '−' : '+';
+    $('#foldLog').setAttribute('aria-expanded', String(camera.log));
+  }
+  $('#showDetails').onclick = () => { camera.details = !camera.details; showPanels(); };
+  $('#foldLog').onclick = () => { camera.log = !camera.log; showPanels(); };
+  $('#logFull').addEventListener('click', () => { camera.log = true; }, true);
+  showPanels();
+  paint();
+  camera.paint = paint;
+  const tray = $('.table-grid>.tray');
+  const preview = document.createElement('img');
+  preview.className = 'cardPreview';
+  preview.alt = '';
+  tray.querySelectorAll('img.fcard').forEach(card => {
+    card.onmouseenter = () => {
+      preview.src = card.src;
+      const r = card.getBoundingClientRect();
+      preview.style.left = Math.max(8, Math.min(innerWidth - 330, r.left + r.width / 2 - 140)) + 'px';
+      preview.style.bottom = (innerHeight - tray.getBoundingClientRect().top + 6) + 'px';
+      tray.parentElement.append(preview);
+    };
+    card.onmouseleave = card.onmousedown = () => preview.remove();
+  });
+}
+
 function renderTable() {
   if (!G) return;
   if (MP.onRender) queueMicrotask(() => MP.onRender());   // M2: the DM's device sends the new state to the room
@@ -4711,7 +4819,7 @@ function renderTable() {
   CMD.on = !!(trayH && cu0 === trayH);
   if (UI.dmPop && (!cu0 || cu0.id !== UI.dmPop)) UI.dmPop = null;
   const dmPopOk = !hv && !!UI.dmPop;
-  const cmdOver = trayH && lay !== 'fighter' ? cmdPanel(trayH, true) : '';
+
   const cu = G.phase === 'battle' && !G.over ? current() : null;
   const whose = !cu ? '' : cu.side === 'npc' ? `<span class="whose dm" id="whose">🐉 ${esc(cu.name)} · ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span>`
     : cu.control === 'npc' ? `<span class="whose npc" id="whose">🤖 ${esc(cu.name)} (NPC hero) is acting</span>` : `<span class="whose me" id="whose">🎮 ${esc(cu.name)}'s turn — your move</span>`;
@@ -4722,8 +4830,10 @@ function renderTable() {
     <div class="toggle small" id="dmToggle"><button data-dm="auto" class="${G.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${G.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
     <button id="leave">Leave table</button></header>
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
-      <aside class="side">${pickBar()}
-      <section class="log parchment"><h3>Game Log <button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
+      <aside class="side">
+      <button id="showDetails" class="small">${hv ? 'Character & enemies' : 'Heroes & DM'}</button>
+      ${pickBar()}
+      <section class="log parchment"><h3>Game Log <button id="foldLog" aria-label="Toggle game log" class="small"></button><button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
       <section class="dock parchment">${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>
       <div class="details">
       ${hv ? `<aside class="heroes solo" id="heroList"><div class="hl-head muted small">👁 Hero view: ${esc(hv.name)}</div>${heroPanel(hv, 'solo')}${enemyList(hv)}</aside>`
@@ -4731,11 +4841,18 @@ function renderTable() {
 
       ${hv ? '' : `<aside class="dm parchment"><h3>DM area <span class="muted small">${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
       </div></aside>
-      <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${G.map.img})">${overlaySvg()}${tokensHtml()}</div>${cmdOver}</main>
+      <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${G.map.img})">${overlaySvg()}${tokensHtml()}</div>
+        ${G.phase === 'battle' ? trackerHtml(v) : ''}
+        <div class="mapTools" title="Right-drag the map to pan · Wheel to zoom">
+          <button id="zoomIn" aria-label="Zoom in">+</button>
+          <button id="fitMap" aria-label="Fit map">◎</button>
+          <button id="zoomOut" aria-label="Zoom out">−</button>
+        </div></main>
       <footer class="tray parchment">${trayH ? heroTray(trayH) : dmTray()}</footer>
     </div>${dmPopOk ? dmPopHtml() : ''}`;
   G.flash = null;
   wire();
+  wireCamera();
   const am = $('.dm .mon.active'); if (am) am.scrollIntoView({ block: 'nearest' });
   { const sd = $('.table-grid.v111>.side'); if (sd) sd.scrollTop = 0; }
   fitTray();
@@ -4871,6 +4988,7 @@ function wireDrag() {
   const map = $('#map');
   $$('.token', map).forEach(tok => {
     tok.onpointerdown = e => {
+      if (e.button !== 0) return;
       const u = byId(tok.dataset.tok);
       if (!canDrag(u)) {   // say why (your own token, or the monster in Human DM)
         const cu = current(), ownTurn = cu && (cu === u || (u.comp && compOwner(u) === cu)) && (u.side === 'pc' ? cu.control !== 'npc' : G.dmMode === 'human');
