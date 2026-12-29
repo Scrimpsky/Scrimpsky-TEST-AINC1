@@ -169,6 +169,19 @@ const REMOVED = window.CANTRIP_REMOVED_V113;
 if (window.CREATOR_POOLS) window.CREATOR_POOLS.cards = window.CREATOR_POOLS.cards.filter(c => !REMOVED.has(c.id));
 // Alternate class looks (same card text): e.g. ASN-CLS-01b
 Object.values(CARD).filter(c => c.looks).forEach(c => c.looks.slice(1).forEach(id => CARD[id] = { ...c, id, img: IMGV(`img/cards/${id}.jpg`) }));
+// Hero cards and circular portraits are separate assets. Keep alternate IDs
+// valid for existing characters without changing the deck or combat data.
+for (const code of ['ARC','ASN','BAR','BRD','CLR','DRU','PAL','RNG','WAR','WIZ']) {
+  const base = CARD[code + '-CLS-01'];
+  if (!base) continue;
+  for (const id of new Set([base.id, ...(base.looks || [])])) {
+    const c = CARD[id];
+    if (!c) continue;
+    c.img = c.imgFull = IMGV('img/heroes/' + code + '.webp');
+    c.portrait = IMGV('img/heroes/' + code + '-token.webp');
+  }
+}
+const heroPortrait = id => CARD[id]?.portrait || IMGV('img/cards/' + encodeURIComponent(id) + '.jpg');
 const typeOfStyle = s => Object.keys(C.styles).find(t => C.styles[t].includes(s));
 const isPlayable = s => !!((window.DECK_META[s]?.playable ?? window.DECK_META[s]?.complete) && C.playableTypes.includes(typeOfStyle(s)) && !C.forceComingSoon.includes(s));
 // The Wolf companion attack works like a weapon. (v1.13 note 8: cantrips are gone, so Casters have no basic attack.)
@@ -411,7 +424,7 @@ function drawTavern() {
     const c = party.get(seats[i]);
     const style = `left:${100*x/1672}%;top:${100*y/941}%`;
     if (!c) return `<button class="chair vacant" style="${style}" aria-label="Choose a hero to stage" title="Choose a hero from the catalog" ${full ? 'disabled' : ''}>+</button>`;
-    const art = CARD[c.classCard] && IMGV('img/cards/' + encodeURIComponent(c.classCard) + '.jpg');
+    const art = CARD[c.classCard] && heroPortrait(c.classCard);
     return `<span class="chair occupied" style="${style}" title="${esc(c.name)} · ${esc(c.style)} · ${esc(c.remoteOf || c.owner || '')}">
       ${art ? `<i style="background-image:url(&quot;${esc(art)}&quot;)"></i>` : esc(c.name.slice(0,1))}
       <b>${esc(c.name)}</b></span>`;
@@ -452,7 +465,7 @@ function showLobby(flashId) {
       <div class="cat-btns"><button class="small" data-stage="${c.id}" ${ok && !on && !(C.maxHeroes && staged.length >= C.maxHeroes) ? '' : 'disabled'}>Stage →</button><button class="small" data-edit="${c.id}">✎ Edit</button><button class="small danger" data-delc="${c.id}">🗑 Delete</button></div>
     </div>`; }).join('');
   const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to unstage">
-      ${CARD[c.classCard] ? cardImg(c.classCard) : ''}
+      ${CARD[c.classCard] ? `<img class="cardimg" data-zoom="${esc(c.classCard)}" src="${esc(heroPortrait(c.classCard))}" alt="${esc(c.style)}">` : ''}
       <div class="stg-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)}</div>
         <div class="toggle small ctl"><button data-ctl="${c.id}|user" class="${ctl(c) === 'user' ? 'on' : ''}" title="You play this hero's turns">Me</button><button data-ctl="${c.id}|npc" class="${ctl(c) === 'npc' ? 'on' : ''}" title="The computer plays this hero">NPC</button></div></div>
       <button class="unstage" data-unstage="${c.id}" title="Remove from staging">✕</button></div>`).join('');
@@ -656,7 +669,7 @@ function openCreatorLegacy(edit) {   // pre-v1.12 step creator: only for the old
         <label>Character card <span class="muted small">(sets your class card and base stats; every card in the ${d.type} deck is open to you)</span></label><div class="styles">${C.styles[d.type].map(s => `<button data-style="${s}" class="style ${d.style === s ? 'on' : ''}" ${isPlayable(s) ? '' : 'disabled'}>${s}${isPlayable(s) ? `<small class="ver">${esc((window.DECK_META[s].version.match(/v[\d.]+/) || [''])[0])}${window.DECK_META[s].complete ? '' : ' · some text cards'}</small>` : '<small>coming soon</small>'}</button>`).join('')}</div>
         <div class="picks-summary">Level ${d.level} ${d.type}: <b>${p.equipment}</b> Equipment, <b>${p.abilities}</b> Abilities${p.spells ? `, <b>${p.spells}</b> Spells` : ''}, <b>${p.deck}</b>-card power-up deck, ${p.slots} slots, draw/play ${p.draw}/${p.play} per turn.</div>
         ${d.type === 'Caster' ? '<p class="muted small">Casters attack with their spells (no basic attack).</p>' : ''}</div>
-        ${isPlayable(d.style) ? `<div><label>Character card (pick a look)</label><div class="looks">${(classCardOf(d.style).looks || [classCardOf(d.style).id]).map(id => `<img src="${IMGV(`img/cards/${id}.jpg`)}" class="look ${d.classCard === id ? 'on' : ''}" data-look="${id}">`).join('')}</div></div>` : ''}</div>`;
+        ${isPlayable(d.style) ? `<div><label>Character card (pick a look)</label><div class="looks">${(classCardOf(d.style).looks || [classCardOf(d.style).id]).map(id => `<img src="${cardSrc(id)}" class="look ${d.classCard === id ? 'on' : ''}" data-look="${id}">`).join('')}</div></div>` : ''}</div>`;
       ok = isPlayable(d.style); if (!ok) msg = 'That Style\'s deck isn\'t in the shared folder yet (coming soon).';
     } else if (S.t) {
       const need = needOf(S.k), list = pool(S.t);
@@ -4773,7 +4786,7 @@ function tokensHtml() {
   return units().filter(u => !u.dead && !(u.comp && u.life <= 0 && compOwner(u)?.dead)).map(u => { const p = hexPx(u.c, u.r);
     const W = W0 * (u.side !== 'npc' ? 1 : u.size === 'Giant' ? 2.9 : u.size === 'Large' ? 1.25 : 1), sz = u.side === 'npc' ? 'sz-' + (u.size || 'Medium').toLowerCase() : '';
     return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${PICK.unit && PICK.unit.ids.includes(u.id) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
-     title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(img/cards/${u.classCard}.jpg)"></span>` : `${u.card ? `<span class="portrait npcp" style="background-image:url(${IMGV('img/tokens/npc/' + u.card + '.png')})"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
+     title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>` : `${u.card ? `<span class="portrait npcp" style="background-image:url(${IMGV('img/tokens/npc/' + u.card + '.png')})"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
 }
 // Per-device view only. Reapply after table renders without changing G or the multiplayer snapshot.
 const camera = { x: 0, y: 0, zoom: 1, log: true };

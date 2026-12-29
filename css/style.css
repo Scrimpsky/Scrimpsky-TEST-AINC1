@@ -122,7 +122,7 @@ body.table{overflow:hidden}
 .token{position:absolute;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;cursor:grab;user-select:none;touch-action:none;z-index:2;transition:left .35s,top .35s}
 .token.dragging{transition:none;cursor:grabbing;z-index:5}
 .token.dragging::after{content:attr(data-moved);position:absolute;top:-20px;left:50%;transform:translateX(-50%);background:#000c;color:#fff;font-size:11px;padding:1px 5px;border-radius:4px;white-space:nowrap}
-.token .portrait{position:absolute;inset:0;border-radius:50%;background-size:180%;background-position:50% 22%;border:3px solid #7fa34f;box-shadow:0 2px 6px #000}
+.token .portrait{position:absolute;inset:0;border-radius:50%;background-size:cover;background-position:center;border:3px solid #7fa34f;box-shadow:0 2px 6px #000}
 .token.npc{background:radial-gradient(#b23434,#5e1212);border:3px solid #e1b55a;box-shadow:0 2px 6px #000}
 .token .mlabel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff3d1;font-weight:bold;font-size:12px;text-shadow:0 1px 2px #000}
 .token .tlife{position:absolute;right:-6px;bottom:-6px;background:#1c1510;color:#f6dd8e;border:1px solid #e1b55a;border-radius:50%;width:18px;height:18px;font-size:11px;font-style:normal;display:flex;align-items:center;justify-content:center}
@@ -941,7 +941,7 @@ body.tavern{background:#130e09}
 .chair.vacant{background:#211209ab;border:2px dashed #ffcd70;font-size:2.4cqw}
 .chair.vacant:hover{background:#78410d}
 .chair.occupied{border:3px solid #ffd579;box-shadow:0 0 0 2px #3b240d,0 4px 10px #000b;background:#392419}
-.chair i{position:absolute;inset:0;border-radius:50%;background-size:180%;background-position:50% 22%}
+.chair i{position:absolute;inset:0;border-radius:50%;background-size:cover;background-position:center}
 .chair b{position:absolute;top:92%;max-width:11cqw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border:1px solid #c49745;background:#1c110bf5;padding:2px 8px;border-radius:6px;font-size:clamp(11px,1.18cqw,17px)}
 .tavern .lobby-grid.three .stagepanel{border-top:3px ridge #d0a351;padding:7px 12px}
 .tavern .stagepanel h2{text-align:center;margin:0 0 6px;padding:0;border:0}
@@ -949,7 +949,7 @@ body.tavern{background:#130e09}
 .tavern #staging.empty{display:flex}
 .tavern #staging.over,.tavern .lobby-grid.three #catalog.over{background:#623c15}
 .tavern .stg{background:#291b11;min-width:0;padding:4px 7px;gap:7px}
-.tavern .stg .cardimg{width:clamp(30px,3vw,50px);aspect-ratio:1;object-fit:cover;object-position:center 10%;border:1px solid #dbac5d;border-radius:50%}
+.tavern .stg .cardimg{width:clamp(30px,3vw,50px);aspect-ratio:1;object-fit:cover;object-position:center;border:1px solid #dbac5d;border-radius:50%}
 .tavern .stg-info{min-width:0}
 .tavern .stg-info b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:20px}
 .tavern .stg-info .muted{display:none}
