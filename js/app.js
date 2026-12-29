@@ -377,17 +377,69 @@ function showStart() {
 // =====================================================================
 // SCREEN 2: waiting room
 // =====================================================================
-// v1.12: the lobby / waiting-room / DM setup background is the map chosen in the Map dropdown (live; other tabs follow via 'storage')
+// Chair centers in the original 1672 x 941 illustration, clockwise from noon.
+// Cosmetic only: never shuffle the actual party or affect combat dice.
+const chairs = [[835,345],[976,419],[976,593],[835,667],[694,593],[694,419]];
+function drawTavern() {
+  const board = $('#tavernSeats');
+  if (!board) return;
+  const local = store.seats.map(id => store.characters.find(c => c.id === id)).filter(Boolean);
+  const guests = [...local, ...(MP.extraChars?.() || [])];
+  const key = c => c.remoteOf ? c.id : MP.active ? `r_${MP.tavernNick()}_${c.id}` : c.id;
+  const party = new Map(guests.map(c => [key(c), c]));
+  const old = MP.active ? MP.chairs : store.tavernChairs;
+  const seats = chairs.map((_, i) => party.has(old?.[i]) ? old[i] : null);
+  if (!MP.remote) {
+    for (const id of party.keys()) {
+      if (seats.includes(id)) continue;
+      const free = seats.map((v,i) => v ? -1 : i).filter(i => i >= 0);
+      if (!free.length) break;
+      seats[free[Math.floor(Math.random() * free.length)]] = id;
+    }
+    if (JSON.stringify(seats) !== JSON.stringify(old)) {
+      if (MP.active) MP.placeChairs(seats);
+      else { store.tavernChairs = seats; save(); }
+    }
+  }
+  const full = guests.length >= chairs.length;
+  $('#stageCount').textContent = guests.length + ' / ' + chairs.length + (guests.length > chairs.length ? ' · Remove extra heroes' : '');
+  $$('[data-stage]').forEach(b => {
+    const c = store.characters.find(c => c.id === b.dataset.stage);
+    b.disabled = full || !c || store.seats.includes(c.id) || !isPlayable(c.style);
+  });
+  board.innerHTML = chairs.map(([x,y],i) => {
+    const c = party.get(seats[i]);
+    const style = `left:${100*x/1672}%;top:${100*y/941}%`;
+    if (!c) return `<button class="chair vacant" style="${style}" aria-label="Choose a hero to stage" title="Choose a hero from the catalog" ${full ? 'disabled' : ''}>+</button>`;
+    const art = CARD[c.classCard] && IMGV('img/cards/' + encodeURIComponent(c.classCard) + '.jpg');
+    return `<span class="chair occupied" style="${style}" title="${esc(c.name)} · ${esc(c.style)} · ${esc(c.remoteOf || c.owner || '')}">
+      ${art ? `<i style="background-image:url(&quot;${esc(art)}&quot;)"></i>` : esc(c.name.slice(0,1))}
+      <b>${esc(c.name)}</b></span>`;
+  }).join('');
+  $$('.vacant',board).forEach(btn => btn.onclick = () => {
+    const choice = $('[data-stage]:not(:disabled)') || $('#create');
+    choice.focus();
+    choice.scrollIntoView({block:'nearest'});
+    toast(choice.id === 'create' ? 'Create a hero to join the party.' : 'Choose Stage in the catalog to take a random open seat.');
+  });
+}
+// Encounter art belongs in the DM preview and encounter builder.
 function lobbyBg() {
   const mp = C.maps.find(x => x.id === store.mapId) || C.maps[0];
-  if (mp && mp.img) document.body.style.setProperty('--lobby-bg', `url("${new URL(IMGV(mp.img), location.href).href}")`); else document.body.style.removeProperty('--lobby-bg');
+  const preview = $('#destination');
+  if (preview && mp) {
+    preview.src = IMGV(mp.img);
+    preview.alt = mp.name;
+    $('#mapInfo').textContent = mp.description || '';
+  }
+  if (mp && mp.img && document.body.classList.contains('dmsetup')) document.body.style.setProperty('--lobby-bg', `url("${new URL(IMGV(mp.img), location.href).href}")`); else document.body.style.removeProperty('--lobby-bg');
   document.body.dataset.lobbyMap = mp ? mp.id : '';
   return mp ? mp.id : null;
 }
 window.addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return;
   try { const o = JSON.parse(e.newValue); if (o.mapId && o.mapId !== store.mapId) { store.mapId = o.mapId; if (document.body.classList.contains('lobby')) { lobbyBg(); const sel = $('#mapSel'); if (sel) sel.value = o.mapId; } } } catch (_) {} });
 function showLobby(flashId) {
-  document.body.className = 'lobby'; lobbyBg();
+  document.body.className = 'lobby tavern';
   store.seats = store.seats.filter(id => store.characters.some(c => c.id === id && isPlayable(c.style))).slice(0, C.maxHeroes || 99);
   const staged = store.seats.map(id => store.characters.find(c => c.id === id));
   const lvl = Math.max(1, ...staged.map(c => c.level)), PI = partyInfo();
@@ -396,27 +448,29 @@ function showLobby(flashId) {
     return `<div class="cat-tile ${on ? 'staged' : ''} ${flashId === c.id ? 'flash' : ''}" data-char="${c.id}" draggable="${ok && !on}" title="${ok ? (on ? 'In the Staging Area' : 'Drag me into the Staging Area') : 'This deck is not playable yet'}">
       ${CARD[c.classCard] ? cardImg(c.classCard) : ''}
       <div class="cat-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)} · ${esc(c.type || typeOfStyle(c.style))}</div><div class="muted small">by ${esc(c.owner)}</div>
-        ${on ? '<div class="stagedtag">✔ In staging</div>' : ''}</div>
+        ${on ? '<div class="stagedtag">✓ Seated</div>' : ''}</div>
       <div class="cat-btns"><button class="small" data-stage="${c.id}" ${ok && !on && !(C.maxHeroes && staged.length >= C.maxHeroes) ? '' : 'disabled'}>Stage →</button><button class="small" data-edit="${c.id}">✎ Edit</button><button class="small danger" data-delc="${c.id}">🗑 Delete</button></div>
     </div>`; }).join('');
   const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to unstage">
       ${CARD[c.classCard] ? cardImg(c.classCard) : ''}
       <div class="stg-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)}</div>
-        <div class="toggle small ctl"><button data-ctl="${c.id}|user" class="${ctl(c) === 'user' ? 'on' : ''}" title="You play this hero's turns">🎮 Run by me</button><button data-ctl="${c.id}|npc" class="${ctl(c) === 'npc' ? 'on' : ''}" title="The computer plays this hero">🤖 NPC</button></div></div>
+        <div class="toggle small ctl"><button data-ctl="${c.id}|user" class="${ctl(c) === 'user' ? 'on' : ''}" title="You play this hero's turns">Me</button><button data-ctl="${c.id}|npc" class="${ctl(c) === 'npc' ? 'on' : ''}" title="The computer plays this hero">NPC</button></div></div>
       <button class="unstage" data-unstage="${c.id}" title="Remove from staging">✕</button></div>`).join('');
-  app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span>Signed in as <b>${esc(store.current)}</b></span><span class="muted small">${esc(C.version)}</span><button id="signout">Switch player</button></header>
+  app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><i title="${esc(C.version)}">The Tavern</i><span>Signed in as <b>${esc(store.current)}</b></span><button id="signout">Switch player</button></header>
   <div class="lobby-grid three">
-    <section class="panel parchment catpanel" id="catalog"><h2>Character Catalog <span class="muted small">${store.characters.length} saved</span></h2>
-      <p class="muted small">Every saved character lives here. <b>Edit</b> or <b>Delete</b> them any time. Drag a character (or press <b>Stage →</b>) into the Staging Area to bring it to the next battle.</p>
-      <div class="catalog">${catalog}<button id="create" class="cat-tile create-tile" title="Create a new character">＋<span>Create character</span></button></div>
-      <div id="charView"></div>
+    <section class="panel catpanel" id="catalog"><h2>Character Catalog <small>${store.characters.length}</small></h2>
+      <button id="create">＋ Create character</button>
+      <div class="catalog">${catalog}</div><div id="charView"></div>
     </section>
-    <section class="panel parchment stagepanel"><h2>Staging Area <span class="muted small" id="stageCount">${staged.length} hero${staged.length === 1 ? '' : 'es'}${C.maxHeroes ? ` / ${C.maxHeroes} max${staged.length >= C.maxHeroes ? ' (full)' : ''}` : ''}</span></h2>
-      <div class="dropzone ${staged.length ? '' : 'empty'}" id="staging">${stagedHtml || '<p class="muted drophint">Drag characters here from the catalog<br>(or press <b>Stage →</b> on a tile).</p>'}</div>
-      <p class="muted small">Each staged hero is <b>🎮 Run by me</b> (you play its turn) or <b>🤖 NPC</b> (the computer plays it). Staging is saved in this browser.</p>
-    </section>
-    <section class="panel parchment dmpanel"><h2>DM panel</h2>
-      <label>Map</label><select id="mapSel">${mapOptions()}</select><div class="muted small" id="mapInfo">${esc((C.maps.find(m => m.id === store.mapId) || C.maps[0]).description || '')}</div>
+    <main class="inn">
+      <div class="room"><div id="tavernSeats" aria-label="Tavern party table"></div></div>
+      <section class="stagepanel"><h2>Staging Area <small id="stageCount"></small></h2>
+        <div class="dropzone ${staged.length ? '' : 'empty'}" id="staging">${stagedHtml || '<p class="drophint">Drag a hero here or select Stage in the catalog.</p>'}</div>
+      </section>
+    </main>
+    <section class="panel dmpanel"><h2>DM Panel</h2>
+      <img id="destination" alt=""><label for="mapSel">Adventure map</label>
+      <select id="mapSel">${mapOptions()}</select><div class="muted small" id="mapInfo"></div>
       <label>Monsters (EP budget = ${PI.n || 0} PCs × (Level ${PI.lvl} + ${C.epBudgetLevelAdd ?? 2}) = <b id="lobbyBudget">${PI.budget}</b>)</label>
       <div class="toggle" id="encToggle"><button data-enc="random" class="${store.encMode !== 'custom' ? 'on' : ''}">Random</button><button data-enc="custom" class="${store.encMode === 'custom' ? 'on' : ''}">DM's encounter</button></div>
       ${store.encMode === 'custom' ? `<div class="enc-sum">${encSummary(staged.length, lvl)}</div>`
@@ -427,7 +481,10 @@ function showLobby(flashId) {
       <button id="joinTable" class="primary big everyone" ${staged.length ? '' : 'disabled title="Stage at least one character first"'}>⚔ Join table${staged.length ? ` (${staged.length} hero${staged.length > 1 ? 'es' : ''} + DM)` : ''}</button>
     </section>
   </div>`;
-  const stage = id => { if (C.maxHeroes && store.seats.length >= C.maxHeroes && !store.seats.includes(id)) { toast(`The Staging Area is full: up to ${C.maxHeroes} characters.`); showLobby(); return; }
+  lobbyBg();
+  MP.drawTavern = drawTavern;
+  drawTavern();
+  const stage = id => { if (C.maxHeroes && store.seats.length + (MP.extraChars?.().length || 0) >= C.maxHeroes && !store.seats.includes(id)) { toast(`The Staging Area is full: up to ${C.maxHeroes} characters.`); showLobby(); return; }
     if (!store.seats.includes(id) && isPlayable(store.characters.find(c => c.id === id)?.style)) { store.seats.push(id); save(); } showLobby(); };
   const unstage = id => { store.seats = store.seats.filter(x => x !== id); save(); showLobby(); };
   $('#signout').onclick = showStart;
@@ -440,12 +497,13 @@ function showLobby(flashId) {
   $$('[draggable="true"][data-char]').forEach(el => el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', (el.classList.contains('stg') ? 'out:' : 'in:') + el.dataset.char); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); }));
   const zone = (el, prefix, fn) => { el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); }); el.addEventListener('dragleave', () => el.classList.remove('over'));
     el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith(prefix)) fn(v.slice(prefix.length)); }); };
-  zone($('#staging'), 'in:', stage); zone($('#catalog'), 'out:', unstage);
+  $$('[data-char][draggable]').forEach(el => el.ondragend = () => el.classList.remove('dragging'));
+  zone($('#tavernSeats'), 'in:', stage); zone($('#staging'), 'in:', stage); zone($('#catalog'), 'out:', unstage);
   $$('.cat-tile .cardimg, .stg .cardimg').forEach(img => img.setAttribute('draggable', 'false'));
   $$('[data-delc]').forEach(b => b.onclick = async () => { const id = b.dataset.delc; const c = store.characters.find(x => x.id === id);
     if (await ask('Delete character?', `Delete <b>${esc(c.name)}</b> (L${c.level} ${esc(c.style)}) from this browser? This can't be undone.`, [{ label: 'Delete', value: true, cls: 'danger' }, { label: 'Cancel', value: false }])) {
       store.characters = store.characters.filter(x => x.id !== id); store.seats = store.seats.filter(x => x !== id); save(); showLobby(); toast(`Deleted ${c.name}.`); } });
-  $('#mapSel').onchange = e => { store.mapId = e.target.value; save(); lobbyBg(); const mi = $('#mapInfo'); if (mi) mi.textContent = (C.maps.find(m => m.id === store.mapId) || {}).description || ''; };
+  $('#mapSel').onchange = e => { store.mapId = e.target.value; save(); lobbyBg(); };
   if ($('#poolSel')) $('#poolSel').onchange = e => { store.pool = e.target.value; save(); };
   $$('[data-enc]').forEach(b => b.onclick = () => { store.encMode = b.dataset.enc; save(); showLobby(); });
   $('#dmSetup').onclick = () => showDmSetup();

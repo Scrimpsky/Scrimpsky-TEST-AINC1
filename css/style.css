@@ -903,3 +903,72 @@ body.table .table-grid.v111 {flex:1; min-height:0; height:auto}
   .sheet .identity,.sheet dl{margin:6px 0}
   .sheet dl div,.sheet-actions button{padding:4px}
 }
+
+/* Tavern lobby. Keep the illustration and seat coordinates in one fixed-ratio box. */
+body.tavern{background:#130e09}
+.tavern .lobby-grid{color:#fae6bd}
+.tavern #app{height:100dvh;display:flex;flex-direction:column}
+.tavern .topbar{flex-wrap:wrap;gap:6px 14px}
+.tavern .topbar i{flex:1;text-align:center;font:bold italic 21px Georgia;color:#f9d796}
+.tavern .topbar #signout{margin-left:0}
+.tavern .lobby-grid.three{flex:1;min-height:0;grid-template-columns:clamp(230px,18vw,340px) minmax(0,1fr) clamp(244px,19vw,350px);width:100%;max-width:none;align-items:stretch;gap:0;padding:0}
+.tavern .lobby-grid.three :is(.catpanel,.dmpanel,.stagepanel){
+  position:static;max-height:none;overflow:auto;min-height:0;scrollbar-width:thin;
+  padding:14px;background:linear-gradient(120deg,#302116,#17100b 75%);border-radius:0
+}
+.tavern .lobby-grid.three .catpanel{border-right:3px ridge #ce9d52;padding-bottom:54px}
+.tavern .dmpanel{border-left:3px ridge #ce9d52}
+.tavern .lobby-grid h2{color:#f5d392;font:700 clamp(17px,1.3vw,23px) Georgia;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid #886432}
+.tavern .lobby-grid h2 small{font:normal 14px Georgia;color:#d6ba89;margin-left:5px}
+.tavern .lobby-grid :is(.cat-info,.stg-info,.dmpanel)>.muted,.tavern .dmpanel>label{color:#ddc5a1}
+.tavern :is(#create,#joinTable){background:linear-gradient(#ffe399,#cc8b26);color:#2c1907;border:1px solid #ecc067;width:100%;margin:0;font-size:16px;padding:10px}
+.tavern .catalog{display:flex;flex-direction:column;gap:0}
+.tavern .cat-tile{display:grid;grid-template-columns:32% minmax(0,1fr);gap:6px 10px;text-align:left;border:none;border-bottom:1px solid #73532c;border-radius:0;background:none;padding:14px 0;opacity:1}
+.tavern .cat-tile .cardimg{width:100%;grid-row:span 2}
+.tavern .cat-info{overflow-wrap:anywhere}
+.tavern .cat-info b{font-size:18px}
+.tavern .cat-btns{justify-content:start}
+.tavern .stagedtag{color:#b5d880}
+.tavern .staged [data-stage]{display:none}
+.tavern .dmpanel>select,.tavern .dmpanel>#dmSetup,.tavern .dmpanel>.toggle{width:100%;margin:6px 0}
+.tavern .dmpanel>.toggle button{flex:1}
+.tavern #destination{width:100%;aspect-ratio:16/9;object-fit:cover;border:1px solid #b88a45;border-radius:7px}
+.tavern .inn{display:grid;grid-template-rows:minmax(0,1fr) clamp(148px,20vh,195px);min-height:0;min-width:0}
+.tavern .room{container-type:size;display:grid;place-items:center;overflow:clip;background:radial-gradient(#754522,#1c130e)}
+#tavernSeats{position:relative;width:min(100cqw,177.68cqh);aspect-ratio:1672/941;background:url(../img/lobby/moonlit-tavern.png) center/100% 100%;container-type:inline-size}
+#tavernSeats.over{box-shadow:inset 0 0 32px #ffcf59}
+.chair{position:absolute;transform:translate(-50%,-50%);width:6.3%;aspect-ratio:1;padding:0;border-radius:50%;display:grid;place-items:center;color:#ffdf85}
+.chair.vacant{background:#211209ab;border:2px dashed #ffcd70;font-size:2.4cqw}
+.chair.vacant:hover{background:#78410d}
+.chair.occupied{border:3px solid #ffd579;box-shadow:0 0 0 2px #3b240d,0 4px 10px #000b;background:#392419}
+.chair i{position:absolute;inset:0;border-radius:50%;background-size:180%;background-position:50% 22%}
+.chair b{position:absolute;top:92%;max-width:11cqw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border:1px solid #c49745;background:#1c110bf5;padding:2px 8px;border-radius:6px;font-size:clamp(11px,1.18cqw,17px)}
+.tavern .lobby-grid.three .stagepanel{border-top:3px ridge #d0a351;padding:7px 12px}
+.tavern .stagepanel h2{text-align:center;margin:0 0 6px;padding:0;border:0}
+.tavern #staging{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:calc(100% - 32px);gap:5px;align-content:center;padding:3px;background:#130b0666;border:1px dashed #956a36}
+.tavern #staging.empty{display:flex}
+.tavern #staging.over,.tavern .lobby-grid.three #catalog.over{background:#623c15}
+.tavern .stg{background:#291b11;min-width:0;padding:4px 7px;gap:7px}
+.tavern .stg .cardimg{width:clamp(30px,3vw,50px);aspect-ratio:1;object-fit:cover;object-position:center 10%;border:1px solid #dbac5d;border-radius:50%}
+.tavern .stg-info{min-width:0}
+.tavern .stg-info b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:20px}
+.tavern .stg-info .muted{display:none}
+.tavern .ctl button,.tavern .unstage{padding:1px 5px;font-size:12px}
+@media(max-width:1080px){.tavern #staging{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:840px){
+  .tavern #app{height:auto}
+  .tavern .lobby-grid.three{display:flex;flex-direction:column}
+  .tavern .inn{order:-1;grid-template-rows:56vw auto}
+  .tavern .lobby-grid.three .catpanel,.tavern .dmpanel{border:0}
+  .tavern #destination{max-width:340px;display:block}
+  .tavern .catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}
+  .tavern .dmpanel{padding-bottom:60px!important}
+}
+.tavern .lobby-grid .parchment{color:var(--ink)}
+.tavern #mpRoom h2{color:var(--crimson)}
+.tavern.mp .inn{padding-bottom:42px}
+@media(min-width:841px){
+  .tavern .lobby-grid.three .catpanel{display:flex;flex-direction:column;overflow:hidden}
+  .tavern .catalog{overflow:auto;scrollbar-width:thin}
+  .tavern .cat-tile{flex:none}
+}

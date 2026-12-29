@@ -48,7 +48,7 @@ function onMsg(m) {
     case 'resume':   // the DM's tab reloaded: carry on from the saved state
       if (MP.role === 'dm' && !G() && m.full) { try { const g = M().restoreGame(m.full); g.busy = false; g.aiTurn = null; M().renderTable(); kickAI(); } catch (e) { M().toast('Could not resume the saved game: ' + e.message); } }
       break;
-    case 'roster': roster = m; drawRoom(); bar(); lobbyBudget(); if (MP.role === 'dm') { checkOffline(); if (document.body.classList.contains('lobby')) syncJoinBtn(); } break;
+    case 'roster': roster = m; MP.drawTavern?.(); drawRoom(); bar(); lobbyBudget(); if (MP.role === 'dm') { checkOffline(); if (document.body.classList.contains('lobby')) syncJoinBtn(); } break;
     case 'presence': if (MP.role === 'dm') { if (m.online) handBack(m.nick); checkOffline(); } break;
     case 'state': if (MP.remote) applyState(m.snap); break;
     case 'act': if (MP.role === 'dm') runAct(m); break;
@@ -138,10 +138,18 @@ function remoteChars() {
   return roster.staged.filter(s => s.nick !== me.nick).flatMap(s => s.chars.map(c => ({ ...c, id: `r_${s.nick}_${c.id}`, owner: s.nick, remoteOf: s.nick })));
 }
 MP.extraChars = () => remoteChars();
+MP.tavernNick = () => me?.nick;
+MP.chairs = [];
+MP.placeChairs = seats => {
+  if (MP.role !== 'dm') return;
+  MP.chairs = seats;
+  sendSetup();
+};
 function syncJoinBtn() {
   const b = $('#joinTable'); if (!b) return;
   const n = localStaged().length + remoteChars().length;
-  b.disabled = !n; b.textContent = n ? `⚔ Join table (${n} hero${n > 1 ? 'es' : ''} + DM)` : '⚔ Join table';
+  b.disabled = !n || n > window.CONFIG.maxHeroes;
+  b.textContent = n > window.CONFIG.maxHeroes ? 'Remove extra heroes to start' : n ? `⚔ Join table (${n} hero${n > 1 ? 'es' : ''} + DM)` : '⚔ Join table';
 }
 
 // ---------- DM: send the game to the players (each sees only their own cards) ----------
@@ -345,7 +353,7 @@ playFx = async ([k, a]) => {
 // ---------- the map and encounter setup is shared by the whole table ----------
 allowSetup = true;   // the host can lock it (checkbox in the room panel)
 setupKey = () => { const S = A().store; return JSON.stringify({ mapId: S.mapId || null, pool: S.pool || null, encMode: S.encMode || null, dmMode: S.dmMode || null, custom: S.custom || null }); };
-sendSetup = () => { if (!MP.active || MP.role !== 'dm') return; lastSetup = setupKey(); sendRaw({ t: 'setup', setup: { ...JSON.parse(lastSetup), allow: allowSetup } }); };
+sendSetup = () => { if (!MP.active || MP.role !== 'dm') return; lastSetup = setupKey(); sendRaw({ t: 'setup', setup: { ...JSON.parse(lastSetup), allow: allowSetup, chairs: MP.chairs } }); };
 MP.onSave = () => {
   if (!MP.active || applying) return; const k = setupKey(); if (k === lastSetup) return;
   if (MP.role === 'dm') { sendSetup(); return; }
@@ -355,6 +363,7 @@ MP.onSave = () => {
 let applying = false;
 applySetup = (o, fromPlayer) => {
   if (!o) return; const S = A().store;
+  if (MP.remote && Array.isArray(o.chairs)) MP.chairs = o.chairs.slice(0, 6);
   if (MP.remote && 'allow' in o) allowSetup = o.allow !== false;
   applying = true;
   try { ['mapId', 'pool', 'encMode', 'custom'].forEach(k => { if (k in o) S[k] = o[k]; }); if (!fromPlayer && 'dmMode' in o && o.dmMode) S.dmMode = o.dmMode; M().save(); } finally { applying = false; }
