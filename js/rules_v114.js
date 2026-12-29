@@ -16,7 +16,7 @@
     const d = R16F.has(c.id) ? 'fighter' : R16C.has(c.id) ? 'caster' : null; if (!d) continue;
     c.img = c.imgFull = `img/decks/r16/${d}/${c.id}.jpg`; c.r16 = true;
     if (d === 'fighter' && R16C.has(c.id)) c.imgCaster = `img/decks/r16/caster/${c.id}.jpg`; }
-  C.deckBacks = { Fighter: 'img/decks/r16/back_fighter.jpg', Caster: 'img/decks/r16/back_caster.jpg' };
+  C.deckBacks = { Fighter: 'img/decks/backs/fighter.webp', Caster: 'img/decks/backs/caster.webp', Hybrid: 'img/decks/backs/hybrid.webp' };
   // R1 no hand rules: every piece of equipment is active; each attack picks its weapon
   for (const f of Object.values(FX)) if (f && f.weapon) { delete f.weapon.hands; delete f.weapon.paired; }
   // R6 number changes

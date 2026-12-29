@@ -295,9 +295,11 @@ function zoomCard(id, actions = [], full = false) { // actions: [{label, fn, dis
   m.onclick = e => { if (e.target === m) m.remove(); };
   $$('[data-a]', m).forEach(b => b.onclick = () => { m.remove(); actions[+b.dataset.a].fn(); });
 }
-const faceOf = (id, h, full) => h && h.type === 'Caster' && CARD[id]?.imgCaster ? IMGV(CARD[id].imgCaster) : (full && CARD[id].imgFull) || CARD[id].img;   // v1.15: shared power-ups show the blue Caster face in a Caster's hand
+const faceOf = (id, h, full) => id === 'hidden' && C.deckBacks?.[h?.type] ? IMGV(C.deckBacks[h.type]) :
+  h && h.type === 'Caster' && CARD[id]?.imgCaster ? IMGV(CARD[id].imgCaster) : (full && CARD[id].imgFull) || CARD[id].img;   // v1.15: shared power-ups show the blue Caster face in a Caster's hand
 const CARD_PLACEHOLDER = 'img/cards/placeholder-card.svg';
 function cardSrc(id, h = null) {
+  if (id === 'hidden') return faceOf(id, h);
   const c = CARD[id]; if (!c) return IMGV(CARD_PLACEHOLDER);
   if (c.hasArt === false) return IMGV(CARD_PLACEHOLDER);
   const raw = h && h.type === 'Caster' && c.imgCaster ? c.imgCaster : c.img;
@@ -4695,7 +4697,7 @@ function heroTray(h) {
     ${pileHtml(h, 'equip', 'Equipment', h.cards.equipment, act, wOk)}
     ${pileHtml(h, 'abil', 'Abilities', h.cards.abilities, act, () => false)}
     <div class="pgroup pu ${h.hand.some(id => act.has(id)) ? '' : 'dim'}" data-tcat="hand" data-h="${h.id}"><div class="plbl">Power-ups <span>${h.hand.length}/${h.picks.slots}</span> <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Browse your power-ups and spells as large cards">🔍</button></div>
-      <div class="pu-row"><div class="pdeck" data-tcat="deck" data-h="${h.id}" ${C.deckBacks?.[h.type] ? `style="background:url(${IMGV(C.deckBacks[h.type])}) center/cover"` : ''} title="Draw deck: ${h.deck.length} cards face down (click: see them A–Z, order hidden)"><span>${h.deck.length}</span></div>
+      <div class="pu-row"><div class="pdeck" data-tcat="deck" data-h="${h.id}" ${C.deckBacks?.[h.type] ? `style="background:url(${IMGV(C.deckBacks[h.type])}) center/100% 100% no-repeat"` : ''} title="Draw deck: ${h.deck.length} cards face down (click: see them A–Z, order hidden)"><span>${h.deck.length}</span></div>
       <div class="fan" style="${fanStyle(h.hand.length)}">${hand || '<span class="muted small empty">no power-ups drawn</span>'}</div>
       <span class="pdisc small" data-tcat="discard" data-h="${h.id}" title="Discard pile">Discard ${h.discard.length}</span></div></div>
     ${h.spells.length ? pileHtml(h, 'spells', 'Spells', h.spells, act, sOk) : ''}

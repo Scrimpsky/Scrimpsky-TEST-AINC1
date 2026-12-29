@@ -972,3 +972,9 @@ body.tavern{background:#130e09}
   .tavern .catalog{overflow:auto;scrollbar-width:thin}
   .tavern .cat-tile{flex:none}
 }
+
+/* Deck backs carry their own frames. Keep the count clear of the central crest. */
+.cr2 .deckback{border:0;border-radius:2.5%}
+.cr2 .deckback img{object-fit:fill}
+.tray .pdeck{border:0;outline:none;border-radius:4px;align-items:flex-end;position:relative}
+.tray .pdeck span{background:#180f09;color:#ffedb2;border:1px solid #edc467;line-height:1.1;padding:1px 7px;box-shadow:0 1px 4px #000}
