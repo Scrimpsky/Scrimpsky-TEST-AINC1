@@ -1008,14 +1008,14 @@ function openCreator(edit) {
   // ---------- screens ----------
   function render() {
     sanitize();
-    const top = (title, back) => `<div class="cr2-head"><h2>${title}</h2><span class="sp"></span>${back ? `<button id="crBack2">‹ Back</button>` : ''}<button id="crCancel2">Cancel</button></div>`;
+    const top = (title, back) => `<div class="cr2-head${back ? ' hero-heading' : ''}"><h2>${title}</h2><span class="sp"></span>${back ? `<button id="crBack2">‹ Back</button>` : ''}<button id="crCancel2">Cancel</button></div>`;
     if (d.screen === 'deck') {
       root.innerHTML = top(edit ? 'Edit ' + esc(edit.name) : 'Create character — choose your deck', false) + `<div class="decks">${C.playableTypes.map(t => `
         <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" title="${t} deck"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">◆</span><span class="dbsub">Adventures Inc</span></div>
           <img src="${IMGV(C.deckBacks?.[t] || `img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()"></button>`).join('')}</div>`;
     } else if (d.screen === 'hero') {
-      root.innerHTML = top(`${d.type} — choose your hero card`, true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<button type="button" class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}" aria-label="Preview ${esc(s)}">${img(id, 'hero')}</button>`; }).join('')}</div>
-        <p class="hero-hint">Click a hero to see how they play.</p>`;
+      root.innerHTML = top(esc(d.type), true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<button type="button" class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}" aria-label="Preview ${esc(s)}">${img(id, 'hero')}</button>`; }).join('')}</div>
+        <p class="hero-hint">Choose Your Hero!</p>`;
     } else {
       const L = d.level, scr = d.screen, gs = groupsOf(scr);
       const base = levelBase(d.type, L, d.style), bon = cardBonuses([...held(L, 'equipment'), ...held(L, 'abilities')]);
@@ -1024,16 +1024,23 @@ function openCreator(edit) {
       const btns = scr === 'cards'
         ? `${hasSpells() ? `<button id="crSpells" class="${cardsDone ? 'ready' : ''}">Choose Spells (L${L})</button>` : ''}${L < MAXL ? `<button id="crNextLv" class="${cardsDone ? 'ready' : ''}" ${cardsDone ? '' : 'disabled'}>Next Level Choices</button>` : ''}`
         : `<button id="crCardsScr">‹ Equipment, Abilities & Power-Ups</button>${L < MAXL ? `<button id="crNextLv" class="${spellsDone ? 'ready' : ''}" ${spellsDone ? '' : 'disabled'}>Next Spell Level</button>` : ''}`;
+      const categoryLabel = g => `<span class="card-category">${CGLBL[g]}</span>`;
       const chosen = g => { const before = held(L - 1, g), drops = d.drop[L][g], adds = d.add[L][g];
         let olds = before.map((id, i) => ({ id, dropped: before.slice(0, i + 1).filter(x => x === id).length <= drops.filter(x => x === id).length }));
         const items = [...olds.map(o => ({ ...o, old: true })), ...adds.map(id => ({ id }))].sort((a, b) => g === 'powerups' ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : 0);
-        const n = held(L, g).length, tgt = g === 'powerups' ? DECK : before.length + need(L, g) - Math.max(DROP(L, g), 0);
-        const st = g === 'powerups' && L > 1 ? `swapped ${adds.length}/${need(L, g)} · deck ${n}/${DECK}` : `${slotsUsed(adds)}/${need(L, g)} picked${L > 1 ? ` · ${drops.length} replaced${DROP(L, g) ? ` (must replace ${DROP(L, g)})` : ''}` : ''}`;
-        return `<section class="chosen g-${g} ${done(L, g) ? 'done' : ''}" data-cg="${g}"><h4>${CGLBL[g]} <small>(LVL${L})</small> <span class="cnt" data-cnt="${g}">${st}</span></h4>
-          <div class="crow">${items.map(o => `<div class="cslot ${o.old ? 'old' : 'new'} ${o.dropped ? 'dropped' : ''}">${img(o.id, '', `data-chz="${g}|${o.id}"`)}${o.old && L > 1 && (g !== 'spells' || DROP(L, g)) ? `<button class="small repl" data-drop="${g}|${o.id}" title="Replace this older card with one of this level's picks">${o.dropped ? '↺ Keep' : '✕ Replace'}</button>` : ''}${!o.old ? `<button class="small rm" data-rm="${g}|${o.id}" title="Remove">✕</button>` : ''}${o.old ? `<span class="lvtag">L${d.add[1][g].includes(o.id) ? 1 : 2}</span>` : ''}</div>`).join('') || '<span class="muted small">Nothing chosen yet: pick from the cards below.</span>'}</div></section>`; };
+        // Later Power-Up swaps are optional. Show the actual deck size there.
+        const swaps = g === 'powerups' && L > 1;
+        const target = swaps ? DECK : need(L, g);
+        const count = swaps ? held(L, g).length : slotsUsed(adds);
+        const empty = target ? `Choose ${target} ${target === 1 ? 'card' : 'cards'} from below` : '';
+        const requiredDrops = Math.min(DROP(L, g), before.length);
+        const extra = swaps ? `Swaps ${adds.length}/${need(L, g)}` :
+          requiredDrops ? `Replaced ${drops.length}/${requiredDrops}` : '';
+        return `<section class="chosen g-${g} ${done(L, g) ? 'done' : ''}" data-cg="${g}"><h4>${categoryLabel(g)} <small>Level ${L}</small> <span class="cnt" data-cnt="${g}" aria-label="${count} of ${target}">${count}/${target}</span>${extra ? `<small>${extra}</small>` : ''}</h4>
+          <div class="crow${items.length ? '' : ' awaiting-cards'}">${items.map(o => `<div class="cslot ${o.old ? 'old' : 'new'} ${o.dropped ? 'dropped' : ''}">${img(o.id, '', `data-chz="${g}|${o.id}"`)}${o.old && L > 1 && (g !== 'spells' || DROP(L, g)) ? `<button class="small repl" data-drop="${g}|${o.id}" title="Replace this older card with one of this level's picks">${o.dropped ? '↺ Keep' : '✕ Replace'}</button>` : ''}${!o.old ? `<button class="small rm" data-rm="${g}|${o.id}" title="Remove">✕</button>` : ''}${o.old ? `<span class="lvtag">L${d.add[1][g].includes(o.id) ? 1 : 2}</span>` : ''}</div>`).join('') || `<span class="choose-count">${empty}</span>`}</div></section>`; };
       const poolHtml = g => { const eligible = pool(L, g, !!d.earlier[g] || pool(L, g).length === 0), fl = full(L, g);
         const ids = universalOnly && L === 1 && scr === 'cards' ? eligible.filter(id => universalIds.has(id)) : eligible;
-        return `<div class="pgrp g-${g} ${fl ? 'full' : ''}" data-pg="${g}" style="flex:${Math.max(3, ids.length)} 1 0"><div class="plbl">${CGLBL[g]} <small>L${L}${d.earlier[g] || !pool(L, g).length ? ' + earlier' : ''} · ${ids.length} cards${L === 1 && scr === 'cards' ? ` · ${ids.filter(id => universalIds.has(id)).length} Universal` : ''}</small>${L > 1 ? `<label class="small"><input type="checkbox" data-earlier="${g}" ${d.earlier[g] ? 'checked' : ''}> earlier levels</label>` : ''}</div>
+        return `<div class="pgrp g-${g} ${fl ? 'full' : ''}" data-pg="${g}" style="flex:${Math.max(3, ids.length)} 1 0"><div class="plbl">${categoryLabel(g)} <small>L${L}${d.earlier[g] || !pool(L, g).length ? ' + earlier' : ''} · ${ids.length} cards${L === 1 && scr === 'cards' ? ` · ${ids.filter(id => universalIds.has(id)).length} Universal` : ''}</small>${L > 1 ? `<label class="small"><input type="checkbox" data-earlier="${g}" ${d.earlier[g] ? 'checked' : ''}> earlier levels</label>` : ''}</div>
           <div class="pfan" style="--n:${ids.length}">${ids.map(id => { const on = d.add[L][g].includes(id), heldOld = g !== 'powerups' && held(L - 1, g).includes(id);
             const grey = !on && (fl || heldOld || (g === 'powerups' && copies(L, id) >= MAXC));
             return `<div class="pc ${on ? 'on' : ''} ${grey ? 'grey' : ''}">${img(id, '', `data-pz="${g}|${id}"`)}${CARD[id].textOnly ? '<span class="tonly">text only</span>' : ''}${g === 'powerups' && copies(L, id) ? `<span class="copies">×${copies(L, id)}</span>` : ''}</div>`; }).join('')}</div></div>`; };

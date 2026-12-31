@@ -54,8 +54,6 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 .creator2 .hero-hint{color:#efd4a4}
 .creator2 .cr2 .chosen,.creator2 .cr2 .pgrp{background:#1c110cbd;border:1px solid #88603a;border-radius:7px;padding:7px;box-sizing:border-box}
 .creator2 .cr2 .chosen.done{border-color:#91b46f}
-.creator2 .cr2 .chosen .cnt{margin:4px 0;color:var(--ivory);font-size:13px}
-.creator2 .cr2 .chosen.done .cnt{color:#c6e49b}
 .creator2 .cr2-pool{background:#140d09;border-color:var(--brass);padding-block:9px 12px}
 .creator2 .cr2 .plbl{color:#ffd889}
 .creator2 .cr2 .plbl small{color:#ebd6b6}
@@ -94,3 +92,41 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 .modal.settings-modal{min-width:min(420px,92vw)}
 .modal.settings-modal select{min-width:0}
 .modal.notes textarea{color:#351e0c;background:#fff0cd}
+
+/* Center the deck name independently of the navigation controls. */
+.creator2 .hero-heading{display:grid;grid-template-columns:1fr auto 1fr auto auto;column-gap:8px}
+.creator2 .hero-heading h2{grid-column:1/-1;grid-row:1;text-align:center;letter-spacing:.045em;font-size:clamp(23px,2vw,34px)}
+.creator2 .hero-heading .sp{display:none}
+.creator2 .hero-heading button{grid-row:1;position:relative}
+.creator2 .hero-heading #crBack2{grid-column:4}
+.creator2 .hero-heading #crCancel2{grid-column:5}
+.creator2 .cr2 .hero-hint{font:bold clamp(19px,1.55vw,29px) Georgia,serif;color:var(--honey);padding:10px 16px 18px}
+.creator2 .cr2 .chosen h4{align-items:center;justify-content:center;text-align:center;border-right:1px solid #73512d;padding-right:6px;flex-basis:clamp(102px,7.5vw,132px);font-size:clamp(13px,1vw,17px)}
+.creator2 .cr2 .chosen h4 small{color:#d9bb90;font-weight:400;font-size:12px}
+.creator2 .cr2 .chosen .cnt{display:block;margin:5px 0 0;color:#ff8077;font:bold clamp(24px,2vw,36px)/1.12 Georgia,serif;font-variant-numeric:tabular-nums}
+.creator2 .cr2 .chosen.done .cnt{color:#8ce79a}
+.creator2 .cr2 .crow.awaiting-cards{display:flex;align-content:center;justify-content:center;align-items:center;min-width:0;text-align:center}
+.creator2 .choose-count{padding:0 10px;font-size:clamp(15px,1.1vw,21px);color:#ecd1a4}
+@media(max-width:540px){
+ .creator2 .hero-heading{display:flex;justify-content:center}
+ .creator2 .hero-heading h2{width:100%}
+}
+
+/* Same two border shades as the Studio v23 renderer. */
+.cr2 .g-equipment{--rim:#87453b;--deep:#78382e}
+.cr2 .g-abilities{--rim:#4b753a;--deep:#34592c}
+.cr2 .g-powerups{--rim:#356ba2;--deep:#204977}
+.cr2 .g-spells{--rim:#7747a5;--deep:#57327e}
+.creator2 .cr2 .card-category{
+ display:inline-block;box-sizing:border-box;white-space:nowrap;
+ margin:0;padding:4px 11px;border-radius:999px;border:1px solid var(--rim);
+ background:linear-gradient(var(--rim),var(--deep));box-shadow:inset 0 1px #ffffff40,0 1px 3px #0006;
+ color:#fff9eb;opacity:1;text-shadow:0 1px 2px #0008;
+ font:bold clamp(13px,.95vw,16px)/1.15 Georgia,serif
+}
+.creator2 .cr2 .plbl{margin-bottom:4px}
+@media(max-height:720px){
+ .creator2 .cr2 .chosen h4{gap:1px}
+ .creator2 .cr2 .card-category{padding-block:2px}
+ .creator2 .cr2 .chosen .cnt{margin-top:1px}
+}
