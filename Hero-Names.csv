@@ -1,0 +1,101 @@
+Class,Gender,Race,Option,First name,Title pattern (independent of first name)
+Archer,Male,Elf,1,Aelar,[Name] the Farshot
+Archer,Male,Elf,2,Theren,[Name] the Still
+Archer,Male,Elf,3,Caelith,[Name] Dawnstring
+Archer,Male,Elf,4,Eryndor,[Name] the Keen
+Archer,Male,Elf,5,Vaelis,[Name] Hawkeye
+Archer,Male,Elf,6,Letharion,[Name] of the High Boughs
+Archer,Male,Elf,7,Faelar,[Name] the Windreader
+Archer,Male,Elf,8,Sylas,[Name] Trueflight
+Archer,Male,Elf,9,Oryn,[Name] the Eagle
+Archer,Male,Elf,10,Aerion,[Name] the Silent Arrow
+Assassin,Female,Human,1,Vera,[Name] the Whisper
+Assassin,Female,Human,2,Mara,[Name] Blackveil
+Assassin,Female,Human,3,Sabine,[Name] the Unseen
+Assassin,Female,Human,4,Iris,[Name] Quickblade
+Assassin,Female,Human,5,Nessa,[Name] the Viper
+Assassin,Female,Human,6,Talia,[Name] the Widow
+Assassin,Female,Human,7,Rhea,[Name] of the Red Hand
+Assassin,Female,Human,8,Petra,[Name] the Last Kiss
+Assassin,Female,Human,9,Lyra,[Name] the Faceless
+Assassin,Female,Human,10,Sable,[Name] Nightshade
+Barbarian,Male,Half-giant,1,Torvald,[Name] the Mountain
+Barbarian,Male,Half-giant,2,Bram,[Name] Stonesplitter
+Barbarian,Male,Half-giant,3,Gunnar,[Name] the Unbroken
+Barbarian,Male,Half-giant,4,Hakon,[Name] Thunderhand
+Barbarian,Male,Half-giant,5,Sten,[Name] the Avalanche
+Barbarian,Male,Half-giant,6,Ulf,[Name] the Colossus
+Barbarian,Male,Half-giant,7,Rurik,[Name] Bonebreaker
+Barbarian,Male,Half-giant,8,Magnus,[Name] the Red Fury
+Barbarian,Male,Half-giant,9,Bjorn,[Name] the Tall
+Barbarian,Male,Half-giant,10,Krag,[Name] of the Peaks
+Bard,Male,Halfling,1,Pip,[Name] the Tuneful
+Bard,Male,Halfling,2,Tobin,[Name] Fiddlefoot
+Bard,Male,Halfling,3,Milo,[Name] the Loud
+Bard,Male,Halfling,4,Fenn,[Name] Copperstrings
+Bard,Male,Halfling,5,Bramble,[Name] the Silver Tongue
+Bard,Male,Halfling,6,Albie,[Name] the Merrymaker
+Bard,Male,Halfling,7,Ned,[Name] the Uninvited
+Bard,Male,Halfling,8,Wick,[Name] of the Lucky Penny
+Bard,Male,Halfling,9,Finn,[Name] the Troubadour
+Bard,Male,Halfling,10,Kit,[Name] Twice Encored
+Cleric,Male,Dwarf,1,Borin,Brother [Name]
+Cleric,Male,Dwarf,2,Durn,[Name] Emberbeard
+Cleric,Male,Dwarf,3,Grimrik,[Name] the Steadfast
+Cleric,Male,Dwarf,4,Torren,[Name] Oathkeeper
+Cleric,Male,Dwarf,5,Beldin,[Name] the Mender
+Cleric,Male,Dwarf,6,Orik,[Name] the Hearthkeeper
+Cleric,Male,Dwarf,7,Keld,Father [Name]
+Cleric,Male,Dwarf,8,Dorrin,[Name] of the Deep Halls
+Cleric,Male,Dwarf,9,Thrain,[Name] the Merciful
+Cleric,Male,Dwarf,10,Brom,[Name] the Lantern
+Druid,Female,Human,1,Rowan,[Name] the Wild
+Druid,Female,Human,2,Maeve,[Name] Thornweaver
+Druid,Female,Human,3,Hazel,[Name] the Green
+Druid,Female,Human,4,Briar,[Name] Raincaller
+Druid,Female,Human,5,Ailsa,[Name] of the Grove
+Druid,Female,Human,6,Fiona,[Name] the Stagcaller
+Druid,Female,Human,7,Elowen,[Name] the Rootspeaker
+Druid,Female,Human,8,Maren,[Name] of the Old Oak
+Druid,Female,Human,9,Iona,[Name] the Spring Maiden
+Druid,Female,Human,10,Nora,[Name] the Briar Queen
+Paladin,Male,Human,1,Duncan,Sir [Name]
+Paladin,Male,Human,2,Aldric,[Name] the Bright
+Paladin,Male,Human,3,Roland,Sir [Name] the Bright
+Paladin,Male,Human,4,Edwin,[Name] the Just
+Paladin,Male,Human,5,Gideon,[Name] Dawnward
+Paladin,Male,Human,6,Lucan,[Name] the Radiant
+Paladin,Male,Human,7,Osric,[Name] the Faithful
+Paladin,Male,Human,8,Tristan,[Name] the Oathbound
+Paladin,Male,Human,9,Hector,Sir [Name] the Pure
+Paladin,Male,Human,10,Cedric,[Name] of the First Light
+Ranger,Female,Elf,1,Aelira,[Name] the Huntress
+Ranger,Female,Elf,2,Sylwen,[Name] Mosswalker
+Ranger,Female,Elf,3,Liora,[Name] the Tracker
+Ranger,Female,Elf,4,Seren,[Name] Nightbloom
+Ranger,Female,Elf,5,Nimriel,[Name] of the Glen
+Ranger,Female,Elf,6,Thalia,[Name] the Trailblazer
+Ranger,Female,Elf,7,Elaris,[Name] the Warden
+Ranger,Female,Elf,8,Vaela,[Name] of the Silver Wood
+Ranger,Female,Elf,9,Isilwen,[Name] the Wolf Sister
+Ranger,Female,Elf,10,Naeris,[Name] the Pathfinder
+Warrior,Male,Human,1,Gareth,[Name] the Red
+Warrior,Male,Human,2,Roderick,[Name] Ironhand
+Warrior,Male,Human,3,Brennan,[Name] the Bold
+Warrior,Male,Human,4,Hugh,[Name] Greysteel
+Warrior,Male,Human,5,Edmund,[Name] the Lionheart
+Warrior,Male,Human,6,Conrad,[Name] the Veteran
+Warrior,Male,Human,7,Alaric,[Name] the Bastion
+Warrior,Male,Human,8,Walter,[Name] the Unyielding
+Warrior,Male,Human,9,Reynard,Captain [Name]
+Warrior,Male,Human,10,Hal,[Name] the Kingsguard
+Wizard,Male,Human,1,Aldous,[Name] the Wise
+Wizard,Male,Human,2,Merrick,[Name] Ashmantle
+Wizard,Male,Human,3,Ambrose,[Name] the Seer
+Wizard,Male,Human,4,Silas,[Name] Starwatcher
+Wizard,Male,Human,5,Erasmus,[Name] the Uncertain
+Wizard,Male,Human,6,Corvin,[Name] the Arcane
+Wizard,Male,Human,7,Alistair,[Name] the Spellbinder
+Wizard,Male,Human,8,Orrin,Magister [Name]
+Wizard,Male,Human,9,Tobias,[Name] the Grey
+Wizard,Male,Human,10,Felix,[Name] of the Nine Towers
