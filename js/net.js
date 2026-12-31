@@ -125,10 +125,10 @@ function drawRoom() {
   const mine = nick => nick === me?.nick;
   el.innerHTML = `<h2>🌐 Online table <span class="mpcode">${esc(code)}</span></h2>
     <div class="mplink"><input readonly id="mpLink" value="${esc(joinLink())}"><button class="small" id="mpCopy">Copy link</button></div>
-    <p class="muted small">${MP.role === 'dm' ? 'Send this link (or the code) to your players. They pick a nickname, build heroes and stage them; their heroes appear here and join the battle when you press <b>Join table</b>.' : 'Stage your heroes on the left; everyone at the table sees them here. The DM starts the battle.'}</p>
+    <p class="muted small">${MP.role === 'dm' ? 'Send this link (or the code) to your players. Players choose a nickname and join with their heroes. Select <b>Start Adventure</b> when everyone is ready.' : 'Choose Join beside a hero in the catalog. Everyone at the table sees your party here. The DM starts the battle.'}</p>
     <div class="mpmembers" id="mpMembers">${R.members.map(m => `<div class="mpm ${m.online ? 'on' : 'off'} ${m.role}" data-nick="${esc(m.nick)}">
       <div class="mpm-head"><span class="dot" title="${m.online ? 'online' : 'offline'}"></span><b>${esc(m.nick)}</b>${m.role === 'dm' ? ' <span class="tagdm">DM</span>' : ''}${mine(m.nick) ? ' <span class="muted small">(you)</span>' : ''}</div>
-      <div class="mpm-heroes">${(m.role === 'dm' && mine(m.nick) ? localStaged() : mine(m.nick) && MP.remote ? localStaged() : chars(m.nick)).map(c => `<div class="mph" data-hero="${esc(c.name)}" title="L${c.level} ${esc(c.style)}">${CARD[c.classCard] ? `<img src="${CARD[c.classCard].img}" alt="">` : ''}<span><b>${esc(c.name)}</b><br><small>L${c.level} ${esc(c.style)}${c.control === 'npc' ? ' · NPC' : ''}</small></span></div>`).join('') || '<span class="muted small">no hero staged yet</span>'}</div></div>`).join('')}</div>`;
+      <div class="mpm-heroes">${(m.role === 'dm' && mine(m.nick) ? localStaged() : mine(m.nick) && MP.remote ? localStaged() : chars(m.nick)).map(c => `<div class="mph" data-hero="${esc(c.name)}" title="L${c.level} ${esc(c.style)}">${CARD[c.classCard] ? `<img src="${CARD[c.classCard].img}" alt="">` : ''}<span><b>${esc(c.name)}</b><br><small>L${c.level} ${esc(c.style)}${c.control === 'npc' ? ' · NPC' : ''}</small></span></div>`).join('') || '<span class="muted small">No hero seated yet</span>'}</div></div>`).join('')}</div>`;
   if (MP.role === 'dm') { el.querySelector('.mplink').insertAdjacentHTML('afterend', hostAllowBox()); wireAllow(el); }
   $('#mpCopy', el).onclick = () => { const i = $('#mpLink', el); i.select(); navigator.clipboard?.writeText(i.value).catch(() => {}); M().toast('Join link copied.'); };
 }
@@ -149,7 +149,7 @@ function syncJoinBtn() {
   const b = $('#joinTable'); if (!b) return;
   const n = localStaged().length + remoteChars().length;
   b.disabled = !n || n > window.CONFIG.maxHeroes;
-  b.textContent = n > window.CONFIG.maxHeroes ? 'Remove extra heroes to start' : n ? `⚔ Join table (${n} hero${n > 1 ? 'es' : ''} + DM)` : '⚔ Join table';
+  b.textContent = n > window.CONFIG.maxHeroes ? 'Remove extra heroes to start' : n ? `Start Adventure (${n} hero${n > 1 ? 'es' : ''} + DM)` : 'Start Adventure';
 }
 
 // ---------- DM: send the game to the players (each sees only their own cards) ----------

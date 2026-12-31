@@ -32,7 +32,7 @@ function narrBtn() {
   if (!b) { b = document.createElement('button'); b.id = 'narrToggle'; b.className = 'small narr-toggle';
     b.onclick = () => { const S = SET(); S.narrator = !S.narrator; save(); applySettings(); if (!S.narrator) window.NARR?.stop?.(); toast(S.narrator ? 'Narrator voice on (only on this device).' : 'Narrator voice off (only on this device). Captions still show.'); };
     document.body.appendChild(b); }
-  const on = !!SET().narrator; b.textContent = on ? '🔊 Narrator: On' : '🔇 Narrator: Off'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  const on = !!SET().narrator; b.textContent = on ? 'Narrator: On' : 'Narrator: Off'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   b.title = 'Turn the narrator voice on or off for you only (saved in this browser). Captions always show.';
 }
 function applySettings() {
@@ -401,7 +401,7 @@ function showStart() {
     <label>Who's playing?</label>
     <div class="row"><select id="pickPlayer"><option value="">— pick a player —</option>${store.players.map(p => `<option ${p === store.current ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
     <div class="row"><input id="newPlayer" placeholder="…or type a new player name" maxlength="24"></div>
-    <button id="join" class="primary big">Join the table</button>
+    <button id="join" class="primary big">Enter the Tavern</button>
     <p class="muted small">Names are saved in this browser only. No passwords.</p>
   </div></div>`;
   $('#join').onclick = () => {
@@ -418,7 +418,7 @@ function showStart() {
 // =====================================================================
 // Chair centers in the original 1672 x 941 illustration, clockwise from noon.
 // Cosmetic only: never shuffle the actual party or affect combat dice.
-const chairs = [[835,345],[976,419],[976,593],[835,667],[694,593],[694,419]];
+const chairs = [[835,284],[987,364],[987,537],[835,620],[679,537],[679,364]];
 function drawTavern() {
   const board = $('#tavernSeats');
   if (!board) return;
@@ -435,6 +435,17 @@ function drawTavern() {
       if (!free.length) break;
       seats[free[Math.floor(Math.random() * free.length)]] = id;
     }
+    // Keep one occupied chair fixed. This also covers departures and older saves.
+    if (party.size === 2) {
+      const occupied = seats.map((v,i)=>v ? i : -1).filter(i=>i>=0);
+      const anchor = occupied.find(i => old?.[i] === seats[i]) ?? occupied[0];
+      const other = occupied.find(i => i !== anchor);
+      const across = (anchor + 3) % chairs.length;
+      if (other !== across) {
+        seats[across] = seats[other];
+        seats[other] = null;
+      }
+    }
     if (JSON.stringify(seats) !== JSON.stringify(old)) {
       if (MP.active) MP.placeChairs(seats);
       else { store.tavernChairs = seats; save(); }
@@ -449,18 +460,41 @@ function drawTavern() {
   board.innerHTML = chairs.map(([x,y],i) => {
     const c = party.get(seats[i]);
     const style = `left:${100*x/1672}%;top:${100*y/941}%`;
-    if (!c) return `<button class="chair vacant" style="${style}" aria-label="Choose a hero to stage" title="Choose a hero from the catalog" ${full ? 'disabled' : ''}>+</button>`;
+    if (!c) return `<button class="chair vacant" style="${style}" aria-label="Join the table" title="Choose a hero to join the table" ${full ? 'disabled' : ''}>+</button>`;
     const art = CARD[c.classCard] && heroPortrait(c.classCard);
     return `<span class="chair occupied" style="${style}" title="${esc(c.name)} · ${esc(c.style)} · ${esc(c.remoteOf || c.owner || '')}">
       ${art ? `<i style="background-image:url(&quot;${esc(art)}&quot;)"></i>` : esc(c.name.slice(0,1))}
       <b>${esc(c.name)}</b></span>`;
   }).join('');
-  $$('.vacant',board).forEach(btn => btn.onclick = () => {
-    const choice = $('[data-stage]:not(:disabled)') || $('#create');
-    choice.focus();
-    choice.scrollIntoView({block:'nearest'});
-    toast(choice.id === 'create' ? 'Create a hero to join the party.' : 'Choose Stage in the catalog to take a random open seat.');
+  $$('.vacant',board).forEach(btn => btn.onclick = choosePartyHero);
+}
+function choosePartyHero() {
+  const available = store.characters.filter(c=>isPlayable(c.style) && !store.seats.includes(c.id));
+  const picker = document.createElement('dialog');
+  picker.className = 'party-picker';
+  picker.setAttribute('aria-labelledby','partyHeading');
+  picker.innerHTML = `<h2 id="partyHeading">Join the Table</h2>
+    <p>${available.length ? 'Choose a hero to take an open seat.' : store.seats.length ?
+      'All your available heroes are seated. Create another hero to join the party.' :
+      'Create a hero to take your first seat at the table.'}</p>
+    <div class="party-choices">${available.map((c,index)=>`
+      <button data-choose="${index}"><img alt="" src="${esc(heroPortrait(c.classCard))}">
+      <span><b>${esc(c.name)}</b><small>Level ${c.level} · ${esc(c.style)} · ${esc(c.owner)}</small></span>
+      <strong>Join</strong></button>`).join('')}</div>
+    <footer><button data-cancel>Cancel</button><button class="primary" data-new>Create Character</button></footer>`;
+  document.body.append(picker);
+  picker.onclose = () => picker.remove();
+  $('[data-cancel]',picker).onclick = () => picker.close();
+  $('[data-new]',picker).onclick = () => { picker.close(); $('#create')?.click(); };
+  $$('[data-choose]',picker).forEach(btn => btn.onclick = () => {
+    const hero = available[Number(btn.dataset.choose)];
+    const join = $$('[data-stage]').find(b => b.dataset.stage === hero.id);
+    picker.close();
+    if (!join || join.disabled) return toast('That seat is no longer available.');
+    join.click();
   });
+  picker.showModal();
+  if (!available.length) $('[data-new]',picker).focus();
 }
 // Encounter art belongs in the DM preview and encounter builder.
 function lobbyBg() {
@@ -484,27 +518,27 @@ function showLobby(flashId) {
   const lvl = Math.max(1, ...staged.map(c => c.level)), PI = partyInfo();
   const ctl = c => c.control === 'npc' ? 'npc' : 'user';
   const catalog = store.characters.map(c => { const on = store.seats.includes(c.id), ok = isPlayable(c.style);
-    return `<div class="cat-tile ${on ? 'staged' : ''} ${flashId === c.id ? 'flash' : ''}" data-char="${c.id}" draggable="${ok && !on}" title="${ok ? (on ? 'In the Staging Area' : 'Drag me into the Staging Area') : 'This deck is not playable yet'}">
+    return `<div class="cat-tile ${on ? 'staged' : ''} ${flashId === c.id ? 'flash' : ''}" data-char="${c.id}" draggable="${ok && !on}" title="${ok ? (on ? 'At the table' : 'Drag to the table or choose Join') : 'This deck is not playable yet'}">
       ${CARD[c.classCard] ? cardImg(c.classCard) : ''}
       <div class="cat-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)} · ${esc(c.type || typeOfStyle(c.style))}</div><div class="muted small">by ${esc(c.owner)}</div>
-        ${on ? '<div class="stagedtag">✓ Seated</div>' : ''}</div>
-      <div class="cat-btns"><button class="small" data-stage="${c.id}" ${ok && !on && !(C.maxHeroes && staged.length >= C.maxHeroes) ? '' : 'disabled'}>Stage →</button><button class="small" data-edit="${c.id}">✎ Edit</button><button class="small danger" data-delc="${c.id}">🗑 Delete</button></div>
+        ${on ? '<div class="stagedtag">Seated</div>' : ''}</div>
+      <div class="cat-btns"><button class="small" data-stage="${c.id}" ${ok && !on && !(C.maxHeroes && staged.length >= C.maxHeroes) ? '' : 'disabled'}>Join</button><button class="small" data-edit="${c.id}">Edit</button><button class="small danger" data-delc="${c.id}">Delete</button></div>
     </div>`; }).join('');
-  const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to unstage">
+  const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to leave the table">
       ${CARD[c.classCard] ? `<img class="cardimg" data-zoom="${esc(c.classCard)}" src="${esc(heroPortrait(c.classCard))}" alt="${esc(c.style)}">` : ''}
       <div class="stg-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)}</div>
-        <div class="toggle small ctl"><button data-ctl="${c.id}|user" class="${ctl(c) === 'user' ? 'on' : ''}" title="You play this hero's turns">Me</button><button data-ctl="${c.id}|npc" class="${ctl(c) === 'npc' ? 'on' : ''}" title="The computer plays this hero">NPC</button></div></div>
-      <button class="unstage" data-unstage="${c.id}" title="Remove from staging">✕</button></div>`).join('');
+        <div class="toggle ctl"><button data-ctl="${c.id}|user" aria-pressed="${ctl(c) === 'user'}" class="${ctl(c) === 'user' ? 'on' : ''}" title="You control this hero">Me</button><button data-ctl="${c.id}|npc" aria-pressed="${ctl(c) === 'npc'}" class="${ctl(c) === 'npc' ? 'on' : ''}" title="An AI controls this hero.">NPC</button></div></div>
+      <button class="unstage" data-unstage="${c.id}" title="Leave the table">Leave Table</button></div>`).join('');
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><i title="${esc(C.version)}">The Tavern</i><span>Signed in as <b>${esc(store.current)}</b></span><button id="signout">Switch player</button></header>
   <div class="lobby-grid three">
     <section class="panel catpanel" id="catalog"><h2>Character Catalog <small>${store.characters.length}</small></h2>
-      <button id="create">＋ Create character</button>
+      <button id="create">Create Character</button>
       <div class="catalog">${catalog}</div><div id="charView"></div>
     </section>
     <main class="inn">
       <div class="room"><div id="tavernSeats" aria-label="Tavern party table"></div></div>
-      <section class="stagepanel"><h2>Staging Area <small id="stageCount"></small></h2>
-        <div class="dropzone ${staged.length ? '' : 'empty'}" id="staging">${stagedHtml || '<p class="drophint">Drag a hero here or select Stage in the catalog.</p>'}</div>
+      <section class="stagepanel"><h2>Adventure Party <small id="stageCount"></small></h2>
+        <div class="dropzone ${staged.length ? '' : 'empty'}" id="staging">${stagedHtml || '<p class="drophint">Choose a + at the table, drag a hero here, or select Join in the catalog.</p>'}</div>
       </section>
     </main>
     <section class="panel dmpanel"><h2>DM Panel</h2>
@@ -514,16 +548,16 @@ function showLobby(flashId) {
       <div class="toggle" id="encToggle"><button data-enc="random" class="${store.encMode !== 'custom' ? 'on' : ''}">Random</button><button data-enc="custom" class="${store.encMode === 'custom' ? 'on' : ''}">DM's encounter</button></div>
       ${store.encMode === 'custom' ? `<div class="enc-sum">${encSummary(staged.length, lvl)}</div>`
         : `<select id="poolSel">${Object.keys(C.encounterPools).map(p => `<option ${p === store.pool ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>`}
-      <button id="dmSetup">🐉 DM setup: pick creatures</button>
+      <button id="dmSetup">Choose Creatures</button>
       <label>Who runs the monsters?</label>
       <div class="toggle" id="dmToggle"><button data-dm="auto" class="${store.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${store.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
-      <button id="joinTable" class="primary big everyone" ${staged.length ? '' : 'disabled title="Stage at least one character first"'}>⚔ Join table${staged.length ? ` (${staged.length} hero${staged.length > 1 ? 'es' : ''} + DM)` : ''}</button>
+      <button id="joinTable" class="primary big everyone" ${staged.length ? '' : 'disabled title="Have a hero join the table first"'}>Start Adventure${staged.length ? ` (${staged.length} hero${staged.length > 1 ? 'es' : ''} + DM)` : ''}</button>
     </section>
   </div>`;
   lobbyBg();
   MP.drawTavern = drawTavern;
   drawTavern();
-  const stage = id => { if (C.maxHeroes && store.seats.length + (MP.extraChars?.().length || 0) >= C.maxHeroes && !store.seats.includes(id)) { toast(`The Staging Area is full: up to ${C.maxHeroes} characters.`); showLobby(); return; }
+  const stage = id => { if (C.maxHeroes && store.seats.length + (MP.extraChars?.().length || 0) >= C.maxHeroes && !store.seats.includes(id)) { toast(`The table is full. Maximum of ${C.maxHeroes} characters.`); showLobby(); return; }
     if (!store.seats.includes(id) && isPlayable(store.characters.find(c => c.id === id)?.style)) { store.seats.push(id); save(); } showLobby(); };
   const unstage = id => { store.seats = store.seats.filter(x => x !== id); save(); showLobby(); };
   $('#signout').onclick = showStart;
@@ -532,7 +566,7 @@ function showLobby(flashId) {
   $$('[data-unstage]').forEach(b => b.onclick = () => unstage(b.dataset.unstage));
   $$('[data-edit]').forEach(b => b.onclick = () => openCreator(store.characters.find(c => c.id === b.dataset.edit)));
   $$('[data-ctl]').forEach(b => b.onclick = () => { const [id, v] = b.dataset.ctl.split('|'); const c = store.characters.find(x => x.id === id); c.control = v; save(); showLobby(); });
-  // drag and drop: catalog tile -> Staging Area; staged tile -> back to the catalog
+  // drag and drop: catalog tile -> Adventure Party; staged tile -> back to the catalog
   $$('[draggable="true"][data-char]').forEach(el => el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', (el.classList.contains('stg') ? 'out:' : 'in:') + el.dataset.char); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); }));
   const zone = (el, prefix, fn) => { el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); }); el.addEventListener('dragleave', () => el.classList.remove('over'));
     el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith(prefix)) fn(v.slice(prefix.length)); }); };
@@ -609,7 +643,7 @@ function showDmSetup() {
   const pct = P.budget ? Math.min(100, ep / P.budget * 100) : (ep ? 100 : 0);
   const saved = Object.keys(store.savedEncounters).sort();
   const num = {};
-  app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span>DM setup · signed in as <b>${esc(store.current)}</b></span><button id="dmBack">← Waiting room</button></header>
+  app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span>DM setup · signed in as <b>${esc(store.current)}</b></span><button id="dmBack">‹ Tavern</button></header>
   <div class="dm-grid">
     <section class="panel parchment roster"><h2>Creatures <span class="muted small">Level 1-3 NPCs (Core Stats sheet)</span></h2>
       <div class="lvtabs" id="lvTabs">${(DM_MAXL === 1 ? [1] : ['all', 1, 2, 3]).map(v => `<button class="small ${String(lvTab) === String(v) ? 'on' : ''}" data-lv="${v}">${v === 'all' ? 'All levels' : 'Level ' + v} <span class="muted">${v === 'all' ? window.MONSTERS_L1.length : window.MONSTERS_L1.filter(m => (m.level || 1) === v).length}</span></button>`).join('')}</div>
@@ -628,9 +662,9 @@ function showDmSetup() {
     <section class="panel parchment encpanel"><h2>This encounter</h2>
       <div class="epmeter ${over > 0 ? 'over' : ''}" id="epMeter"><div class="bar"><i style="width:${pct}%"></i></div>
         <div><b id="epSpent">${ep}</b> / <b id="epBudget">${P.budget}</b> EP <span class="muted small">(budget = ${P.n} PCs × (Level ${P.lvl} + ${C.epBudgetLevelAdd ?? 2}))</span></div>
-        ${over > 0 ? `<div class="warn" id="epWarn">⚠ Over budget by ${over} EP. Allowed: this will be a harder fight.</div>` : P.n ? '' : '<div class="muted small">Stage heroes in the waiting room to set the budget.</div>'}
+        ${over > 0 ? `<div class="warn" id="epWarn">⚠ Over budget by ${over} EP. Allowed: this will be a harder fight.</div>` : P.n ? '' : '<div class="muted small">Have heroes join the table to set the budget.</div>'}
         ${warns.map(x => `<div class="warn small encwarn">⚠ ${esc(x)}</div>`).join('')}
-        <div class="muted small">Prices: Level ${P.lvl} party; lower-level NPCs cost +${C.npcPricing?.levelGapEp ?? 1} EP per level below (Malcom, OPEN).</div></div>
+        <div class="muted small">Prices: Level ${P.lvl} party; lower-level NPCs cost +${C.npcPricing?.levelGapEp ?? 1} EP per level below.</div></div>
       <div class="btnrow"><button id="encRandom">🎲 Random encounter</button><button id="encClear" class="danger" ${items.length ? '' : 'disabled'}>Clear</button></div>
       <label class="small muted">Random encounters use the pool: <select id="dmPool">${Object.keys(C.encounterPools).map(p => `<option ${p === store.pool ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
       <div class="enclist">${items.length ? items.map((it, i) => { num[it.kind] = (num[it.kind] || 0) + 1; const m = MON[it.kind];
@@ -642,7 +676,7 @@ function showDmSetup() {
       <div class="row"><input id="encName" placeholder="Name this encounter" maxlength="40"><button id="encSave" ${items.length ? '' : 'disabled'}>💾 Save encounter</button></div>
       ${saved.length ? `<div class="row"><select id="encLoadSel">${saved.map(n => `<option>${esc(n)}</option>`).join('')}</select><button id="encLoad">Load</button><button id="encDelSaved" class="danger">Delete</button></div>` : '<p class="muted small">No saved encounters yet.</p>'}
       <button id="encUse" class="primary big" ${items.length && P.n ? '' : 'disabled'}>Use this encounter → game table</button>
-      ${P.n ? '' : '<div class="muted small">Stage at least one hero to play.</div>'}
+      ${P.n ? '' : '<div class="muted small">Have a hero join the table to play.</div>'}
     </section>
   </div>`;
   const commit = () => { save(); showDmSetup(); };
@@ -705,7 +739,7 @@ function openCreatorLegacy(edit) {   // pre-v1.12 step creator: only for the old
         ${S.k === 'powerups' ? `<span class="muted" id="copyRule"> · You may take the same power-up more than once: up to <b>${copiesMax(d.level)}</b> copies of a card at Level ${d.level} (user rule). Click a card to add a copy, − to remove one.</span>` : ''}
         ${S.k === 'spells' ? '<span class="muted"> · Spells are picked, not drawn: cast one, it flips face down, and it flips back up at the start of your next turn.</span>' : ''}
         ${C.statCap[d.level] != null && (S.k === 'equipment' || S.k === 'abilities') ? `<span class="muted"> · Level 1 cap: Equipment + Abilities add at most +${C.statCap[d.level]} to any stat.</span>` : ''}</div>
-        <div class="pick-grid">${list.map(c => `<div class="pick ${sel.includes(c.id) ? 'on' : ''}" data-pick="${c.id}">${S.k === 'powerups' && sel.includes(c.id) ? `<span class="copies" data-copies="${sel.filter(x => x === c.id).length}">×${sel.filter(x => x === c.id).length}</span><button class="pminus" data-pminus="${c.id}" title="Remove one copy">−</button>` : ''}<img src="${c.img}" alt="${esc(c.name)}" title="${esc(c.name)}: ${esc(c.text)}">${c.textOnly ? '<span class="tonly" title="Text only: the site does not run this card yet. You can still pick it and play it by hand.">text only</span>' : ''}<button class="zoombtn" data-zoom="${c.id}" title="View larger">🔍</button>${c.level > 1 ? `<span class="lvl">L${c.level}</span>` : ''}${isOnce(c.id) && S.k === 'spells' ? '<span class="once">1/fight</span>' : ''}</div>`).join('')}</div>`;
+        <div class="pick-grid">${list.map(c => `<div class="pick ${sel.includes(c.id) ? 'on' : ''}" data-pick="${c.id}">${S.k === 'powerups' && sel.includes(c.id) ? `<span class="copies" data-copies="${sel.filter(x => x === c.id).length}">×${sel.filter(x => x === c.id).length}</span><button class="pminus" data-pminus="${c.id}" title="Remove one copy">−</button>` : ''}<img src="${c.img}" alt="${esc(c.name)}" title="${esc(c.name)}: ${esc(c.text)}">${c.textOnly ? '<span class="tonly" title="Text only: the site does not run this card yet. You can still pick it and play it by hand.">text only</span>' : ''}<button class="zoombtn" data-zoom="${c.id}" title="View larger">View</button>${c.level > 1 ? `<span class="lvl">L${c.level}</span>` : ''}${isOnce(c.id) && S.k === 'spells' ? '<span class="once">1/fight</span>' : ''}</div>`).join('')}</div>`;
       ok = sel.length === need && cap.ok;
       if (sel.length !== need) msg = `Pick ${need - sel.length > 0 ? need - sel.length + ' more' : sel.length - need + ' fewer'}.`;
       if (!cap.ok) msg = `Stat cap: ${cap.over.map(k => STATN[k] + ' +' + cap.totals[k]).join(', ')} is over +${cap.cap}. Swap a card.`;
@@ -977,7 +1011,7 @@ function openCreator(edit) {
     const top = (title, back) => `<div class="cr2-head"><h2>${title}</h2><span class="sp"></span>${back ? `<button id="crBack2">‹ Back</button>` : ''}<button id="crCancel2">Cancel</button></div>`;
     if (d.screen === 'deck') {
       root.innerHTML = top(edit ? 'Edit ' + esc(edit.name) : 'Create character — choose your deck', false) + `<div class="decks">${C.playableTypes.map(t => `
-        <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" title="${t} deck"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">✦ ⚔ ✦</span><span class="dbsub">Adventures Inc</span></div>
+        <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" title="${t} deck"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">◆</span><span class="dbsub">Adventures Inc</span></div>
           <img src="${IMGV(C.deckBacks?.[t] || `img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()"></button>`).join('')}</div>`;
     } else if (d.screen === 'hero') {
       root.innerHTML = top(`${d.type} — choose your hero card`, true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<button type="button" class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}" aria-label="Preview ${esc(s)}">${img(id, 'hero')}</button>`; }).join('')}</div>
@@ -1014,7 +1048,7 @@ function openCreator(edit) {
                 <option value="" disabled>Choose a name</option>
                 ${(window.HERO_NAMES?.[d.style]?.names || []).map(n => `<option>${esc(n)}</option>`).join('')}
               </select></label>
-              <button type="button" id="crRoll" title="Roll another name" aria-label="Roll another name">⚄</button>
+              <button type="button" id="crRoll" title="Roll another name" aria-label="Roll another name">Roll</button>
             </div>
             <select id="crTitle" aria-label="Optional class title"><option value="">No title</option></select>
             <div class="crstats">${Object.keys(base).map(k => `<span data-stat="${k}">${STATN[k]} <b>${base[k] + bon[k]}</b></span>`).join('')}</div></div>
@@ -1077,7 +1111,7 @@ function openCreator(edit) {
     if (edit) { const c = store.characters.find(x => x.id === edit.id); Object.assign(c, fields, { edited: new Date().toISOString() }); id = c.id; }
     else { id = uid(); store.characters.push({ id, owner: store.current, ...fields, created: new Date().toISOString() }); }
     save(); close(); showLobby(id);
-    toast(edit ? `Saved changes to ${name}.` : `${name} added to the Character Catalog: drag it into the Staging Area.`);
+    toast(edit ? `Saved changes to ${name}.` : `${name} is ready. Select Join to take a seat.`);
   }
   render();
 }
@@ -5147,7 +5181,7 @@ const fxList = u => { const l = u.fx.filter(f => !f.hidden && !f.markedBy); retu
 function heroPanel(h, extra = '') {
   const cur = current() === h, open = cur || UI.open.has(h.id) || extra.includes('solo'), mine = isMine(viewer(), h);
   return `<div class="hero-panel parchment ${extra} ${cur ? 'active' : ''} ${mine ? 'mine' : ''} ${isOwnedByMe(h) ? 'owned' : ''} ${open ? 'expanded' : 'collapsed'} ${h.life <= 0 ? 'down' : ''} ${h.dead ? 'dead' : isDownHero(h) ? 'dying' : ''}" data-unit="${h.id}">
-    <div class="hp-head" title="${cur ? 'Active hero' : open ? 'Click to collapse' : 'Click to expand'}">${cardImg(h.classCard, 'cls')}<div class="hp-title"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(h.name)}</b> <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Who plays this hero: you or the computer">${h.control === 'npc' ? '🤖 NPC' : '🎮 Me'}</button><div class="muted small">L${h.level} ${esc(h.style)} · ${esc(h.owner)}${h.initRoll != null ? ` · Init ${h.initRoll}` : ''} · <span class="lifetxt">❤ ${h.life}/${h.maxLife}</span></div>${lifeBar(h)}</div>${lifeBtns(h)}${reactionBoxHtml(h)}</div>
+    <div class="hp-head" title="${cur ? 'Active hero' : open ? 'Click to collapse' : 'Click to expand'}">${cardImg(h.classCard, 'cls')}<div class="hp-title"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(h.name)}</b> <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="${h.control === 'npc' ? 'An AI controls this hero.' : 'You control this hero'}" >${h.control === 'npc' ? 'NPC' : 'Me'}</button><div class="muted small">L${h.level} ${esc(h.style)} · ${esc(h.owner)}${h.initRoll != null ? ` · Init ${h.initRoll}` : ''} · <span class="lifetxt">❤ ${h.life}/${h.maxLife}</span></div>${lifeBar(h)}</div>${lifeBtns(h)}${reactionBoxHtml(h)}</div>
     <div class="badges hp-status">${statusBadges(h)}</div>
     <div class="hp-body">
     ${statChips(h)}${fxList(h)}
@@ -5198,7 +5232,7 @@ function monsterRow(m, mode = '') {
 function actionDock() {
   const u = current();
   if (G.over) return `<div class="dock-msg"><h2>${G.over === 'win' ? '🏆 Victory!' : '💀 Defeat'}</h2><p>Battle ended in round ${G.round}.</p>
-    <button id="rematch" class="primary">${G.enc?.custom ? 'Rematch (same encounter)' : 'Rematch (new monsters)'}</button> <button id="toDmSetup">DM setup</button> <button id="toLobby">Back to the waiting room</button></div>`;
+    <button id="rematch" class="primary">${G.enc?.custom ? 'Rematch (same encounter)' : 'Rematch (new monsters)'}</button> <button id="toDmSetup">DM setup</button> <button id="toLobby">Return to the Tavern</button></div>`;
   if (G.phase === 'setup') return `<div class="dock-msg"><h3>Set up the battle</h3><p>Drag hero and monster tokens where you want them (they snap to the hexes). Anyone can move any token now.</p>
     <p class="muted small">${G.enc?.custom ? `DM's encounter: ${G.enc.ep}/${G.enc.budget} EP${G.enc.ep > G.enc.budget ? ' <span class="warn" style="display:inline">(over budget, harder fight)</span>' : ''}.` : `Random encounter: ${G.enc.ep}/${G.enc.budget} EP.`}</p>
     <button id="startBattle" class="primary big">⚔ Start Battle (roll initiative)</button> <button id="toDmSetup">← DM setup</button></div>`;
@@ -5403,7 +5437,7 @@ function heroTray(h) {
   return `<div class="tray-in hero lay-${lay}" data-h="${h.id}">
     ${pileHtml(h, 'equip', 'Equipment', h.cards.equipment, act, wOk)}
     ${pileHtml(h, 'abil', 'Abilities', h.cards.abilities, act, () => false)}
-    <div class="pgroup pu ${h.hand.some(id => act.has(id)) ? '' : 'dim'}" data-tcat="hand" data-h="${h.id}"><div class="plbl">Power-ups <span>${h.hand.length}/${h.picks.slots}</span> <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Browse your power-ups and spells as large cards">🔍</button></div>
+    <div class="pgroup pu ${h.hand.some(id => act.has(id)) ? '' : 'dim'}" data-tcat="hand" data-h="${h.id}"><div class="plbl">Power-ups <span>${h.hand.length}/${h.picks.slots}</span> <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Browse your power-ups and spells as large cards">View</button></div>
       <div class="pu-row"><div class="pdeck" data-tcat="deck" data-h="${h.id}" ${C.deckBacks?.[h.type] ? `style="background:url(${IMGV(C.deckBacks[h.type])}) center/100% 100% no-repeat"` : ''} title="Draw deck: ${h.deck.length} cards face down (click: see them A–Z, order hidden)"><span>${h.deck.length}</span></div>
       <div class="fan" style="${fanStyle(h.hand.length)}">${hand || '<span class="muted small empty">no power-ups drawn</span>'}</div>
       <span class="pdisc small" data-tcat="discard" data-h="${h.id}" title="Discard pile">Discard ${h.discard.length}</span></div></div>
@@ -5615,8 +5649,8 @@ function renderTable() {
     : cu.control === 'npc' ? `<span class="whose npc" id="whose">🤖 ${esc(cu.name)} (NPC hero) is acting</span>` : `<span class="whose me" id="whose">🎮 ${esc(cu.name)}'s turn — your move</span>`;
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span class="round">${G.phase === 'battle' ? 'Round ' + G.round : 'Setup'}</span>${whose}${viewSelHtml(v)}<span class="tb-gap"></span>
     <button id="undo" class="small" ${!UNDO.stack.length || G.busy || G.aiTurn || G.phase !== 'battle' ? 'disabled' : ''} title="Undo the last action (Ctrl+Z / Cmd+Z). ${UNDO.stack.length ? 'Last: ' + esc(UNDO.stack[UNDO.stack.length - 1].label) : 'Nothing to undo yet'}">↶ Undo${UNDO.stack.length ? ` (${UNDO.stack.length})` : ''}</button>
-    <button id="settingsBtn" class="small" title="Table settings: action speed, narrator, voice, volume">⚙ Settings</button>
-    <button id="freeMove" class="small ${G.freeMove ? 'on-warn' : ''}" title="Override: drag any token anywhere and ignore range limits">${G.freeMove ? '🔓 Free move ON' : '🔒 Rules: move & range'}</button>
+    <button id="settingsBtn" class="small" title="Table settings: action speed, narrator, voice, volume">Settings</button>
+    <button id="freeMove" class="small ${G.freeMove ? 'on-warn' : ''}" title="Override: drag any token anywhere and ignore range limits">${G.freeMove ? '🔓 Free move ON' : 'Rules: move & range'}</button>
     <div class="toggle small" id="dmToggle"><button data-dm="auto" class="${G.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${G.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
     <button id="leave">Leave table</button></header>
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
