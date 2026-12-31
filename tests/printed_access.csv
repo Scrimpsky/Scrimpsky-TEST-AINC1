@@ -1,0 +1,231 @@
+id,category,access,level
+FTR-PWR-11,powerups,Fighter,1
+WAR-EQP-01,equipment,Fighter / Hybrid,1
+RNG-EQP-03,equipment,Barbarian / Ranger,1
+ARC-EQP-02,equipment,Archer,1
+D2-UNI-EQP-04,equipment,Universal,1
+WAR-EQP-04,equipment,Fighter / Hybrid,1
+D2-UNI-EQP-06,equipment,Universal,1
+D2-UNI-EQP-07,equipment,Universal,1
+WAR-EQP-06,equipment,Warrior,1
+WAR-EQP-08,equipment,Universal,1
+WAR-EQP-13,equipment,Fighter / Hybrid,1
+D2-UNI-EQP-11,equipment,Universal,1
+D2-UNI-EQP-12,equipment,Universal,1
+WIZ-ABL-05,abilities,Caster / Hybrid,1
+WAR-ABL-03,abilities,Warrior,1
+D2-UNI-ABL-03,abilities,Universal,1
+D2-UNI-ABL-04,abilities,Universal,1
+D2-UNI-ABL-05,abilities,Universal,1
+WAR-ABL-11,abilities,Fighter,1
+D2-UNI-ABL-07,abilities,Universal,1
+D2-UNI-ABL-08,abilities,Universal,1
+WAR-PWR-04,powerups,Fighter / Hybrid,1
+FTR-PWR-02,powerups,Fighter,1
+FTR-PWR-08,powerups,Fighter,1
+ARC-PWR-06,powerups,Fighter / Hybrid,1
+FTR-PWR-04,powerups,Fighter / Hybrid,1
+WAR-PWR-09,powerups,Fighter / Caster,1
+D2-UNI-PWR-07,powerups,Universal,1
+D2-UNI-PWR-08,powerups,Universal,1
+D2-UNI-PWR-09,powerups,Universal,1
+D2-UNI-PWR-10,powerups,Universal,1
+D2-UNI-PWR-11,powerups,Universal,1
+D2-UNI-PWR-12,powerups,Universal,1
+WAR-EQP-14,equipment,Fighter / Hybrid,1
+WAR-EQP-05,equipment,Warrior / Hybrid,1
+D2-WAR-EQP-03,equipment,Warrior,1
+WAR-ABL-04,abilities,Warrior / Hybrid,1
+WAR-ABL-02,abilities,Fighter / Hybrid,1
+D2-WAR-ABL-03,abilities,Warrior,1
+FTR-PWR-05,powerups,Fighter,1
+FTR-PWR-03,powerups,Fighter / Hybrid,1
+FTR-PWR-09,powerups,Fighter,1
+FTR-PWR-10,powerups,Fighter / Hybrid,1
+WAR-PWR-15,powerups,Warrior / Hybrid,1
+D2-SET-EQP-01,equipment,Warrior / Paladin / Cleric,2
+L1X-001,equipment,Universal,1
+L1X-002,equipment,Universal,1
+L1X-007,abilities,Universal,1
+L1X-008,abilities,Universal,1
+L1X-012,abilities,Fighter,1
+L1X-013,abilities,Fighter,1
+L1X-015,powerups,Universal,1
+L1X-016,powerups,Universal,1
+L1X-017,powerups,Universal,1
+WAR-ABL-01,abilities,Fighter,1
+WAR-EQP-02,equipment,Barbarian / Hybrid,1
+D2-BAR-EQP-02,equipment,Barbarian,1
+D2-BAR-EQP-03,equipment,Barbarian,1
+D2-BAR-ABL-01,abilities,Barbarian,1
+D2-BAR-ABL-02,abilities,Barbarian,1
+D2-BAR-ABL-03,abilities,Barbarian,1
+WAR-PWR-16,powerups,Warrior / Hybrid,1
+WAR-PWR-07,powerups,Barbarian,1
+D2-BAR-PWR-03,powerups,Barbarian,1
+D2-BAR-PWR-04,powerups,Barbarian,1
+D2-BAR-PWR-05,powerups,Barbarian,1
+D2-SET-EQP-02,equipment,Barbarian / Ranger / Archer / Assassin,2
+ARC-EQP-01,equipment,Archer / Hybrid,1
+D2-ARC-EQP-02,equipment,Archer,1
+WAR-EQP-15,equipment,Fighter,1
+ARC-ABL-01,abilities,Archer,1
+ARC-ABL-03,abilities,Archer,1
+D2-ARC-ABL-03,abilities,Archer,1
+ARC-PWR-01,powerups,Archer,1
+ARC-PWR-02,powerups,Archer / Hybrid,1
+D2-ARC-PWR-03,powerups,Archer,1
+D2-ARC-PWR-04,powerups,Archer,1
+D2-ARC-PWR-05,powerups,Archer,1
+ASN-ABL-11,abilities,Fighter,1
+ASN-EQP-01,equipment,Assassin,1
+ASN-EQP-03,equipment,Fighter,1
+D2-ASN-EQP-03,equipment,Assassin,1
+ASN-ABL-03,abilities,Assassin / Hybrid,1
+D2-ASN-ABL-02,abilities,Assassin,1
+D2-ASN-ABL-03,abilities,Assassin,1
+ASN-PWR-05,powerups,Assassin,1
+ASN-PWR-04,powerups,Assassin,1
+FTR-PWR-06,powerups,Fighter,1
+D2-ASN-PWR-04,powerups,Assassin,1
+D2-ASN-PWR-05,powerups,Assassin,1
+WIZ-EQP-06,equipment,Caster,1
+WIZ-EQP-04,equipment,Caster,1
+DRU-EQP-05,equipment,Caster,1
+WIZ-ABL-04,abilities,Caster,1
+WIZ-EQP-11,equipment,Caster,1
+WIZ-ABL-11,abilities,Caster,1
+WIZ-SPL-24,spells,Caster,1
+D2-UNI-SPL-01,spells,Spellcasters,1
+D2-UNI-SPL-02,spells,Spellcasters,1
+D2-UNI-SPL-03,spells,Spellcasters,1
+D2-UNI-SPL-04,spells,Spellcasters,1
+WIZ-EQP-01,equipment,Caster,1
+WIZ-EQP-02,equipment,Wizard / Hybrid,1
+WIZ-EQP-03,equipment,Bard,1
+WIZ-ABL-01,abilities,Wizard,1
+WIZ-ABL-12,abilities,Wizard,1
+WIZ-ABL-02,abilities,Wizard,1
+WIZ-PWR-01,powerups,Wizard / Hybrid,1
+WIZ-PWR-04,powerups,Wizard / Hybrid,1
+WIZ-PWR-07,powerups,Caster / Hybrid,1
+WIZ-PWR-14,powerups,Wizard / Hybrid,1
+D2-WIZ-PWR-05,powerups,Wizard,1
+WIZ-SPL-01,spells,Wizard,1
+WIZ-SPL-02,spells,Wizard,1
+D2-WIZ-SPL-03,spells,Wizard,1
+WIZ-SPL-07,spells,Caster / Hybrid,1
+D2-SET-EQP-03,equipment,Wizard / Druid / Bard,2
+L1X-003,equipment,Caster,1
+L1X-004,equipment,Caster,1
+L1X-009,abilities,Caster,1
+L1X-010,abilities,Caster,1
+L1X-018,powerups,Caster,1
+L1X-019,powerups,Caster,1
+L1X-020,powerups,Caster,1
+L1X-021,powerups,Caster,1
+L1X-024,powerups,Wizard,1
+L1X-027,spells,Wizard,1
+L1X-028,spells,Wizard,1
+DRU-EQP-02,equipment,Druid,1
+D2-DRU-EQP-02,equipment,Druid,1
+D2-DRU-EQP-03,equipment,Druid,1
+D2-DRU-ABL-01,abilities,Druid,1
+D2-DRU-ABL-02,abilities,Druid,1
+D2-DRU-ABL-03,abilities,Druid,1
+DRU-PWR-05,powerups,Druid / Hybrid,1
+DRU-PWR-08,powerups,Druid / Hybrid,1
+DRU-PWR-14,powerups,Druid / Hybrid,1
+D2-DRU-PWR-04,powerups,Druid,1
+D2-DRU-PWR-05,powerups,Druid,1
+DRU-SPL-01,spells,Druid / Hybrid,1
+DRU-SPL-02,spells,Druid / Hybrid,1
+DRU-SPL-03,spells,Caster / Hybrid,1
+DRU-SPL-21,spells,Druid,1
+L1X-025,powerups,Druid,1
+L1X-029,spells,Druid,1
+L1X-030,spells,Druid,1
+WIZ-ABL-03,abilities,Caster,1
+BRD-EQP-01,equipment,Bard,1
+D2-BRD-EQP-02,equipment,Bard,1
+D2-BRD-EQP-03,equipment,Bard,1
+BRD-ABL-01,abilities,Bard,1
+D2-BRD-ABL-02,abilities,Bard,1
+D2-BRD-ABL-03,abilities,Bard,1
+BRD-PWR-01,powerups,Bard,1
+BRD-PWR-03,powerups,Bard,1
+D2-BRD-PWR-03,powerups,Bard,1
+D2-BRD-PWR-04,powerups,Bard,1
+D2-BRD-PWR-05,powerups,Bard,1
+BRD-SPL-01,spells,Bard,1
+WIZ-SPL-09,spells,Bard,1
+D2-BRD-SPL-03,spells,Bard,1
+D2-BRD-SPL-04,spells,Bard,1
+L1X-023,powerups,Bard,1
+L1X-031,spells,Bard,1
+L1X-032,spells,Bard,1
+L1X-033,spells,Bard,1
+L1X-034,spells,Bard,1
+DRU-ABL-01,abilities,Caster,1
+PAL-EQP-14,equipment,Paladin,1
+D2-PAL-EQP-02,equipment,Paladin,1
+D2-PAL-EQP-03,equipment,Paladin,1
+PAL-ABL-05,abilities,Paladin,1
+D2-PAL-ABL-02,abilities,Paladin,1
+D2-PAL-ABL-03,abilities,Paladin,1
+D2-PAL-PWR-01,powerups,Paladin,1
+D2-PAL-PWR-02,powerups,Paladin,1
+D2-PAL-PWR-03,powerups,Paladin,1
+D2-PAL-PWR-04,powerups,Paladin,1
+D2-PAL-PWR-05,powerups,Paladin,1
+PAL-SPL-01,spells,Paladin,1
+PAL-SPL-03,spells,Paladin,1
+D2-PAL-SPL-03,spells,Paladin,1
+D2-PAL-SPL-04,spells,Paladin,1
+L1X-005,equipment,Hybrid,1
+L1X-011,abilities,Hybrid,1
+L1X-022,powerups,Hybrid,1
+L1X-035,spells,Paladin,1
+L1X-036,spells,Paladin,1
+L1X-037,spells,Paladin,1
+D2-CLR-EQP-01,equipment,Cleric,1
+WIZ-EQP-08,equipment,Wizard / Hybrid,1
+D2-CLR-EQP-03,equipment,Cleric,1
+DRU-ABL-08,abilities,Druid / Hybrid,1
+D2-CLR-ABL-02,abilities,Cleric,1
+D2-CLR-ABL-03,abilities,Cleric,1
+D2-CLR-PWR-01,powerups,Cleric,1
+D2-CLR-PWR-02,powerups,Cleric,1
+D2-CLR-PWR-03,powerups,Cleric,1
+D2-CLR-PWR-04,powerups,Cleric,1
+D2-CLR-PWR-05,powerups,Cleric,1
+D2-CLR-SPL-01,spells,Cleric,1
+D2-CLR-SPL-02,spells,Cleric,1
+D2-CLR-SPL-03,spells,Cleric,1
+D2-CLR-SPL-04,spells,Cleric,1
+L1X-006,equipment,Cleric,1
+L1X-014,abilities,Cleric,1
+L1X-026,powerups,Cleric,1
+L1X-042,spells,Cleric,1
+L1X-043,spells,Cleric,1
+L1X-044,spells,Cleric,1
+L1X-045,spells,Cleric,1
+RNG-EQP-11,equipment,Ranger,1
+WAR-EQP-11,equipment,Fighter / Hybrid,1
+D2-RNG-EQP-03,equipment,Ranger,1
+ARC-ABL-07,abilities,Ranger,1
+D2-RNG-ABL-02,abilities,Ranger,1
+D2-RNG-ABL-03,abilities,Ranger,1
+D2-RNG-PWR-01,powerups,Ranger,1
+D2-RNG-PWR-02,powerups,Ranger,1
+D2-RNG-PWR-03,powerups,Ranger,1
+D2-RNG-PWR-04,powerups,Ranger,1
+D2-RNG-PWR-05,powerups,Ranger,1
+RNG-SPL-01,spells,Ranger,1
+RNG-SPL-11,spells,Ranger,1
+D2-RNG-SPL-03,spells,Ranger,1
+D2-RNG-SPL-04,spells,Ranger,1
+L1X-038,spells,Ranger,1
+L1X-039,spells,Ranger,1
+L1X-040,spells,Ranger,1
+L1X-041,spells,Ranger,1

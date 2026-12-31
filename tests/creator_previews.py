@@ -35,7 +35,7 @@ with sync_playwright() as p:
     assert t.evaluate('window.dragCount')==0
     t.click('[data-hero="WAR-CLS-01"]')
     t.click('#czSelect')
-    for kind,selector in [('Equipment','[data-pz="equipment|ARC-EQP-02"]'),('Abilities','[data-pz^="abilities|"]'),('Power-Ups','[data-pz="powerups|FTR-PWR-11"]'),('Spells','[data-pz^="spells|"]')]:
+    for kind,selector in [('Equipment','[data-pz="equipment|WAR-EQP-01"]'),('Abilities','[data-pz^="abilities|"]'),('Power-Ups','[data-pz="powerups|FTR-PWR-11"]'),('Spells','[data-pz^="spells|"]')]:
         if kind=='Spells':
             t.click('#crBack2')
             t.click('#crBack2')

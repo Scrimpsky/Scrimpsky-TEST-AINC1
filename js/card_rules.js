@@ -34,6 +34,36 @@
   window.STUDIO_FACES=Object.freeze({...faces,...window.STUDIO_FACES});
   const pool=window.CREATOR_POOLS, kinds={Equipment:'equipment',Ability:'abilities','Power-up':'powerups',Spell:'spells'};
   const byId=new Map(Object.values(window.DECKS).flat().map(x=>[x.id,x]));
+  // Access is printed on the face. IDs are stable save keys, not class names.
+  const legacyAccess={
+    "FTR-PWR-11": "Fighter",
+    "WAR-ABL-01": "Fighter",
+    "ASN-ABL-11": "Fighter",
+    "WIZ-EQP-06": "Caster",
+    "WIZ-EQP-04": "Caster",
+    "DRU-EQP-05": "Caster",
+    "WIZ-ABL-04": "Caster",
+    "WIZ-EQP-11": "Caster",
+    "WIZ-ABL-11": "Caster",
+    "WIZ-SPL-24": "Caster",
+    "WIZ-ABL-03": "Caster",
+    "DRU-ABL-01": "Caster"
+  };
+  const levelTwo=new Set(['D2-SET-EQP-01','D2-SET-EQP-02','D2-SET-EQP-03']);
+  function offer(id,type,scope,level) {
+    const labels=scope.split(' / ');
+    for(const [cls,styles] of Object.entries(pool.heroOrder)){
+      if(type==='spells' && cls==='Fighter')continue;
+      const shared=labels.some(label=>label===cls || label==='Universal' ||
+        (label==='Spellcasters' && cls!=='Fighter'));
+      for(const style of shared?['Shared']:styles.filter(s=>labels.includes(s)))
+        pool.cards.push({id,cls,style,type,level,scope});
+    }
+  }
+  const legacyRows=pool.cards.filter(r=>r.level===1 && Object.hasOwn(legacyAccess,r.id));
+  pool.cards=pool.cards.filter(r=>!legacyRows.includes(r));
+  for(const [id,type] of new Map(legacyRows.map(r=>[r.id,r.type])))
+    offer(id,type,legacyAccess[id],1);
   const replaced=new Set(window.STUDIO_CARDS.map(r=>r[1]).concat(['FTR-PWR-07','PAL-EQP-15']));
   pool.cards=pool.cards.filter(x=>!replaced.has(x.id));
   const slots=window.DECKS.Studio=[];
@@ -43,7 +73,8 @@
     const old=byId.get(id), ext=code.startsWith('L1X-');
     const img=ext?'cards/Level-1-Expansion/Cards/'+code+'.png':window.STUDIO_FACES?.[id]||'img/level1-v23/'+code+'.webp';
     const text=texts[id]||description;
-    const card={...old,id,name,type,school:old?.school,level:1,studio:code,text,flavor,stats:text,statsLine:text,img,imgFull:img,hasArt:true};
+    const level=levelTwo.has(id)?2:1;
+    const card={...old,id,name,type,school:old?.school,level,studio:code,text,flavor,stats:text,statsLine:text,img,imgFull:img,hasArt:true};
     delete card.imgCaster;
     const entry=fx[id] ||= {};
     entry.note=text;
@@ -52,11 +83,7 @@
       if(entry.spell)entry.spell.flip=card.flip;
     }
     slots.push(card);
-    for(const [cls,styles] of Object.entries(pool.heroOrder)){
-      if(type==='Spell'&&cls==='Fighter')continue;
-      const list=scope==='Universal'||scope===cls||scope==='Spellcasters'?['Shared']:scope.split(' / ').filter(s=>styles.includes(s));
-      for(const style of list)pool.cards.push({id,cls,style,type:kinds[type],level:1,scope});
-    }
+    offer(id,kinds[type],scope,level);
   }
   const effects={
     'RNG-EQP-03':{weapon:{kind:'melee',throwRange:4,ownThrowRange:true,noPickup:true}},
@@ -131,7 +158,4 @@
   fx['L1X-007'].activate.label='Field Medic';
   fx['D2-UNI-EQP-12'].activate.label='Healing Flask';
   fx['FTR-PWR-06'].do=[['reduceDmg',1]];
-  // Animal Companion is the Druid's class feature in Studio. Retain the
-  // original card for pre-existing saves without spawning a second pet.
-  pool.cards=pool.cards.filter(c=>!(c.id==='DRU-ABL-01' && c.style==='Druid'));
 })();

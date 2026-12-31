@@ -854,7 +854,7 @@ function openCreator(edit) {
   const pool = (L, g, earlier) => {
     const rows = CPOOL.cards.filter(row => row.cls === d.type && row.type === g
       && (earlier ? row.level <= L : row.level === L) && CARD[row.id] && !CARD[row.id].textOnly);
-    const ids = new Set(rows.filter(row => (row.style === 'Shared' || row.style === d.style) && !(d.style==='Druid' && row.id==='DRU-ABL-01')).map(row => row.id));
+    const ids = new Set(rows.filter(row => (row.style === 'Shared' || row.style === d.style)).map(row => row.id));
     return [...ids];
   };
 
