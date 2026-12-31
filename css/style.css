@@ -978,3 +978,14 @@ body.tavern{background:#130e09}
 .cr2 .deckback img{object-fit:fill}
 .tray .pdeck{border:0;outline:none;border-radius:4px;align-items:flex-end;position:relative}
 .tray .pdeck span{background:#180f09;color:#ffedb2;border:1px solid #edc467;line-height:1.1;padding:1px 7px;box-shadow:0 1px 4px #000}
+
+.cr2-hero img.crc.hero{min-height:0;object-fit:contain}
+.name-picker{display:grid;grid-template-columns:minmax(0,1fr) 25px 30px;gap:2px}
+.name-picker input{min-width:0;width:100%;padding:4px}
+.name-picker label,.name-picker button{position:relative;display:grid;place-items:center;padding:0;background:#fff3d1;border:1px solid #aa8853;border-radius:5px;color:#593516;cursor:pointer;font-size:19px}
+.name-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.name-picker label:focus-within,.name-picker label:hover,.name-picker button:hover{outline:2px solid #b37a1a}
+.sheet #heroName.long-name{font-size:15px}
+.cr2-hero #crFullName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:none;color:#772d1e}
+.cr2-hero #crTitle{width:100%;min-width:0;font-size:13px;padding:4px}
+.cr2-hero .name-picker,.cr2-hero #crTitle,.cr2-hero .crstats{flex:none}

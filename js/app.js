@@ -850,6 +850,8 @@ function openCreator(edit) {
     $('#czNext', div).onclick = () => { Z.i = (Z.i + 1) % Z.list.length; drawZoom(); };
     if ($('#czSelect', div)) $('#czSelect', div).onclick = () => { const st = Object.keys(CPOOL.heroOrder).length && heroStyles().find(s => classCardOf(s)?.id === id);
       if (st !== d.style) { d.add = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; d.drop = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; }
+      if (st !== d.style) title = '';
+      if (!d.name.trim() || (!keepName && st !== d.style)) d.name = rollName(st);
       d.style = st; d.classCard = id; d.level = 1; d.screen = 'cards'; Z = null; drawZoom(); render(); };
     if ($('#czPick', div)) $('#czPick', div).onclick = () => { pick(id, Z.g); sanitize(); render(); drawZoom(); };
     $$('[data-czq]', div).forEach(bt => bt.onclick = () => { const q = +bt.dataset.czq, a = d.add[d.level].powerups; let n = a.filter(x => x === id).length;
@@ -876,6 +878,20 @@ function openCreator(edit) {
     box.style.setProperty('--ch', Math.max(48, Math.floor(best.h)) + 'px');
     box.style.setProperty('--slot', Math.max(10, Math.floor(best.slot)) + 'px');
     box.style.setProperty('--cols', best.cols);
+  }
+  let keepName = !!edit;
+  let title = edit?.nameTitle || '';
+  const titled = base => title ? title.replace('@', () => base) : base;
+  // Saved names from older games and manual table renames are already complete.
+  if (title && edit.baseName && titled(edit.baseName) === edit.name) d.name = edit.baseName;
+  else title = '';
+  function rollName(style) {
+    const names = window.HERO_NAMES?.[style]?.names || [];
+    const used = new Set(store.characters.map(c => (c.baseName || c.name || '').trim().toLowerCase()));
+    const others = names.filter(n => n.toLowerCase() !== d.name.trim().toLowerCase());
+    const fresh = others.filter(n => !used.has(n.toLowerCase()));
+    const pool = fresh.length ? fresh : others;
+    return pool[Math.floor(Math.random() * pool.length)] || names[0] || style;
   }
   function fitCards() {
     $$('.cr2 .pfan', root).forEach(b => fitBox(b, b.querySelectorAll('.pc').length, 0.5));
@@ -917,12 +933,47 @@ function openCreator(edit) {
       root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}<span class="sp"></span>
           <button id="crBack2">‹ Hero cards</button><button id="crCancel2">Cancel</button>
           <div class="cr2-btns">${btns}<button id="crSave" class="primary ${allDone ? 'ready' : ''}" ${allDone ? '' : 'disabled title="Finish the picks of every level up to this one"'}>Save Character</button></div></div>
-        <div class="cr2-main"><div class="cr2-hero"><h4>Hero Card <small>(LVL${L})</small></h4>${img(d.classCard, 'hero', `data-chz="hero|${d.classCard}"`)}
-            <input id="crName" maxlength="50" placeholder="Character name" value="${esc(d.name)}">
+        <div class="cr2-main"><div class="cr2-hero"><h4 id="crFullName" aria-live="polite"></h4>${img(d.classCard, 'hero', `data-chz="hero|${d.classCard}"`)}
+            <div class="name-picker">
+              <input id="crName" aria-label="Character name" maxlength="50" placeholder="Character name" value="${esc(d.name)}">
+              <label title="Choose a preset name">▾<select id="crPreset" aria-label="Choose a preset name">
+                <option value="" disabled>Choose a name</option>
+                ${(window.HERO_NAMES?.[d.style]?.names || []).map(n => `<option>${esc(n)}</option>`).join('')}
+              </select></label>
+              <button type="button" id="crRoll" title="Roll another name" aria-label="Roll another name">⚄</button>
+            </div>
+            <select id="crTitle" aria-label="Optional class title"><option value="">No title</option></select>
             <div class="crstats">${Object.keys(base).map(k => `<span data-stat="${k}">${STATN[k]} <b>${base[k] + bon[k]}</b></span>`).join('')}</div></div>
           <div class="cr2-chosen">${gs.map(chosen).join('')}</div></div>
         <div class="cr2-pool">${gs.map(poolHtml).join('')}</div>`;
-      $('#crName', root).oninput = e => { d.name = e.target.value; };
+      const field = $('#crName', root), preset = $('#crPreset', root);
+      const titles = $('#crTitle', root), preview = $('#crFullName', root);
+      const patterns = window.HERO_NAMES?.[d.style]?.titles || [];
+      for (const pattern of patterns) titles.add(new Option('', pattern));
+      titles.value = title;
+      function showTitle() {
+        const base = d.name.trim() || 'Name';
+        preview.textContent = titled(base);
+        preview.title = preview.textContent;
+        for (const option of titles.options) {
+          if (option.value) option.text = option.value.replace('@', () => base);
+        }
+        field.setCustomValidity(preview.textContent.length > 50 ? 'Shorten the name or remove the title to stay within 50 characters.' : '');
+      }
+      titles.onchange = () => { title = titles.value; showTitle(); };
+      function updateName(name, custom) {
+        d.name = name;
+        keepName = custom;
+        showTitle();
+        if (field.value !== name) field.value = name;
+        preset.value = name;
+        field.title = name;
+        field.style.fontSize = name.length > 17 ? '12px' : '';
+      }
+      updateName(d.name, keepName);
+      field.oninput = () => updateName(field.value, true);
+      preset.onchange = () => updateName(preset.value, false);
+      $('#crRoll', root).onclick = () => updateName(rollName(d.style), false);
       $$('[data-lv]', root).forEach(bt => bt.onclick = () => { d.level = +bt.dataset.lv; render(); });
       $$('[data-pz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.pz.split('|'); zoom([...$$(`[data-pg="${g}"] [data-pz]`, root)].map(x => x.dataset.pz.split('|')[1]), [...$$(`[data-pg="${g}"] [data-pz]`, root)].indexOf(el), 'pool', g); });
       $$('[data-chz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.chz.split('|'); const l = [...$$(`[data-chz^="${g}|"]`, root)].map(x => x.dataset.chz.split('|')[1]); zoom(l, l.indexOf(id), 'view', g); });
@@ -942,8 +993,10 @@ function openCreator(edit) {
   }
   function finish() {
     const L = d.level; if (!upTo(L, 'all')) return;
-    const name = (d.name || '').trim() || d.style, trimL = o => ({ 1: o[1], 2: L >= 2 ? o[2] : emptyLv(), 3: L >= 3 ? o[3] : emptyLv() });
-    const fields = { name, type: d.type, style: d.style, level: L, classCard: d.classCard, equipment: held(L, 'equipment'), abilities: held(L, 'abilities'), spells: held(L, 'spells'), powerups: held(L, 'powerups'),
+    if (!$('#crName', root).reportValidity()) return;
+    const baseName = d.name.trim() || rollName(d.style);
+    const name = titled(baseName), trimL = o => ({ 1: o[1], 2: L >= 2 ? o[2] : emptyLv(), 3: L >= 3 ? o[3] : emptyLv() });
+    const fields = { name, baseName, nameTitle: title, type: d.type, style: d.style, level: L, classCard: d.classCard, equipment: held(L, 'equipment'), abilities: held(L, 'abilities'), spells: held(L, 'spells'), powerups: held(L, 'powerups'),
       build: { v: 112, add: trimL(d.add), drop: trimL(d.drop) }, v03: (edit && edit.v03) || { at: new Date().toISOString(), created: true, merged: [], dropped: [], added: [] } };
     let id;
     if (edit) { const c = store.characters.find(x => x.id === edit.id); Object.assign(c, fields, { edited: new Date().toISOString() }); id = c.id; }
@@ -4587,7 +4640,7 @@ function setAtkWeapon(v) { if (!G.atk || G.atk.d6 != null) return; G.atk.weapon 
 function adjDmg(d) { if (!G.atk) return; G.atk.adjust += d < 0 ? -1 : 1; evalAttack(); renderTable(); }
 function endBearForm(h) { h.fx = h.fx.filter(f => !f.bear); log(`${h.name} ends Bear form.`, 'play'); renderTable(); }
 function renameHero(h, v) { v = String(v || '').trim().slice(0, 50); if (!h || !v) { renderTable(); return; }
-  const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch) { ch.name = v; save(); } renderTable(); }
+  const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch) { ch.name = v; delete ch.baseName; delete ch.nameTitle; save(); } renderTable(); }
 function playFromHand(h, id) { const fx = FX[id] || {}; if (fx.when === 'beforeRoll' && !G.atk) G.atk = newAttack(h); return playCard(h, id); }
 function dashNow(h) { doDash(h); renderTable(); }
 // v1.13 (notes 2, 6, 7): the selected weapon or spell drives the range highlight. Selecting a weapon card also switches the
@@ -4646,7 +4699,7 @@ function heroSheet(h, heroView) {
     <div class="sheet-line"><strong>Character sheet</strong><button id="notesBtn" class="small">Notes${ch?.notes ? ' •' : ''}</button></div>
     <div class="identity">
       <div class="charcard" data-tcat="equip" data-h="${h.id}">${trayCard(h.classCard, selected ? 'raised' : '', `data-tcard="${h.classCard}" ${basic ? 'data-sel="weapon|basic"' : ''}`)}</div>
-      <div><input id="heroName" aria-label="Character name" maxlength="50" value="${esc(h.name)}" title="Edit name">
+      <div><input id="heroName" class="${h.name.length > 16 ? 'long-name' : ''}" aria-label="Character name" maxlength="50" value="${esc(h.name)}" title="Edit name">
         <div>Level ${h.level} · ${esc(h.style)}</div>
         <small>${esc(h.owner || '')}</small>
         ${heroView ? `<button class="small ctlbtn" data-hctl="${h.id}">${h.control === 'npc' ? 'NPC' : 'Me'}</button>` : ''}
