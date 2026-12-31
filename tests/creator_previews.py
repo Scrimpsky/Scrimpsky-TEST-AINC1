@@ -16,7 +16,23 @@ with sync_playwright() as p:
     t.fill('#newPlayer','Aslan')
     t.click('#join')
     t.click('#create')
+    assert t.inner_text('.cr2-head h2')=='Character Creation'
+    assert t.inner_text('.hero-hint')=='Choose Your Deck'
+    for deck in ['Caster','Hybrid','Fighter']:
+        btn=t.locator(f'[data-deck="{deck}"]')
+        btn.hover()
+        assert btn.locator('.deck-guide').is_visible()
+        assert not btn.locator('img').evaluate('e=>e.draggable')
+    shot('Decks')
+    t.mouse.move(1,1)
+    t.focus('#crCancel2')
+    t.keyboard.press('Tab')
+    assert t.locator('.deckback:focus-visible .deck-guide').is_visible()
     t.click('[data-deck="Fighter"]')
+    assert not t.locator('.herofig img').evaluate_all('imgs=>imgs.some(i=>i.draggable)')
+    t.evaluate('window.dragCount=0; document.addEventListener("dragstart",()=>window.dragCount++)')
+    t.locator('.herofig img').first.drag_to(t.locator('.herofig img').last)
+    assert t.evaluate('window.dragCount')==0
     t.click('[data-hero="WAR-CLS-01"]')
     t.click('#czSelect')
     for kind,selector in [('Equipment','[data-pz="equipment|ARC-EQP-02"]'),('Abilities','[data-pz^="abilities|"]'),('Power-Ups','[data-pz="powerups|FTR-PWR-11"]'),('Spells','[data-pz^="spells|"]')]:

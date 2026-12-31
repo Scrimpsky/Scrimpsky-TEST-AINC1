@@ -150,3 +150,14 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
  .card-preview .czside{max-height:none;overflow:visible}
  .card-preview figure{padding-bottom:18px}
 }
+
+/* Keep deck guidance on the card so it never covers the next choice. */
+.creator2 .deck-guide{
+ position:absolute;inset:auto 4% 4%;padding:clamp(6px,1vw,16px);
+ color:#fff0d0;background:linear-gradient(#362219,#180f0b);
+ border:1px solid var(--brass);border-radius:9px;box-shadow:0 4px 14px #000b,inset 0 0 0 3px #26180e;
+ font:normal clamp(13px,1.1vw,20px)/1.4 Georgia,serif;white-space:normal;text-align:center;
+ pointer-events:none;visibility:hidden
+}
+.creator2 .deckback:is(:hover,:focus-visible) .deck-guide{visibility:visible}
+.creator2 .deckback:focus-visible{outline:3px solid #ffd75e;outline-offset:3px}

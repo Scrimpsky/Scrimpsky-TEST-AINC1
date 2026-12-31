@@ -946,7 +946,7 @@ function openCreator(edit) {
     div.className = 'cz hero-preview' + (hero ? '' : ' card-preview');
     const nav = (key,label,arrow) => `<button class="cznav" id="cz${key}" aria-label="${label} ${hero ? 'hero' : 'card'}" ${Z.list.length > 1 ? '' : 'disabled'}>${arrow}</button>`;
     div.innerHTML = `${nav('Prev','Previous','‹')}<figure>
-      <img src="${esc(c.imgFull || c.img)}" alt="${esc(c.name)}">
+      <img draggable="false" src="${esc(c.imgFull || c.img)}" alt="${esc(c.name)}">
       <div class="czside">
         <figcaption>
           <span class="guide-meta">${esc(category)} <b aria-hidden="true">◆</b> ${Z.i + 1} of ${Z.list.length}</span>
@@ -975,7 +975,7 @@ function openCreator(edit) {
     if (!Z) return; if (e.key === 'Escape') { Z = null; drawZoom(); } else if (e.key === 'ArrowRight') $('#czNext', m)?.click(); else if (e.key === 'ArrowLeft') $('#czPrev', m)?.click(); };
   document.addEventListener('keydown', onKey);
   const heroStyles = () => CPOOL.heroOrder[d.type].filter(s => classCardOf(s));
-  const img = (id, cls = '', attrs = '') => `<img class="crc ty-${tyOf(id)} ${cls}" src="${CARD[id].img}" alt="${esc(CARD[id].name)}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}" ${attrs}>`;
+  const img = (id, cls = '', attrs = '') => `<img draggable="false" class="crc ty-${tyOf(id)} ${cls}" src="${CARD[id].img}" alt="${esc(CARD[id].name)}" title="${esc([CARD[id].name, CARD[id].text].filter(Boolean).join(': '))}" ${attrs}>`;
   // v1.13 note 11: cards scale to fill their area. For each box, choose the number of rows that gives the biggest card that still fits.
   // Cards in a row may overlap (each card shows at least `vis` of its width; hover lifts it) when that gives a bigger card.
   function fitBox(box, n, vis = 1, gap = 6, ratio = 1.4) {
@@ -1016,11 +1016,18 @@ function openCreator(edit) {
   // ---------- screens ----------
   function render() {
     sanitize();
-    const top = (title, back) => `<div class="cr2-head${back ? ' hero-heading' : ''}"><h2>${title}</h2><span class="sp"></span>${back ? `<button id="crBack2">‹ Back</button>` : ''}<button id="crCancel2">Cancel</button></div>`;
+    const top = (title, back) => `<div class="cr2-head hero-heading"><h2>${title}</h2><span class="sp"></span>${back ? `<button id="crBack2">‹ Back</button>` : ''}<button id="crCancel2">Cancel</button></div>`;
     if (d.screen === 'deck') {
-      root.innerHTML = top(edit ? 'Edit ' + esc(edit.name) : 'Create character — choose your deck', false) + `<div class="decks">${C.playableTypes.map(t => `
-        <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" title="${t} deck"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">◆</span><span class="dbsub">Adventures Inc</span></div>
-          <img src="${IMGV(C.deckBacks?.[t] || `img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()"></button>`).join('')}</div>`;
+      const guides = {
+        Fighter: 'Fighters master steel and bow. Hold the line with a shield or pick off foes from afar.',
+        Caster: 'Casters weave spells to unleash fire, bind their foes or turn the tide with a song.',
+        Hybrid: 'Hybrids pair weapons with magic. Strike with steel, then call on divine or wild powers to aid your allies.'
+      };
+      root.innerHTML = top(edit ? 'Edit ' + esc(edit.name) : 'Character Creation', false) + `<div class="decks">${C.playableTypes.map(t => `
+        <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" aria-label="${t} deck" aria-describedby="guide-${t}"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">◆</span><span class="dbsub">Adventures Inc</span></div>
+          <img draggable="false" src="${IMGV(C.deckBacks?.[t] || `img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()">
+          <span class="deck-guide" role="tooltip" id="guide-${t}">${esc(guides[t] || t)}</span></button>`).join('')}</div>
+        <p class="hero-hint">Choose Your Deck</p>`;
     } else if (d.screen === 'hero') {
       root.innerHTML = top(esc(d.type), true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<button type="button" class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}" aria-label="Preview ${esc(s)}">${img(id, 'hero')}</button>`; }).join('')}</div>
         <p class="hero-hint">Choose Your Hero!</p>`;
