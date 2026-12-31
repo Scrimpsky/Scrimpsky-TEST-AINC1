@@ -789,8 +789,28 @@ function openCreator(edit) {
   const hasSpells = () => !!(d.type && PK(1).spells);
   const take = (arr, rm) => { const a = [...arr]; for (const x of rm) { const i = a.indexOf(x); if (i >= 0) a.splice(i, 1); } return a; };
   const held = (L, g) => { let a = []; for (let l = 1; l <= L; l++) a = [...take(a, d.drop[l][g]), ...d.add[l][g]]; return a; };
-  const pool = (L, g, earlier) => CPOOL.cards.filter(c => c.cls === d.type && c.type === g && (earlier ? c.level <= L : c.level === L) && CARD[c.id])   // v1.13 note 3 (THE KEY RULE): every hero of a Class picks from the WHOLE Class deck; only the level matters
-    .map(c => c.id).filter((id, i, a) => a.indexOf(id) === i);
+  // Eligibility belongs to the deck row. A card can be shared in one deck
+  // and specific to a single hero in another, regardless of its ID prefix.
+  const pool = (L, g, earlier) => {
+    const rows = CPOOL.cards.filter(row => row.cls === d.type && row.type === g
+      && (earlier ? row.level <= L : row.level === L) && CARD[row.id] && !CARD[row.id].textOnly);
+    const ids = new Set(rows.filter(row => row.style === 'Shared' || row.style === d.style).map(row => row.id));
+    // Let the Bard borrow Spell Recall only while the L1 pool cannot fill a deck.
+    if (d.style === 'Bard' && L === 1 && g === 'powerups' && ids.size * MAXC < DECK
+        && rows.some(row => row.id === 'WIZ-PWR-14')) ids.add('WIZ-PWR-14');
+    return [...ids];
+  };
+
+  // Only clean the editor's private copy. Cancel preserves the original build.
+  const replacements = new Set();
+  if (edit) for (const L of LEVELS()) for (const g of CGROUPS) {
+    const allowed = new Set(pool(L, g, true));
+    d.add[L][g] = d.add[L][g].filter(id => {
+      if (allowed.has(id)) return true;
+      replacements.add(CARD[id]?.name || id);
+      return false;
+    });
+  }
   const need = (L, g) => { const n = g === 'powerups' && L === 1 ? DECK : (PK(L)[g] || 0); if (g === 'powerups') return n;
     const avail = pool(L, g, true).filter(id => !held(L - 1, g).includes(id)).length; return Math.min(n, avail); };
   const full = (L, g) => d.add[L][g].length >= need(L, g);
@@ -812,6 +832,7 @@ function openCreator(edit) {
   const copies = (L, id) => held(L, 'powerups').filter(x => x === id).length;
   function pick(id, g, on) {   // on: true add / false remove one / undefined toggle
     const L = d.level, a = d.add[L][g], has = a.includes(id);
+    if (on !== false && !pool(L, g, true).includes(id)) return false;
     if (g === 'powerups') {
       if (on === false) { const i = a.lastIndexOf(id); if (i >= 0) a.splice(i, 1); return true; }
       if (copies(L, id) >= MAXC) { toast(`At most ${MAXC} copies of one Power-Up.`); return false; }
@@ -833,16 +854,16 @@ function openCreator(edit) {
     r.push(id); }
   // ---------- zoom (up to 90% of the screen; ‹ › step through the group) ----------
   const heroGuide = {
-    Warrior: ['Frontline defender', 'Take a shield and a melee weapon. Hold a narrow passage so enemies have to get past you to reach your allies.'],
-    Barbarian: ['Heavy hitter', 'Pick a heavy weapon and close the gap. You have extra Life but lower Toughness, so finish one fight before taking on the next.'],
-    Archer: ['Long-range marksman', 'Bring a bow and find a clear shot behind the front line. Focus your arrows on the enemy your allies are already fighting.'],
-    Assassin: ['Mobile striker', 'Use your extra Speed to slip around the front line. Strike an isolated target and leave yourself a way out.'],
-    Wizard: ['Offensive spellcaster', 'Cast from behind your allies. Pair a reliable attack like Fire Bolt with a spell like Misty Step to escape close quarters.'],
-    Druid: ['Battlefield control', 'Slow an advance with Entangle or Mud Pit. Use the breathing room to heal a wounded ally or attack from a safe distance.'],
-    Bard: ['Party support', 'Bolster your allies with Song of Courage or turn Vicious Mockery on a dangerous foe. Stay close enough to help wherever the fight shifts.'],
-    Paladin: ['Holy champion', 'Fight shoulder to shoulder with your allies. Choose Divine Smite for a harder hit or Shield of Faith to protect someone in danger.'],
-    Cleric: ['Armored healer', 'Stay within reach of the front line. Bring healing magic to get allies back on their feet and a weapon for turns when everyone is healthy.'],
-    Ranger: ['Ranged skirmisher', 'Pair a bow with Hunter’s Mark to hunt one target. Move along the edge of the fight to keep a clear shot as enemies advance.']
+    Warrior: ['Frontline Defender', 'When the gate splinters, the Warrior steps into the breach. Behind his battered shield, the wounded find shelter and the wavering find their nerve.'],
+    Barbarian: ['Heavy Hitter', 'The half-giant laughs when the spears come down. One swing of his axe can open a path through a shield wall wide enough for a warband.'],
+    Archer: ['Long-Range Marksman', 'The elf draws his bow at the first glint of steel among the trees. By the time the ambush begins, its captain already wears a feathered shaft.'],
+    Assassin: ['Mobile Striker', 'A crowded battlefield gives the Assassin a hundred places to hide. A momentary opening, a blade between the ribs, and she is gone in the press of bodies.'],
+    Wizard: ['Offensive Spellcaster', 'The Wizard knows the secret names of fire and storm. A whisper kindles a spark in his palm. When he speaks the last syllable, the sky splits open.'],
+    Druid: ['Battlefield Control', 'The forest remembers the Druid’s footsteps. At her call, roots coil around marching boots and healing herbs push through the trampled earth.'],
+    Bard: ['Party Support', 'With a silver flute and a wicked ear for rhyme, this halfling can rally a broken company or make a proud knight stumble over his own sword.'],
+    Paladin: ['Holy Champion', 'The oath he swore at dawn still burns along his blade. When darkness closes around his companions, the Paladin carries that first light into the fray.'],
+    Cleric: ['Armored Healer', 'The dwarf kneels beside the fallen, his prayer barely audible above the clash of steel. Beneath his hand, a faltering heartbeat grows strong again.'],
+    Ranger: ['Ranged Skirmisher', 'A bent fern tells her how long ago her quarry passed. A thread of wild magic binds the hunt, and the elf slips through the brush with an arrow ready.']
   };
   let Z = null;
   function zoom(list, i, kind, g) { Z = { list, i, kind, g }; drawZoom(); }
@@ -871,7 +892,7 @@ function openCreator(edit) {
     $('#czNext', div).onclick = () => { Z.i = (Z.i + 1) % Z.list.length; drawZoom(); };
     if ($('#czSelect', div)) $('#czSelect', div).onclick = () => { const st = Object.keys(CPOOL.heroOrder).length && heroStyles().find(s => classCardOf(s)?.id === id);
       if (st !== d.style) { d.add = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; d.drop = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; }
-      if (st !== d.style) title = '';
+      if (st !== d.style) { title = ''; replacements.clear(); }
       if (!d.name.trim() || (!keepName && st !== d.style)) d.name = rollName(st);
       d.style = st; d.classCard = id; d.level = 1; d.screen = 'cards'; Z = null; drawZoom(); render(); };
     if ($('#czPick', div)) $('#czPick', div).onclick = () => { pick(id, Z.g); sanitize(); render(); drawZoom(); };
@@ -954,6 +975,7 @@ function openCreator(edit) {
       root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}<span class="sp"></span>
           <button id="crBack2">‹ Hero cards</button><button id="crCancel2">Cancel</button>
           <div class="cr2-btns">${btns}<button id="crSave" class="primary ${allDone ? 'ready' : ''}" ${allDone ? '' : 'disabled title="Finish the picks of every level up to this one"'}>Save Character</button></div></div>
+        ${replacements.size && !allDone ? `<div role="status" class="class-notice">Replace ineligible cards before saving · ${esc([...replacements].join(', '))}. Cancel keeps your original hero.</div>` : ''}
         <div class="cr2-main"><div class="cr2-hero"><h4 id="crFullName" aria-live="polite"></h4>${img(d.classCard, 'hero', `data-chz="hero|${d.classCard}"`)}
             <div class="name-picker">
               <input id="crName" aria-label="Character name" maxlength="50" placeholder="Character name" value="${esc(d.name)}">
