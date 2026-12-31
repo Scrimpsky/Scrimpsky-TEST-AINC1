@@ -927,28 +927,36 @@ function openCreator(edit) {
   function zoom(list, i, kind, g) { Z = { list, i, kind, g }; drawZoom(); }
   function drawZoom() {
     $('.cz', m)?.remove(); if (!Z) return; const id = Z.list[Z.i], c = CARD[id]; if (!c) return;
+    const hero = Z.kind === 'hero' || Z.g === 'hero';
+    const category = hero ? d.type : CGLBL[Z.g];
+    const [heading, description] = hero ? (heroGuide[c.name] || [c.name, '']) : [c.name, c.text || ''];
+    const back = Z.kind === 'view' ? 'Back to deck' : hero ? 'Back to heroes' : 'Back to ' + category.toLowerCase();
     let acts = '';
     if (Z.kind === 'hero') acts = `<button class="primary big" id="czSelect">Select ${esc(c.name)}</button>`;
-    else if (Z.kind === 'pool' && Z.g === 'powerups') { const n = d.add[d.level].powerups.filter(x => x === id).length;
-      acts = `<div class="czqty">Copies this level: ${[0, 1, 2].map(q => `<button data-czq="${q}" class="${n === q ? 'on' : ''}">${q}</button>`).join('')}</div>`; }
-    else if (Z.kind === 'pool') { const on = d.add[d.level][Z.g].includes(id); acts = `<button class="primary big" id="czPick">${on ? 'Remove' : 'Select'}</button>`; }
-    const div = document.createElement('div'); div.className = 'cz';
-    div.innerHTML = `<button class="cznav" id="czPrev" ${Z.list.length > 1 ? '' : 'disabled'}>‹</button><figure><img src="${c.imgFull || c.img}" alt="${esc(c.name)}"><div class="czside"><figcaption>${esc(c.name)}${c.textOnly ? ' · <i>text only (not yet playable)</i>' : ''} · ${Z.i + 1}/${Z.list.length}</figcaption><div class="czacts">${acts}<button id="czClose">Close</button></div></div></figure><button class="cznav" id="czNext" ${Z.list.length > 1 ? '' : 'disabled'}>›</button>`;
-    if(c.studio){
-      const rules=document.createElement('p');
-      rules.textContent=(universalIds.has(id) ? 'Universal • ' : '') + c.text;
-      rules.style.cssText='max-width:19em;line-height:1.4;color:#fff3d1;margin:12px 0';
-      $('.czside',div).insertBefore(rules,$('.czacts',div));
+    else if (Z.kind === 'pool' && Z.g === 'powerups') {
+      const n = d.add[d.level].powerups.filter(x => x === id).length;
+      acts = `<div class="copy-count"><span id="copiesLabel">Copies this level</span>
+        <div class="czqty" role="group" aria-labelledby="copiesLabel">${[0,1,2].map(q =>
+          `<button data-czq="${q}" aria-pressed="${n === q}" class="${n === q ? 'on' : ''}">${q}</button>`).join('')}</div></div>`;
+    } else if (Z.kind === 'pool') {
+      const on = d.add[d.level][Z.g].includes(id);
+      acts = `<button class="primary big" id="czPick">${on ? 'Remove' : 'Select'} ${esc(c.name)}</button>`;
     }
-    if (Z.kind === 'hero') {
-      div.classList.add('hero-preview');
-      const [role, advice] = heroGuide[c.name] || [c.name, ''];
-      $('figcaption', div).innerHTML = `<span class="guide-meta">${esc(d.type)} <b aria-hidden="true">◆</b> ${Z.i + 1} of ${Z.list.length}</span>
-        <strong>${esc(role)}</strong><p>${esc(advice)}</p>`;
-      $('#czPrev', div).setAttribute('aria-label', 'Previous hero');
-      $('#czNext', div).setAttribute('aria-label', 'Next hero');
-      $('#czClose', div).textContent = 'Back to heroes';
-    }
+    const div = document.createElement('div');
+    div.className = 'cz hero-preview' + (hero ? '' : ' card-preview');
+    const nav = (key,label,arrow) => `<button class="cznav" id="cz${key}" aria-label="${label} ${hero ? 'hero' : 'card'}" ${Z.list.length > 1 ? '' : 'disabled'}>${arrow}</button>`;
+    div.innerHTML = `${nav('Prev','Previous','‹')}<figure>
+      <img src="${esc(c.imgFull || c.img)}" alt="${esc(c.name)}">
+      <div class="czside">
+        <figcaption>
+          <span class="guide-meta">${esc(category)} <b aria-hidden="true">◆</b> ${Z.i + 1} of ${Z.list.length}</span>
+          <strong>${esc(heading)}</strong>
+          ${universalIds.has(id) ? '<span class="preview-universal">Universal</span>' : ''}
+          ${c.textOnly ? '<p>Text only · not yet playable</p>' : ''}
+          <p>${esc(description)}</p>
+        </figcaption>
+        <div class="czacts">${acts}<button id="czClose">${esc(back)}</button></div>
+      </div></figure>${nav('Next','Next','›')}`;
     m.appendChild(div);
     div.onclick = e => { if (e.target === div) { Z = null; drawZoom(); } };
     $('#czClose', div).onclick = () => { Z = null; drawZoom(); };

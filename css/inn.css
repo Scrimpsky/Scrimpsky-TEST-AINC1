@@ -130,3 +130,23 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
  .creator2 .cr2 .card-category{padding-block:2px}
  .creator2 .cr2 .chosen .cnt{margin-top:1px}
 }
+
+/* Builder previews share the hero frame, typography and navigation. */
+.card-preview .czside{max-height:90dvh;overflow:auto;scrollbar-width:thin}
+.card-preview .guide-meta{flex-wrap:wrap;row-gap:3px}
+.card-preview .preview-universal,.card-preview .copy-count>span{
+ display:block;color:#efc87e;font:bold 12px Georgia;letter-spacing:1.6px;text-transform:uppercase
+}
+.card-preview .preview-universal{margin:-3px 0 12px}
+.card-preview .czqty{gap:10px;margin-top:10px}
+.card-preview .czqty button{flex:1;font-size:20px;padding:9px 0}
+.card-preview #czPick,.card-preview .czqty button.on{
+ background:linear-gradient(#fff0aa,#f4bd50 55%,#d6962f);color:#321805;
+ border:2px solid #ffe4a0;box-shadow:0 0 18px #ffb32147,inset 0 0 0 2px #a06623,0 4px 0 #724116
+}
+.card-preview #czPick{font:bold clamp(19px,1.4vw,23px) Georgia;padding:14px 8px;white-space:normal;text-wrap:balance}
+.card-preview .cznav:disabled{visibility:hidden}
+@media(max-width:900px),(max-height:470px){
+ .card-preview .czside{max-height:none;overflow:visible}
+ .card-preview figure{padding-bottom:18px}
+}
