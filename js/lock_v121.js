@@ -60,16 +60,57 @@
     note: 'Play after you hit, before Apply Damage: +1 Damage.',
   };
 
+  // Keep legacy IDs for saved characters and use the Studio v23 description.
+  function studioRule(id,text,fx) {
+    patchCard(id,{text,stats:text});
+    FX[id]={auto:true,...fx};
+  }
+  studioRule('ARC-EQP-01',"Range 10. −1 Attack if an enemy is adjacent to you.",{weapon:{kind:'ranged',range:10,closeQuarters:true}});
+  studioRule('ARC-EQP-02',"Range 5. +1 Attack unless an enemy is adjacent to you.",{weapon:{kind:'ranged',range:5,atk:1,bonusNeedsSpace:true}});
+  studioRule('ARC-ABL-01',"Ignore penalties for shooting with an enemy adjacent to you.",{mods:{ignoreCloseQuarters:true}});
+  studioRule('WAR-EQP-04',"Armor. +1 Toughness. −1 Speed.",{stats:{tough:1,speed:-1}});
+  studioRule('WAR-EQP-05',"Shield. Adjacent allies gain +1 Toughness.",{shield:'kiteAura',kiteAura:true});
+  studioRule('WIZ-ABL-01',"+1 Skill.",{stats:{skill:1}});
+  studioRule('WIZ-PWR-04',"Reaction when hit. Prevent that hit’s damage.",{when:'reactHit',usesReaction:true,do:[['cancelHit']]});
+  studioRule('ASN-PWR-05',"After attacking, become hidden and move up to 2 hexes.",{when:'turn',req:['attackedThisTurn'],do:[['hidden'],['freeMove',2]]});
+  studioRule('BRD-PWR-03',"An ally within 4 heals 1 Life and gains +1 Toughness until your next turn.",{when:'turn',do:[['pickAlly',4,[['healT',1],['target',{tough:1},'ownerNextTurn','Encouraging Verse']]]]});
+
+  // Studio v23 combat overrides, keyed by the existing save/deck IDs.
+  patchCard('WAR-PWR-15', {
+    text: 'Instead of your normal attack, make a melee attack against up to 3 adjacent enemies. Roll separately.',
+    stats: 'Play before attacking · up to 3 different adjacent enemies',
+  });
+  FX['WAR-PWR-15'] = {
+    when: 'turn', auto: true, req: ['adjacentEnemy'],
+    do: [['attackMode', { label: 'Sweeping Strike', kind: 'melee', count: 'adjacentEnemies', maxTargets: 3, distinct: true, adjacentOnly: true }]],
+  };
+  patchCard('BRD-PWR-01', {
+    text: 'Reaction before an enemy within 5 rolls an attack. It gets −2 Attack.',
+    stats: 'Reaction: −2 Attack before the roll · Range 5',
+  });
+  FX['BRD-PWR-01'].note = 'Reaction: −2 Attack before an enemy within 5 rolls.';
+  patchCard('NPC-22', {
+    attackName: 'Claw',
+    text: 'Claw (melee, 2 Damage) or Fire Breath (Spell Attack, 3-hex cone toward target, Flip 4). Multi-attack 2. Flies. Legendary Reaction: Tail Sweep adjacent hero (melee, Push 3).',
+    uses: 'Fire Breath: Flip 4',
+  });
+  const dragon = N.find(n => n.id === 'NPC-22');
+  if (dragon?.attack2) {
+    delete dragon.attack2.burst;
+    Object.assign(dragon.attack2, { range: 3, flip: 4 });
+    window.NPC_FX['NPC-22'].alt = { area: 'cone', range: 3, fire: true, uses: { flip: 4 } };
+  }
+
   // 5. WIZ-SPL-07 Misty Step: castable on your turn OR off-turn Reaction when an enemy moves next to you
   patchCard('WIZ-SPL-07', {
-    text: 'On your turn, or when an enemy moves next to you: Teleport 3.',
-    stats: 'On your turn or Reaction: Teleport 3',
+    text: 'On your turn, or when an enemy moves next to you: Teleport 4.',
+    stats: 'On your turn or Reaction: Teleport 4',
   });
   FX['WIZ-SPL-07'] = {
     auto: true,
     usesReaction: true,
-    spell: { kind: 'mistyStep', on: 'adjacent', move: 3, teleport: true, flip: 1, usesReaction: true },
-    note: 'On your turn (Flip 1), or Reaction when an enemy moves next to you (Flip 1): Teleport up to 3 spaces.',
+    spell: { kind: 'mistyStep', on: 'adjacent', move: 4, teleport: true, flip: 1, usesReaction: true },
+    note: 'On your turn (Flip 1), or Reaction when an enemy moves next to you (Flip 1): Teleport up to 4 hexes.',
   };
 
   // 6. NPC updates from Angela's 12/15 handoff

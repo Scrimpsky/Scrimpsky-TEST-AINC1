@@ -4,7 +4,7 @@
   3. Map layout: horizontally centered at all times (setup, Fighter, Caster, Hybrid, DM), ~10% larger than v1.19.1, zero overlap at 1024x536 / 1280x720 / 1280x760 / 1600x900, exact hex click alignment
   4. Ranger movement fix + WAR-EQP-08 (+2 Speed) + ARC-ABL-07 Fleet-Footed (every-other-turn Activate button doubling Speed, cooldown on next turn, refresh turn after)
   5. Power Hit (FTR-PWR-02) timing: playable after rolling a hit and before clicking Apply Damage, boosts damage immediately before Apply Damage
-  6. Misty Step (WIZ-SPL-07): updated text + castable on own turn (Teleport 3, Flip 1) AND triggers as off-turn Reaction when enemy moves adjacent
+  6. Misty Step (WIZ-SPL-07): updated text + castable on own turn (Teleport 4, Flip 1) AND triggers as off-turn Reaction when enemy moves adjacent
   7. Auto DM melee stickiness: engaged NPC with melee weapon stays in melee instead of backing away
   8. Game log NPC attack roll math + nat 6 crit rule (even when Mana Charm applies -1) + Cutting Words
   9. NPC ranged weapons visibility in Encounter Builder (badges + filter tabs) + npc_ranged_summary.md
@@ -100,7 +100,7 @@ with sync_playwright() as pw:
     check('even if you attack' in data_check['dru']['text'] and data_check['dru']['stats'] == 'Wolf attacks every turn', f"DRU-ABL-01 text & chip updated")
     check(data_check['boots']['text'] == '+2 Speed.' and data_check['boots']['fx'].get('stats', {}).get('speed') == 2 and not data_check['boots']['fx'].get('doubleSpeed'), f"WAR-EQP-08 Traveler's Boots = +2 Speed (no doubleSpeed)")
     check('Activate (every other turn): double your Speed this turn.' in data_check['fleet']['text'] and not data_check['fleet']['fx'].get('stats'), f"ARC-ABL-07 Fleet-Footed = every-other-turn Activate (no passive +2 Speed)")
-    check('On your turn, or when an enemy moves next to you: Teleport 3.' in data_check['misty']['text'] and data_check['misty']['fx']['spell']['kind'] == 'mistyStep', f"WIZ-SPL-07 Misty Step updated")
+    check('On your turn, or when an enemy moves next to you: Teleport 4.' in data_check['misty']['text'] and data_check['misty']['fx']['spell']['kind'] == 'mistyStep', f"WIZ-SPL-07 Misty Step updated")
     check('Flies.' in (data_check['npc25'] or ''), f"NPC-25 Archmage text includes Flies.")
     check(data_check['npc26'] == 'Every shadow is a door, and it knows them all.', f"NPC-26 flavor updated")
     check(data_check['npc30']['flavor'] == 'It has already seen you coming.' and data_check['npc30']['ct'] == 'Aberration', f"NPC-30 flavor & Aberration creatureType updated")

@@ -67,6 +67,8 @@ const animMs = () => Math.max(160, Math.min(700, paceMs() * 0.45));
 function animateAttack(a, t, kind) {
   const P = centerOf(a), Q = centerOf(t); ANIM.n++; ANIM.last = { a: a?.id, t: t?.id, kind, at: Date.now() };
   if (!P || !Q || !document.body.animate) return 0;
+  // Use the existing attack broadcast so remote seats replay the same cone.
+  if (kind === 'dragonBreath') return animateBreath(a, t, npcModes(a).find(x => x.area === 'cone') || {range:3});
   const L = fxLayer(), ms = animMs(), dx = Q.x - P.x, dy = Q.y - P.y, ang = Math.atan2(dy, dx) * 180 / Math.PI;
   if (kind === 'melee') {
     const te = tokEl(a); te?.animate([{ transform: 'translate(-50%,-50%)' }, { transform: `translate(calc(-50% + ${dx * 0.35}px),calc(-50% + ${dy * 0.35}px))` }, { transform: 'translate(-50%,-50%)' }], { duration: ms, easing: 'ease-in-out' });
@@ -146,6 +148,29 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const copiesMax = lvl => (C.powerupCopies && C.powerupCopies[lvl]) || 1;   // v1.11: max copies of one power-up card per level
 const IMGV = p => typeof p === 'string' && p.startsWith('img/') && !p.includes('?') ? `${p}?v=${window.CONFIG.assetVersion || '0'}` : p;
 for (const c of [...Object.values(window.DECKS).flat(), ...(window.NPC_CARDS || []), ...(window.MONSTERS_L1 || [])]) for (const k of ['img', 'imgFull', 'full']) if (c && c[k]) c[k] = IMGV(c[k]);
+// Apply the same face before constructing CARD, the NPC index, or any UI.
+// The rendered asset is keyed independently of a card's display name.
+// Keep the previous illustration as a fallback for a partial deployment.
+const studioFallbacks = new Map();
+for (const c of [...Object.values(window.DECKS).flat(), ...(window.NPC_CARDS || [])]) {
+  const face = window.STUDIO_FACES?.[c.id];
+  if (!face) continue;
+  const src = face + '?v=1.21.0-studio1';
+  if (c.img && c.img !== src) studioFallbacks.set(src, c.img);
+  c.img = c.imgFull = src;
+  if (c.imgCaster) c.imgCaster = src;
+  c.hasArt = true;
+}
+document.addEventListener('error', event => {
+  const el = event.target;
+  if (el.tagName !== 'IMG') return;
+  const failed = el.getAttribute('src');
+  const backup = studioFallbacks.get(failed);
+  if (!backup || failed === backup) return;
+  // A direct cardImg onerror would otherwise overwrite the backup.
+  event.stopImmediatePropagation();
+  el.src = backup;
+}, true);
 const CARD = {}; Object.values(window.DECKS).flat().forEach(c => CARD[c.id] = c);
 CARD.hidden = { id: 'hidden', name: 'Hidden card', type: 'Power-Up', text: "Another player's card.", img: IMGV(window.CONFIG.deckBacks?.Fighter || 'img/decks/back_fighter.jpg') };   // online tables: other heroes' cards arrive face down
 // v1.13 note 8 (user decision 2026-10-29): cantrips are removed completely, with no replacement basic attack; Casters use
@@ -301,7 +326,7 @@ const CARD_PLACEHOLDER = 'img/cards/placeholder-card.svg';
 function cardSrc(id, h = null) {
   if (id === 'hidden') return faceOf(id, h);
   const c = CARD[id]; if (!c) return IMGV(CARD_PLACEHOLDER);
-  if (c.hasArt === false) return IMGV(CARD_PLACEHOLDER);
+  // Old hasArt=false may denote a text face, not a missing file.
   const raw = h && h.type === 'Caster' && c.imgCaster ? c.imgCaster : c.img;
   return raw ? IMGV(raw) : IMGV(CARD_PLACEHOLDER);
 }
@@ -1624,6 +1649,7 @@ const E = {
     const replace = !mode.add;
     if (replace) { if (ACT_ON()) useOneAction(h); else h.attacks = h.attacks.filter(t => t.kind !== 'normal'); }   // v1.9: replaces ONE of your attacks
     let n = mode.count === 'adjacentEnemies' ? liveMonsters().filter(m => adjacent(m, h)).length : mode.count;
+    if (mode.maxTargets) n = Math.min(n, mode.maxTargets);
     const group = uid();
     const tok = { kind: 'special', label: mode.label, mode, group };
     if (mode.differentFromLast) tok.exclude = [G.atk?.target || G.lastTarget].filter(Boolean);
@@ -2195,6 +2221,7 @@ function capRange(r, weaponId) {
 }
 function attackRange(h, A) {
   const m = A.tok.mode || {}; const w = A.weapon ? weaponOf(A.weapon) : null;
+  if (m.adjacentOnly) return 1;
   if (A.kind === 'melee') return (w && !m.noWeaponBonus && w.reach) || 1;
   if (m.spell) return capRange(spellRng(h, m.range || RG().default) + (A.mods.range || 0));
   let r = m.range || (A.weapon?.endsWith('|throw') ? w.throwRange : w?.range) || RG().default;
@@ -2225,7 +2252,7 @@ function targetCheck(h, A, t) {
   if (noBasic(h) && !A.weapon && !m.spell && !m.kind && !m.range && !m.noWeaponBonus) return 'Casters have no basic attack: cast a spell, or attack with a weapon card.';
   if (m.distinct && G.groups[A.tok.group]?.includes(t.id)) return 'Already attacked with this power-up.';
   if (A.tok.exclude?.includes(t.id)) return 'Must be a different enemy.';
-  if (A.tok.adjacentOnly && !adjacent(h, t)) return 'Must be adjacent.';
+  if ((A.tok.adjacentOnly || m.adjacentOnly) && !adjacent(h, t)) return 'Must be adjacent.';
   if (m.needOffGuardOrHidden && !isHidden(h) && !offGuard(t, h)) return 'Needs an Off Guard target (or you Hidden).';
   if (m.targetLifeMax && t.life > m.targetLifeMax) return `Needs ${m.targetLifeMax} Life or less.`;
   const o = originOf(h, A);
@@ -2283,7 +2310,7 @@ function attackParts(h, A) {
   if (A.kind === 'melee') h.fx.forEach(f => { if (f.meleeAtkBonus) parts.push([f.label, f.meleeAtkBonus]); });
   if (C.v114 && hasFlag(h, 'precision') && liveHeroes().some(a => a !== h && !a.comp && adjacent(a, h))) parts.push(['Precision Attack (Adjacent to an ally)', 1]);
   targetParts(h, A, parts);
-  if (useW && w.atk) parts.push([CARD[wid].name, w.atk]);
+  if (useW && w.atk && !(w.bonusNeedsSpace && engaged(h))) parts.push([CARD[wid].name, w.atk]);
   if (A.kind === 'melee') {
     cardsOf(h).forEach(id => { const md = FX[id]?.mods || {}; if (md.meleeAtk) parts.push([CARD[id].name, md.meleeAtk]); if (md.oneHandMeleeAtk && useW && w.hands === 1) parts.push([CARD[id].name, md.oneHandMeleeAtk]); });
   } else {
@@ -2390,17 +2417,12 @@ function rollHeroAttack() {
   log(`${h.name} ${A.tok.kind === 'special' ? A.tok.label + ': ' : ''}attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name + (A.weapon.endsWith('|throw') ? ' (thrown)' : '') : ''} (${A.spell ? 'Spell Attack, ' : ''}${A.kind}, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.deadeye ? ' (Deadeye)' : ''}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
   renderTable();
 }
-// v1.14 §19: extra attacks are separate rolls (Twin Daggers 2nd attack, Sweeping Strike); Javelin Impose
+// v1.14 §19: extra attacks are separate rolls (Twin Daggers 2nd attack); Javelin Impose
 async function afterAttack114(h, A, t, wid) {
   const w = wid ? weaponOf(wid) : null;
   if (w?.twice && A.tok.kind === 'normal' && !h.twiceUsed) { h.twiceUsed = true;
     h.attacks.unshift({ uid: uid(), kind: 'extra', label: `${CARD[wid].name}: 2nd attack (-1 Attack)`, weaponOnly: wid, mode: { atk: -1, label: `${CARD[wid].name} 2nd attack` } });
     log(`${CARD[wid].name}: ${h.name} may attack a second time (-1 Attack).`, 'play'); }
-  const sw = A.kind === 'melee' && h.fx.find(f => f.sweep114);
-  if (sw) { h.fx = h.fx.filter(f => f !== sw);
-    const more = liveMonsters().filter(mm => mm !== t && adjacent(mm, h) && adjacent(mm, t)).slice(0, 2);
-    more.forEach(mm => h.attacks.unshift({ uid: uid(), kind: 'extra', label: `Sweeping Strike vs ${mm.name}`, fixed: mm.id, mode: { kind: 'melee' } }));
-    log(more.length ? `Sweeping Strike: ${h.name} also attacks ${more.map(x => x.name).join(' and ')} (roll for each).` : 'Sweeping Strike: no other creature is next to both of you.', 'play'); }
   if (w?.impose && A.hit && t.life > 0) {
     if (isGiant(t)) { log(`Impose: ${t.name} is Giant — immune.`, 'muted'); return; }
     const r = roll(6); if (r < C.v114.imposeOn) { log(`Impose (${CARD[wid].name}): d6 ${r} — no effect (needs ${C.v114.imposeOn}-6).`, 'muted'); return; }
@@ -3005,8 +3027,8 @@ async function castSpell(h, id, opts = {}) {
     if (ctr) { const big = h.bigArea && !sp.wall ? 1 : 0; if (big) { h.bigArea = false; log('Rapid Growth: 5x5 area.', 'play'); } addTerrain(h, ctr, sp.terrain, (sp.radius || 0) + big, sp.until, sp.wall); }
   } else if (sp.kind === 'snare') await placeSnare(h, sp.range);
   else if (sp.kind === 'mark') { const t = await pick(inR(sp.range), 'mark which enemy?'); if (t) markEnemy(h, t); }
-  else if (sp.kind === 'mistyStep') {   // v1.21 WIZ-SPL-07: castable on your own turn (Teleport 3, Flip 1) OR off-turn Reaction
-    const n = sp.move || 3, cells = reactCells(h, n, true);
+  else if (sp.kind === 'mistyStep') {   // v1.21 WIZ-SPL-07: castable on your own turn (Teleport 4, Flip 1) OR off-turn Reaction
+    const n = sp.move || 4, cells = reactCells(h, n, true);
     let dest = null;
     if (cells.length) {
       if (humanPicks(h)) dest = await withView(seatView(h), () => pickHex('react', { id: h.id, cells, label: c.name, n, teleport: true, cancelable: false, noAuto: true }));
@@ -3501,7 +3523,7 @@ function npcAttackOptions(name, nc) {
   const fx = (nc && window.NPC_FX[nc.id]) || {}, out = [];
   const fin = (o, extra) => { o = { atk: 0, dmg: C.combat.baseDamage, ...o, ...(extra || {}) };
     o.melee = !!o.melee; o.ranged = !o.melee; o.range = o.melee ? 1 : (o.range || 1);
-    if (!o.melee && RG().npcs && o.area !== 'burst' && o.area !== 'engaged') o.range = capRange(RG().default);   // v1.10 user rule: NPC ranged/spell attacks Range 5 too
+    if (!o.melee && RG().npcs && o.area !== 'cone' && o.area !== 'burst' && o.area !== 'engaged') o.range = capRange(RG().default);   // v1.10 user rule: NPC ranged/spell attacks Range 5 too
     if (o.noDamage) o.dmg = 0; if (o.dmg === 0) o.noDamage = true; return o; };
   if (nc) {
     const k = nc.attackKind || 'melee';
@@ -3523,16 +3545,55 @@ const modeRange = mo => mo.area === 'burst' ? mo.radius : mo.melee ? 1 : mo.rang
 const modeOK = (mo, d) => mo.melee ? d === 1 : d <= modeRange(mo);
 function modeReady(m, mo) {
   const u = mo.uses; if (!u) return true;
+  if (u.flip) return m.flipLeft?.[mo.key] == null;
   if (u.perFight) return (m.usesLeft?.[mo.key] ?? u.perFight) > 0;
   if (u.recharge) return !m.recharging?.[mo.key];
   return true;
 }
-const modeUseText = (m, mo) => !mo.uses ? '' : mo.uses.perFight ? `${m.usesLeft?.[mo.key] ?? mo.uses.perFight}/${mo.uses.perFight} left` : m.recharging?.[mo.key] ? `recharging (${mo.uses.recharge.join('-')})` : 'ready';
+const modeUseText = (m, mo) => !mo.uses ? '' : mo.uses.flip ? (modeReady(m, mo) ? 'Flip ' + mo.uses.flip + ' · ready' : 'ready in ' + (m.flipLeft[mo.key] + 1) + ' turns') : mo.uses.perFight ? `${m.usesLeft?.[mo.key] ?? mo.uses.perFight}/${mo.uses.perFight} left` : m.recharging?.[mo.key] ? `recharging (${mo.uses.recharge.join('-')})` : 'ready';
 function spendMode(m, mo) {
   const u = mo.uses; if (!u) return;
   m.usesLeft = m.usesLeft || {}; m.recharging = m.recharging || {};
+  if (u.flip) {
+    (m.flipLeft ||= {})[mo.key] = Math.max(0, u.flip + (C.spells?.flipCountdownOffset ?? 0));
+    log(`${m.name}: ${mo.name} flips face down (Flip ${u.flip}).`, 'muted');
+  }
   if (u.perFight) { m.usesLeft[mo.key] = (m.usesLeft[mo.key] ?? u.perFight) - 1; log(`${m.name}: ${mo.name} ${m.usesLeft[mo.key]} of ${u.perFight} left this fight.`, 'muted'); }
   if (u.recharge) { m.recharging[mo.key] = true; log(`${m.name}'s ${mo.name} is used — it recharges on a d6 of ${u.recharge.join('-')} at the start of its turn.`, 'muted'); }
+}
+// Facing is the selected hero. Centre-to-centre angle ≤30° on either side;
+// range uses the nearest occupied hex, including the Giant dragon's footprint.
+function coneContains(m, aim, x, range) {
+  if (dist(m, x) < 1 || dist(m, x) > range) return false;
+  const a = cube(m.c, m.r), b = cube(aim.c, aim.r), c = cube(x.c, x.r);
+  const v = b.map((n,i) => n-a[i]), w = c.map((n,i) => n-a[i]);
+  const dot = (u,v) => u.reduce((s,n,i) => s+n*v[i],0);
+  const d = dot(v,w);
+  return d > 0 && 4*d*d >= 3*dot(v,v)*dot(w,w);
+}
+function animateBreath(m, aim, mode) {
+  const p = centerOf(m), q = centerOf(aim);
+  if (!p || !q || !document.body.animate) return 0;
+  const dx = q.x-p.x, dy = q.y-p.y;
+  const a = hexPx(m.c,m.r), b = hexPx(aim.c,aim.r);
+  const scale = Math.hypot(dx,dy) / Math.hypot(b.x-a.x,b.y-a.y);
+  const len = scale * HW * (mode.range + (isGiant(m) ? 1 : 0));
+  const flame = document.createElement('div'), ms = animMs()*1.8;
+  flame.className = 'fx-breath';
+  Object.assign(flame.style, {
+    position:'absolute', left:p.x+'px', top:(p.y-len/Math.sqrt(3))+'px',
+    width:len+'px', height:(2*len/Math.sqrt(3))+'px', transformOrigin:'0 50%',
+    clipPath:'polygon(0 50%,100% 0,100% 100%)', pointerEvents:'none',
+    background:'radial-gradient(ellipse 102% 82% at 0% 50%, #fffde0 6%, #ffd233 37%, #ff6c00ee 68%, #ea210078 90%, transparent)',
+  });
+  fxLayer().appendChild(flame);
+  const angle = Math.atan2(dy,dx);
+  const frames = [[.02,.3],[.82,1],[1,.95],[1.05,0]].map(([k,opacity]) => ({
+    opacity, transform: `rotate(${angle}rad) scale(${k})`
+  }));
+  flame.animate(frames,{ duration:ms, easing:'ease-out' }).onfinish = () => flame.remove();
+  setTimeout(() => flame.remove(),ms+400);
+  return ms;
 }
 // heroes an area option hits (one roll per hero). Down heroes are skipped (CONFIG.npc.areaHitsDown, OPEN).
 function areaTargets(m, mo, h) {
@@ -3540,6 +3601,7 @@ function areaTargets(m, mo, h) {
   if (mo.area === 'burst') return pool.filter(x => dist(m, x) <= mo.radius);
   if (mo.area === 'engaged') return pool.filter(x => adjacent(m, x));
   if (!h || !pool.includes(h)) return [];
+  if (mo.area === 'cone') return coneContains(m,h,h,mo.range) ? pool.filter(x => coneContains(m,h,x,mo.range)) : [];
   if (mo.area === 'targetPlus') return [h, ...pool.filter(x => x !== h && dist(x, h) <= mo.radius)];
   if (mo.area === 'chain') return [h, ...pool.filter(x => x !== h && dist(x, h) <= mo.radius).sort((a, b) => a.life - b.life).slice(0, mo.extra || 1)];
   return [h];
@@ -3570,6 +3632,13 @@ function npcTurnStart(u) {
   dazeRecheck(u);
   u.moved = false; u.blinking = false; u.dashed = false; u.attacked = false; u.attacksMade = 0;
   u.attacksLeft = npcAbil(u, 'multiattack') || 1;
+  // Same timing as tickSpellFlips: skip N owner turns, ready the following turn.
+  for (const mo of npcModes(u)) if (mo.uses?.flip && u.flipLeft?.[mo.key] != null) {
+    if (u.flipLeft[mo.key] <= 0) {
+      delete u.flipLeft[mo.key];
+      log(`${u.name}: ${mo.name} flips face up.`, 'play');
+    } else u.flipLeft[mo.key]--;
+  }
   for (const mo of npcModes(u)) if (mo.uses?.recharge && u.recharging?.[mo.key]) {
     const d = roll(6);
     if (mo.uses.recharge.includes(d)) { u.recharging[mo.key] = false; log(`${u.name}'s ${mo.name} recharges (d6 ${d}).`, 'play'); }
@@ -3792,7 +3861,7 @@ async function offerCuttingWords(m, parts, ctx = {}) {
   for (const holder of liveHeroes().filter(x => !x.comp && x.life > 0)) {
     if (!(holder.hand || []).includes('BRD-PWR-01') || !canPlay(holder) || !canUseReaction(holder)) continue;
     if (dist(holder, m) > range) continue;
-    const id = await offerReaction(holder, 'reactAttackRoll', `${esc(m.name)} rolls an attack.`, `${esc(holder.name)} is within ${range}: impose -2?`, { attacker: m, target: ctx.target });
+    const id = await offerReaction(holder, 'reactAttackRoll', `Before ${esc(m.name)} rolls against ${esc(ctx.target?.name || 'a hero')}:`, `${esc(holder.name)} is within ${range}: impose -2?`, { attacker: m, target: ctx.target });
     if (id) {
       parts.push(['Cutting Words', -2]);
       // offerReaction already discarded and spent the reaction
@@ -3826,7 +3895,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
     const tot = d + parts.reduce((a, p) => a + p[1], 0), tough = effTough(h), hit = tot >= tough;
     log(`${m.name} attacks ${h.name} (Down) with ${mode.name}: ${formatNpcAttackDice(rollA, parts, tot)} vs Toughness ${tough} → ${hit ? 'HIT' : 'MISS'}.`, hit ? 'hit' : 'miss');
-    renderTable(); const travel = animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
+    renderTable(); const travel = mode.area === 'cone' ? 0 : animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
     if (hit) downHit(h, m); else missPuff(h);
     renderTable(); return { hit, crit: false };
   }
@@ -3848,7 +3917,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     renderTable();
     return { hit: !sv.ok, save: sv };
   }
-  const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6; let tough = effTough(h); const life0 = h.life; HOLD.n++;
+  let tough = effTough(h); const life0 = h.life; HOLD.n++;
   if (R.toughBonus) { tough += R.toughBonus; log(`${h.name} gets +${R.toughBonus} Toughness against this attack (${tough})${C.openQuestions?.reactionIgnoresToughCap ? ' (reaction, ignores the L1 cap)' : ''}.`, 'play'); }
   if (h.fx.some(f => f.toughVsTaunted) && dist(m, h) <= 3) { tough += 1; log(`Taunt: ${h.name} gets +1 Toughness against ${m.name} (${tough}).`, 'play'); }
   // v1.16: Kite Shield is always-on +1 Toughness to you and an adjacent hero (no once-per-round Block). Paladin Block is unchanged.
@@ -3870,6 +3939,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   const ot = terrainAt(m); if (ot && (ot.type === 'overgrowth' || ot.type === 'thorns') && hasMod(byId(ot.owner) || {}, 'overgrowthAtk')) parts.push(['Overgrowth Mastery', -1]);
   if (mode.spell && countercharmAtkPenalty(h)) parts.push(['Countercharm', -1]);
   await offerCuttingWords(m, parts, { target: h, melee, ranged, spell: !!mode.spell });
+  const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
   if (mode.spell) await offerManaCharm(m, parts);
   const tot = () => d + parts.reduce((a, p) => a + p[1], 0);
   if (!opt.area) m.fx = m.fx.filter(f => f.until !== 'nextAttack');
@@ -3878,7 +3948,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   const crit = R.hit && natCrit;
   const how = opt.legendary ? `(Legendary: ${mode.name}${ranged ? `, ${dist(m, h)} sp` : ''})` : mode.area ? `(${mode.name}, area, ${dist(m, h)} sp)` : null;
   log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: ${formatNpcAttackDice(rollA, parts, tot())} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
-  renderTable(); const travel = animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
+  renderTable(); const travel = mode.area === 'cone' ? 0 : animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
   // Shield (Wizard reaction spell): +2 Toughness against this attack
   if (R.hit && !h.comp && canUseReaction(h)) for (const id of h.spells.filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'hit' && !h.spellDown.has(id))) {
     if (await asHero(h, () => ask(`${esc(h.name)} is hit!`, `${cardImg(id, 'small')}<p>Cast <b>${esc(CARD[id].name)}</b> (+${FX[id].spell.tough} Toughness against this attack)?</p>`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
@@ -3925,7 +3995,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       else { const wt = liveHeroes().find(x => cardsOf(x).some(id => FX[id]?.worldTree) && dist(x, h) <= 3 && !x.usedFight.has('worldTree'));
         if (wt) { wt.usedFight.add('worldTree'); h.life = 1; if (G.lifeSeen) G.lifeSeen[h.id] = Math.max(G.lifeSeen[h.id] ?? 1, 1); dmg = 0; log(`World Tree Seed (${wt.name}): ${h.name} stays at 1 Life and heals 1.`, 'play'); gainLife(h, 1, `World Tree Seed (${wt.name})`); } }
     }
-    if (dmg > 0) { const dealt = damage(h, dmg, { crit, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
+    if (dmg > 0) { const dealt = damage(h, dmg, { crit, fire: !!mode.fire, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
       await flushAfterDamage();
       // Healing Word (Druid reaction spell): a hero within 3 heals 1 afterwards
       if (h.life > 0 && !h.comp) for (const x of liveHeroes()) { const id = (x.spells || []).find(id => FX[id]?.spell?.on === 'allyDamaged' && !x.spellDown.has(id) && dist(x, h) <= FX[id].spell.range);
@@ -3986,6 +4056,7 @@ async function npcAreaCheck(m, t, mode) {
 // one NPC attack action (Multiattack N gives N of these per turn). key = 'main' / 'alt' / a mode object; no key = Auto DM choice.
 async function monsterAttack(m, h, key) {
   const mode = key && typeof key === 'object' ? key : (npcModeFor(m, h, key) || npcModes(m)[0]);
+  if (!modeReady(m, mode) || (mode.area === 'cone' && !areaTargets(m,mode,h).length)) return;
   if (!m.attacked && !(m.attacksLeft > 0)) m.attacksLeft = 1;
   m.attacksLeft = Math.max(0, m.attacksLeft - 1); m.attacked = m.attacksLeft <= 0; m.attacksMade = (m.attacksMade || 0) + 1;
   if (m.stunned) { m.stunned = false; m.attacksLeft = 0; m.attacked = true; log(`${m.name} can't attack this turn (stunned).`, 'muted'); renderTable(); return; }
@@ -3994,7 +4065,8 @@ async function monsterAttack(m, h, key) {
     const ts = areaTargets(m, mode, h);
     if (!ts.length) { log(`${m.name}'s ${mode.name} has no hero in its area.`, 'muted'); renderTable(); return; }
     spendMode(m, mode);
-    log(`${m.name} uses ${mode.name} (${mode.area === 'burst' ? `every hero within ${mode.radius}` : mode.area === 'engaged' ? 'every hero Engaged with it' : mode.area === 'chain' ? `${ts[0].name} + ${mode.extra || 1} hero within ${mode.radius} of it` : `${ts[0].name} + every hero within ${mode.radius} of it`}): ${ts.map(x => x.name).join(', ')} — one roll per hero.`, 'play');
+    if (mode.area === 'cone') await sleep(animateAttack(m,h,'dragonBreath'));
+    log(`${m.name} uses ${mode.name} (${mode.area === 'cone' ? `${mode.range}-hex cone toward ${h.name}` : mode.area === 'burst' ? `every hero within ${mode.radius}` : mode.area === 'engaged' ? 'every hero Engaged with it' : mode.area === 'chain' ? `${ts[0].name} + ${mode.extra || 1} hero within ${mode.radius} of it` : `${ts[0].name} + every hero within ${mode.radius} of it`}): ${ts.map(x => x.name).join(', ')} — one roll per hero.`, 'play');
     m.fx = m.fx.filter(f => f.until !== 'nextAttack');
     for (const t of ts) { if (m.life <= 0 || G.over) break;
       if (mode.check != null) { await npcAreaCheck(m, t, mode); continue; }
@@ -4563,7 +4635,7 @@ function monsterRow(m, mode = '') {
     const cq = npcAnyRanged(m) && engaged(m) ? ` <span class="warn" style="display:inline">Close Quarters ${C.npc.spellCloseQuarters}</span>` : '';
     const btn = (mo, i) => { const off = left <= 0 || !okM(mo), id = i === 0 ? 'dmAttack' : i === 1 ? 'dmAttack2' : 'dmAttack' + (i + 1);
       const icon = mo.melee ? (mo.spell ? '✋' : '⚔') : mo.spell ? '🔥' : '🏹';
-      const what = mo.area ? (mo.area === 'burst' ? `area: every hero within ${mo.radius}` : mo.area === 'engaged' ? 'area: every Engaged hero' : mo.area === 'chain' ? `target + ${mo.extra || 1} within ${mo.radius}` : `target + every hero within ${mo.radius}`) : '';
+      const what = mo.area ? (mo.area === 'cone' ? `${mo.range}-hex cone toward selected hero` : mo.area === 'burst' ? `area: every hero within ${mo.radius}` : mo.area === 'engaged' ? 'area: every Engaged hero' : mo.area === 'chain' ? `target + ${mo.extra || 1} within ${mo.radius}` : `target + every hero within ${mo.radius}`) : '';
       const ttl = `${mo.type || (mo.melee ? 'Melee' : mo.spell ? 'Spell Attack' : 'Ranged')}${mo.melee ? ': an adjacent hero' : `, Range ${mo.range}`}; ${mo.noDamage ? 'no Damage' : mo.dmg + ' Damage'}${mo.atk ? `, ${mo.atk} Attack` : ''}${mo.poison ? `, Poisoned ${mo.poison}` : ''}${mo.push ? `, Push ${mo.push}` : ''}${mo.uses ? ' · ' + modeUseText(m, mo) : ''}${!mo.melee && !mo.area ? '; Close Quarters while Engaged' : ''}${left > 0 && off ? (modeReady(m, mo) ? ' (no hero in reach)' : ' (not ready)') : ''}`;
       return `<button id="${id}" data-dmatk="${mo.key}" class="primary" ${off ? 'disabled' : ''} title="${esc(ttl)}">${icon} ${esc(mo.name)}${mo.melee ? ' (melee)' : ` (Range ${mo.range})`}${what ? ` <small>${esc(what)}</small>` : ''}${mo.uses ? ` <small>${esc(modeUseText(m, mo))}</small>` : ''}</button>`; };
     act = `<div class="dm-act">${m.blinking ? `<div class="note">Blink: drag ${esc(m.tag)} to an empty space within ${npcAbil(m, 'blink').teleport} (purple hexes).</div><button id="dmBlinkCancel">Cancel Blink</button>`
@@ -4697,6 +4769,7 @@ function syncSel(h) {
 }
 function spellRangeOf(h, id) {   // hexes a spell reaches (0 = self / no map range); null = it rides on a weapon attack
   const sp = FX[id]?.spell; if (!sp) return null;
+  if (sp.kind === 'mistyStep') return sp.move;
   if (sp.melee) return 1;
   if (sp.range != null) return sp.range ? capRange(spellRng(h, sp.range)) : 0;
   const m = /Range (\d+)/.exec(CARD[id]?.text || '');   // hand-resolved spells: the Range printed on the card
@@ -5135,6 +5208,7 @@ function wire() {
     }
     if (mo.area === 'burst' || mo.area === 'engaged') {}
     else if (enforce() && !modeOK(mo, dist(m, h))) { UNDO.stack.pop(); renderTable(); toast(`${mo.name}: ${mo.ranged ? `Range ${mo.range}` : 'melee needs an adjacent target'} — ${h.name} is ${dist(m, h)} sp away.`); return; }
+    if (mo.area === 'cone' && !areaTargets(m,mo,h).length) { UNDO.stack.pop(); renderTable(); toast('Choose a standing hero within the cone range.'); return; }
     await monsterAttack(m, h, key); checkEnd(); };
   $$('[data-dmatk]').forEach(b => b.onclick = U(() => `${current()?.name} ${npcModeFor(current(), null, b.dataset.dmatk)?.name || 'attack'}`, dmAtk(b.dataset.dmatk)));
   on('#dmDash', U(() => `${current()?.name} Dash`, () => { const m = current(); if (m.dashed || m.attacksMade) return; npcDash(m, 'Human DM'); renderTable(); }));
