@@ -832,6 +832,18 @@ function openCreator(edit) {
     if (r.length >= lim) { toast(g === 'powerups' ? `Level ${L}: swap up to ${need(L, g)} Power-Ups.` : 'Each new pick can replace one older card.'); return; }
     r.push(id); }
   // ---------- zoom (up to 90% of the screen; ‹ › step through the group) ----------
+  const heroGuide = {
+    Warrior: ['Frontline defender', 'Take a shield and a melee weapon. Hold a narrow passage so enemies have to get past you to reach your allies.'],
+    Barbarian: ['Heavy hitter', 'Pick a heavy weapon and close the gap. You have extra Life but lower Toughness, so finish one fight before taking on the next.'],
+    Archer: ['Long-range marksman', 'Bring a bow and find a clear shot behind the front line. Focus your arrows on the enemy your allies are already fighting.'],
+    Assassin: ['Mobile striker', 'Use your extra Speed to slip around the front line. Strike an isolated target and leave yourself a way out.'],
+    Wizard: ['Offensive spellcaster', 'Cast from behind your allies. Pair a reliable attack like Fire Bolt with a spell like Misty Step to escape close quarters.'],
+    Druid: ['Battlefield control', 'Slow an advance with Entangle or Mud Pit. Use the breathing room to heal a wounded ally or attack from a safe distance.'],
+    Bard: ['Party support', 'Bolster your allies with Song of Courage or turn Vicious Mockery on a dangerous foe. Stay close enough to help wherever the fight shifts.'],
+    Paladin: ['Holy champion', 'Fight shoulder to shoulder with your allies. Choose Divine Smite for a harder hit or Shield of Faith to protect someone in danger.'],
+    Cleric: ['Armored healer', 'Stay within reach of the front line. Bring healing magic to get allies back on their feet and a weapon for turns when everyone is healthy.'],
+    Ranger: ['Ranged skirmisher', 'Pair a bow with Hunter’s Mark to hunt one target. Move along the edge of the fight to keep a clear shot as enemies advance.']
+  };
   let Z = null;
   function zoom(list, i, kind, g) { Z = { list, i, kind, g }; drawZoom(); }
   function drawZoom() {
@@ -843,6 +855,15 @@ function openCreator(edit) {
     else if (Z.kind === 'pool') { const on = d.add[d.level][Z.g].includes(id); acts = `<button class="primary big" id="czPick">${on ? 'Remove' : 'Select'}</button>`; }
     const div = document.createElement('div'); div.className = 'cz';
     div.innerHTML = `<button class="cznav" id="czPrev" ${Z.list.length > 1 ? '' : 'disabled'}>‹</button><figure><img src="${c.imgFull || c.img}" alt="${esc(c.name)}"><div class="czside"><figcaption>${esc(c.name)}${c.textOnly ? ' · <i>text only (not yet playable)</i>' : ''} · ${Z.i + 1}/${Z.list.length}</figcaption><div class="czacts">${acts}<button id="czClose">Close</button></div></div></figure><button class="cznav" id="czNext" ${Z.list.length > 1 ? '' : 'disabled'}>›</button>`;
+    if (Z.kind === 'hero') {
+      div.classList.add('hero-preview');
+      const [role, advice] = heroGuide[c.name] || [c.name, ''];
+      $('figcaption', div).innerHTML = `<span class="guide-meta">${esc(d.type)} <b aria-hidden="true">◆</b> ${Z.i + 1} of ${Z.list.length}</span>
+        <strong>${esc(role)}</strong><p>${esc(advice)}</p>`;
+      $('#czPrev', div).setAttribute('aria-label', 'Previous hero');
+      $('#czNext', div).setAttribute('aria-label', 'Next hero');
+      $('#czClose', div).textContent = 'Back to heroes';
+    }
     m.appendChild(div);
     div.onclick = e => { if (e.target === div) { Z = null; drawZoom(); } };
     $('#czClose', div).onclick = () => { Z = null; drawZoom(); };
@@ -908,8 +929,8 @@ function openCreator(edit) {
         <button class="deckback db-${t.toLowerCase()} ${d.type === t ? 'on' : ''}" data-deck="${t}" title="${t} deck"><div class="dbface"><span class="dbname">${t}</span><span class="dborn">✦ ⚔ ✦</span><span class="dbsub">Adventures Inc</span></div>
           <img src="${IMGV(C.deckBacks?.[t] || `img/decks/back_${t.toLowerCase()}.jpg`)}" alt="${t} deck" onerror="this.remove()"></button>`).join('')}</div>`;
     } else if (d.screen === 'hero') {
-      root.innerHTML = top(`${d.type} — choose your hero card`, true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<figure class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}">${img(id, 'hero')}<figcaption>${esc(s)}</figcaption></figure>`; }).join('')}</div>
-        <p class="muted center">Click a card to see it large, then <b>Select</b> it. Every ${d.type} hero builds from the same ${d.type} deck; the hero card gives the base stats.</p>`;
+      root.innerHTML = top(`${d.type} — choose your hero card`, true) + `<div class="heroes" style="--n:${heroStyles().length}">${heroStyles().map(s => { const id = classCardOf(s).id; return `<button type="button" class="herofig ${d.style === s ? 'on' : ''}" data-hero="${id}" aria-label="Preview ${esc(s)}">${img(id, 'hero')}</button>`; }).join('')}</div>
+        <p class="hero-hint">Click a hero to see how they play.</p>`;
     } else {
       const L = d.level, scr = d.screen, gs = groupsOf(scr);
       const base = levelBase(d.type, L, d.style), bon = cardBonuses([...held(L, 'equipment'), ...held(L, 'abilities')]);

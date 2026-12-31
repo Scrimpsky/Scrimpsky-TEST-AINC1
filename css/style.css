@@ -623,7 +623,6 @@ body.table .table-grid.v111{--trayH:clamp(138px,23vh,224px);--ch:calc(var(--tray
 .cr2 .herofig{margin:0;text-align:center;cursor:pointer}
 .cr2 .herofig img{height:min(60vh,520px);width:auto;border-radius:10px;box-shadow:0 6px 18px #0008;transition:transform .15s}
 .cr2 .herofig:hover img,.cr2 .herofig.on img{transform:translateY(-6px);box-shadow:0 0 0 3px #ffd75e,0 10px 24px #000a}
-.cr2 .herofig figcaption{font-weight:700;margin-top:6px}
 .cr2-main{flex:1;min-height:0;display:flex;gap:12px;padding:8px 14px;overflow:auto}
 .cr2-hero{width:190px;flex:none;display:flex;flex-direction:column;gap:6px}
 .cr2-hero img.crc{width:180px;height:auto;border-radius:8px;cursor:zoom-in}
@@ -989,3 +988,38 @@ body.tavern{background:#130e09}
 .cr2-hero #crFullName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:none;color:#772d1e}
 .cr2-hero #crTitle{width:100%;min-width:0;font-size:13px;padding:4px}
 .cr2-hero .name-picker,.cr2-hero #crTitle,.cr2-hero .crstats{flex:none}
+
+/* Hero previews only. Equipment, spells and power-ups retain the card viewer. */
+.cr2 button.herofig{padding:0;border:0;background:none;box-shadow:none}
+.cz.hero-preview{background:radial-gradient(ellipse,#231609cd,#080604ed);gap:clamp(8px,1.4vw,28px);overflow:auto}
+.hero-preview figure{gap:clamp(14px,2vw,36px)}
+.hero-preview img{height:min(88vh,calc((100vw - 560px)*1.4));max-width:none}
+.hero-preview .czside{
+  box-sizing:border-box;width:clamp(320px,25vw,400px);padding:clamp(22px,2vw,36px);
+  border:2px solid #c79649;border-radius:13px;outline:1px solid #956832;outline-offset:-7px;
+  background:linear-gradient(145deg,#38251b,#180f0b 75%);box-shadow:0 14px 45px #000d,inset 0 0 30px #0008;
+  gap:22px;text-align:center
+}
+.hero-preview .guide-meta{display:flex;justify-content:center;align-items:center;gap:12px;color:#efc87e;font:bold 13px Georgia;letter-spacing:2px;text-transform:uppercase}
+.hero-preview .guide-meta b{font-size:10px}
+.hero-preview figcaption strong{display:block;color:#ffebbd;font:bold clamp(25px,1.9vw,32px)/1.15 Georgia;margin:15px 0}
+.hero-preview figcaption p{margin:0;color:#f6e6c9;font:clamp(16px,1.1vw,19px)/1.5 Georgia}
+.hero-preview .czacts{gap:12px}
+.hero-preview button{background:linear-gradient(#503524,#26160f);border:1px solid #cf9e55;color:#ffeac1;font:bold 16px Georgia;padding:10px;box-shadow:inset 0 1px #ffe4ab44,0 3px 6px #0007}
+.hero-preview #czSelect{background:linear-gradient(#fff0aa,#f4bd50 55%,#d6962f);color:#321805;font:bold clamp(19px,1.4vw,23px) Georgia;border:2px solid #ffe4a0;padding:14px 4px;box-shadow:0 0 18px #ffb32147,inset 0 0 0 2px #a06623,0 4px 0 #724116}
+.hero-preview .cznav{font-size:42px;padding:0;width:48px;height:68px;flex:none}
+.hero-preview button:is(:hover,:focus-visible){filter:brightness(1.19);outline:2px solid #ffe594;outline-offset:3px}
+@media(max-width:900px),(max-height:470px){
+  .cz.hero-preview{display:block;padding:12px;box-sizing:border-box}
+  .hero-preview figure{margin:auto;max-height:none;flex-direction:column;gap:12px}
+  .hero-preview img{height:min(46vh,85vw);max-width:65vw;object-fit:contain}
+  .hero-preview .czside{width:min(94vw,440px);padding:18px 22px;gap:12px}
+  .hero-preview figcaption strong{margin:8px 0;font-size:23px}
+  .hero-preview .cznav{position:fixed;top:18vh;width:38px;height:54px}
+  .hero-preview #czPrev{left:2vw}
+  .hero-preview #czNext{right:2vw}
+}
+.cr2 .hero-hint{flex:none;display:flex;align-items:center;justify-content:center;gap:16px;margin:0;padding:12px 16px 22px;text-align:center;color:#58371c;font:italic clamp(16px,1.15vw,20px)/1.4 Georgia}
+.hero-hint::before,.hero-hint::after{content:"";width:min(10vw,130px);height:1px;background:linear-gradient(90deg,transparent,#a37037)}
+.hero-hint::after{transform:rotate(180deg)}
+@media(max-width:640px){.cr2 .hero-hint{padding-bottom:36px;gap:6px}}
