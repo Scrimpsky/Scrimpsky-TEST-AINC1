@@ -21,6 +21,7 @@
     faces[id]=code.startsWith('L1X-')?'cards/Level-1-Expansion/Cards/'+code+'.png':'img/level1-v23/'+code+'.webp';
   for(const id of ['ASN-ABL-11','DRU-EQP-05','DRU-ABL-01','WAR-ABL-01','FTR-PWR-11','WIZ-EQP-04','WIZ-EQP-06','WIZ-ABL-03','WIZ-ABL-04','WIZ-EQP-11','WIZ-ABL-11','WIZ-SPL-24','FTR-PWR-07','PAL-EQP-15'])
     faces[id]='img/level1-v23/'+id+'.webp';
+  for (const id of ["L1X-013","WAR-ABL-01","DRU-EQP-05","WIZ-EQP-04"]) faces[id]="img/studio-art-01/"+id+".webp";
   window.STUDIO_FACES=Object.freeze({...faces,...window.STUDIO_FACES});
   const pool=window.CREATOR_POOLS, kinds={Equipment:'equipment',Ability:'abilities','Power-up':'powerups',Spell:'spells'};
   const byId=new Map(Object.values(window.DECKS).flat().map(x=>[x.id,x]));
