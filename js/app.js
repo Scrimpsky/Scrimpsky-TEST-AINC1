@@ -66,7 +66,6 @@ const animMs = () => Math.max(160, Math.min(700, paceMs() * 0.45));
 // melee = a short lunge + slash at the target; ranged / spell = a projectile travelling the distance
 function animateAttack(a, t, kind) {
   const P = centerOf(a), Q = centerOf(t); ANIM.n++; ANIM.last = { a: a?.id, t: t?.id, kind, at: Date.now() };
-  if (!P || !Q || !document.body.animate) return 0;
   // Use the existing attack broadcast so remote seats replay the same cone.
   if (kind === 'dragonBreath') return animateBreath(a, t, npcModes(a).find(x => x.area === 'cone') || {range:3});
   const L = fxLayer(), ms = animMs(), dx = Q.x - P.x, dy = Q.y - P.y, ang = Math.atan2(dy, dx) * 180 / Math.PI;
@@ -156,7 +155,7 @@ for (const c of [...Object.values(window.DECKS).flat(), ...(window.NPC_CARDS || 
   const face = window.STUDIO_FACES?.[c.id];
   if (!face) continue;
   const src = face + '?v=1.21.0-studio1';
-  if (c.img && c.img !== src) studioFallbacks.set(src, c.img);
+  if (c.img && c.img.split('?')[0] !== face) studioFallbacks.set(src, c.img);
   c.img = c.imgFull = src;
   if (c.imgCaster) c.imgCaster = src;
   c.hasArt = true;
@@ -217,7 +216,7 @@ const VWEAPON = {
 CARD['wolf'] = { id: 'wolf', name: 'Wolf (companion)', text: 'Melee from the Wolf: 1d6 + 1, 1 Damage. Each turn, even if you attack.' };
 CARD['mount'] = { id: 'mount', name: 'Mount (companion)', text: 'Melee from the Mount: 1d6 + 1, 1 Damage. Instead of your attack.' };
 const isCompWpn = w => w === 'wolf' || w === 'mount';   // v1.19: companion attacks that stand in for the hero's attack
-const COMPANIONS = { mount: { name: 'Mount', icon: '🐴', life: 3, tough: 3, speed: 6, atk: 1, color: '#7a5a3a', large: true }, wolf: { name: 'Wolf', icon: '🐺', life: 2, tough: 3, speed: 3, atk: 1, color: '#6b5a3a' }, hawk: { name: 'Hawk', icon: '🦅', life: 1, tough: 4, speed: 5, flies: true, color: '#8a6d1f' } };
+const COMPANIONS = { stag:{name:'Stag',icon:'🦌',life:3,tough:3,speed:3,atk:1,res:1,color:'#966330'}, mount: { name: 'Mount', icon: '🐴', life: 3, tough: 3, speed: 6, atk: 1, color: '#7a5a3a', large: true }, wolf: { name: 'Wolf', icon: '🐺', life: 2, tough: 3, speed: 3, atk: 1, color: '#6b5a3a' }, hawk: { name: 'Hawk', icon: '🦅', life: 1, tough: 4, speed: 5, flies: true, color: '#8a6d1f' } };
 const isOnce = id => /once per fight/i.test(CARD[id]?.text || '');
 const classCardOf = s => (window.DECKS[s] || []).find(c => c.type === 'Class');
 // creature roster (Core Stats "Level 1 NPCs"); `name` = sheet spelling, `display` = typo-fixed label
@@ -819,10 +818,7 @@ function openCreator(edit) {
   const pool = (L, g, earlier) => {
     const rows = CPOOL.cards.filter(row => row.cls === d.type && row.type === g
       && (earlier ? row.level <= L : row.level === L) && CARD[row.id] && !CARD[row.id].textOnly);
-    const ids = new Set(rows.filter(row => row.style === 'Shared' || row.style === d.style).map(row => row.id));
-    // Let the Bard borrow Spell Recall only while the L1 pool cannot fill a deck.
-    if (d.style === 'Bard' && L === 1 && g === 'powerups' && ids.size * MAXC < DECK
-        && rows.some(row => row.id === 'WIZ-PWR-14')) ids.add('WIZ-PWR-14');
+    const ids = new Set(rows.filter(row => (row.style === 'Shared' || row.style === d.style) && !(d.style==='Druid' && row.id==='DRU-ABL-01')).map(row => row.id));
     return [...ids];
   };
 
@@ -838,8 +834,9 @@ function openCreator(edit) {
   }
   const need = (L, g) => { const n = g === 'powerups' && L === 1 ? DECK : (PK(L)[g] || 0); if (g === 'powerups') return n;
     const avail = pool(L, g, true).filter(id => !held(L - 1, g).includes(id)).length; return Math.min(n, avail); };
-  const full = (L, g) => d.add[L][g].length >= need(L, g);
-  const done = (L, g) => { const a = d.add[L][g].length, r = d.drop[L][g].length;
+  const slotsUsed = ids => ids.reduce((n,id)=>n+(id.startsWith('D2-SET-EQP-')?2:1),0);
+  const full = (L, g) => slotsUsed(d.add[L][g]) >= need(L, g);
+  const done = (L, g) => { const a = slotsUsed(d.add[L][g]), r = d.drop[L][g].length;
     if (g === 'powerups') return L === 1 ? a === DECK : held(L, g).length === DECK && a <= need(L, g);
     if (g === 'spells') return a === need(L, g) && r === Math.min(DROP(L, g), held(L - 1, g).length);
     return a === need(L, g) && r >= Math.min(DROP(L, g), held(L - 1, g).length) && r <= a; };
@@ -867,7 +864,7 @@ function openCreator(edit) {
     if (has && on !== true) { a.splice(a.indexOf(id), 1); return true; }
     if (has) return true; if (on === false) return false;
     if (held(L - 1, g).includes(id)) { toast(d.drop[L][g].includes(id) ? 'That card is being replaced: pick a different one.' : 'You already have that card.'); return false; }
-    if (a.length >= need(L, g)) { toast(`${CGLBL[g]}: ${need(L, g)} pick${need(L, g) > 1 ? 's' : ''} at Level ${L}. Remove one first.`); return false; }
+    if (slotsUsed([...a,id]) > need(L,g)) { toast(`${CGLBL[g]}: ${need(L, g)} pick${need(L, g) > 1 ? 's' : ''} at Level ${L}. Remove one first.`); return false; }
     a.push(id); return true;
   }
   function toggleDrop(id, g) { const L = d.level, r = d.drop[L][g], i = r.indexOf(id);
@@ -901,6 +898,12 @@ function openCreator(edit) {
     else if (Z.kind === 'pool') { const on = d.add[d.level][Z.g].includes(id); acts = `<button class="primary big" id="czPick">${on ? 'Remove' : 'Select'}</button>`; }
     const div = document.createElement('div'); div.className = 'cz';
     div.innerHTML = `<button class="cznav" id="czPrev" ${Z.list.length > 1 ? '' : 'disabled'}>‹</button><figure><img src="${c.imgFull || c.img}" alt="${esc(c.name)}"><div class="czside"><figcaption>${esc(c.name)}${c.textOnly ? ' · <i>text only (not yet playable)</i>' : ''} · ${Z.i + 1}/${Z.list.length}</figcaption><div class="czacts">${acts}<button id="czClose">Close</button></div></div></figure><button class="cznav" id="czNext" ${Z.list.length > 1 ? '' : 'disabled'}>›</button>`;
+    if(c.studio){
+      const rules=document.createElement('p');
+      rules.textContent=c.text;
+      rules.style.cssText='max-width:19em;line-height:1.4;color:#fff3d1;margin:12px 0';
+      $('.czside',div).insertBefore(rules,$('.czacts',div));
+    }
     if (Z.kind === 'hero') {
       div.classList.add('hero-preview');
       const [role, advice] = heroGuide[c.name] || [c.name, ''];
@@ -989,7 +992,7 @@ function openCreator(edit) {
         let olds = before.map((id, i) => ({ id, dropped: before.slice(0, i + 1).filter(x => x === id).length <= drops.filter(x => x === id).length }));
         const items = [...olds.map(o => ({ ...o, old: true })), ...adds.map(id => ({ id }))].sort((a, b) => g === 'powerups' ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : 0);
         const n = held(L, g).length, tgt = g === 'powerups' ? DECK : before.length + need(L, g) - Math.max(DROP(L, g), 0);
-        const st = g === 'powerups' && L > 1 ? `swapped ${adds.length}/${need(L, g)} · deck ${n}/${DECK}` : `${adds.length}/${need(L, g)} picked${L > 1 ? ` · ${drops.length} replaced${DROP(L, g) ? ` (must replace ${DROP(L, g)})` : ''}` : ''}`;
+        const st = g === 'powerups' && L > 1 ? `swapped ${adds.length}/${need(L, g)} · deck ${n}/${DECK}` : `${slotsUsed(adds)}/${need(L, g)} picked${L > 1 ? ` · ${drops.length} replaced${DROP(L, g) ? ` (must replace ${DROP(L, g)})` : ''}` : ''}`;
         return `<section class="chosen g-${g} ${done(L, g) ? 'done' : ''}" data-cg="${g}"><h4>${CGLBL[g]} <small>(LVL${L})</small> <span class="cnt" data-cnt="${g}">${st}</span></h4>
           <div class="crow">${items.map(o => `<div class="cslot ${o.old ? 'old' : 'new'} ${o.dropped ? 'dropped' : ''}">${img(o.id, '', `data-chz="${g}|${o.id}"`)}${o.old && L > 1 && (g !== 'spells' || DROP(L, g)) ? `<button class="small repl" data-drop="${g}|${o.id}" title="Replace this older card with one of this level's picks">${o.dropped ? '↺ Keep' : '✕ Replace'}</button>` : ''}${!o.old ? `<button class="small rm" data-rm="${g}|${o.id}" title="Remove">✕</button>` : ''}${o.old ? `<span class="lvtag">L${d.add[1][g].includes(o.id) ? 1 : 2}</span>` : ''}</div>`).join('') || '<span class="muted small">Nothing chosen yet: pick from the cards below.</span>'}</div></section>`; };
       const poolHtml = g => { const ids = pool(L, g, !!d.earlier[g] || pool(L, g).length === 0), fl = full(L, g);
@@ -1148,7 +1151,7 @@ const isInvisible = u => !!(u && (u.fx || []).some(f => f.invisible));
 const isConcealed = u => isHidden(u) || isInvisible(u);
 const hasMageSight = u => !!(u && hasFlag(u, 'mageSight'));
 function canSee(viewer, u) {
-  if (!u || !isConcealed(u)) return true;
+  if (!u || !isConcealed(u) || u.fx.some(f=>f.revealed)) return true;
   return hasMageSight(viewer);
 }
 function isFlying(u) {
@@ -1315,6 +1318,7 @@ function dmgNoRoll(t, n, why, o = {}) { if (!t || t.life <= 0) return; return da
 const mostHurt = list => list.filter(u => u && (u.life > 0 || isDownHero(u))).sort((a, b) => (b.maxLife - b.life) - (a.maxLife - a.life) || a.life - b.life)[0];
 // push (dir 1) / pull (dir -1) one space at a time; stops at creatures and the map edge
 function forceMoveBlocked(src, t, dir) {
+  if(t?.side==='pc' && ((has(t,'D2-PAL-ABL-02')&&hasAlly(t)) || liveHeroes().some(x=>dist(x,t)<=2 && x.fx.some(f=>f.banner))))return 'steadfast';
   if (!t || t.life <= 0) return 'dead';
   if (t.side === 'npc' && npcHas(t, 'unstoppable')) { log(`${t.name} is Unstoppable: it can't be ${dir > 0 ? 'pushed' : 'pulled'}.`, 'play'); return 'unstoppable'; }
   if (t.fx.some(f => f.immovable)) { log(`${t.name} can't be moved.`, 'muted'); return 'immovable'; }
@@ -1386,6 +1390,8 @@ function pushUnit(src, t, n, dir) {
     const A = cube(src.c, src.r), T = cube(t.c, t.r);
     const line = p => { const P = cube(p.c, p.r); return Math.abs((P[0] - A[0]) * (T[1] - A[1]) - (P[1] - A[1]) * (T[0] - A[0])); };
     const p = opts.sort((a, b) => line(a) - line(b))[0]; t.c = p.c; t.r = p.r; moved++;
+    t.fx=t.fx.filter(f=>!f.planted);
+    if(studioZone(t))break;
   }
   log(moved ? `${t.name} is ${dir > 0 ? 'pushed' : 'pulled'} ${moved} space${moved > 1 ? 's' : ''}.` : `${t.name} can't be ${dir > 0 ? 'pushed' : 'pulled'} (blocked).`, 'play');
   if (moved) narrate('cond', { t, cond: dir > 0 ? 'pushed' : 'pulled' });
@@ -1436,6 +1442,12 @@ function damage(t, n, o = {}) {
   if (t.side === 'npc') {
     const r = mitigateHit(t, n, o, true); n = r.n; mit = mit.concat(r.parts);
     if ((o.crit || o.fire) && npcHas(t, 'regenerate')) { t.regenStopAt = t.turnCount + 1; log(`${t.name} took a ${o.fire ? 'Fire' : 'Critical'} hit: no Regenerate at the start of its next turn.`, 'muted'); }
+  }
+  if(t.side==='pc'){
+    if(o.crit && has(t,'D2-BAR-ABL-02'))n=Math.max(0,n-1);
+    if(n && has(t,'D2-UNI-EQP-07')&&!t.usedFight.has('vest')){t.usedFight.add('vest');n--;}
+    if(n>=t.life && t.fx.some(f=>f.vigil)){n=t.life-1;t.fx=t.fx.filter(f=>!f.vigil);log('Last Vigil • '+t.name+' stays at 1 Life.','play');}
+    if(!n)return 0;
   }
   t.life = Math.max(0, t.life - n);
   if (G.lifeSeen) G.lifeSeen[t.id] = t.life;
@@ -1518,7 +1530,7 @@ function speedDoubleCount(u) {
   return n;
 }
 function speedDoubledOnce(u) { return speedDoubleCount(u) > 0; }
-function flatSpeed(u) { return Math.max(0, (u.stats?.speed || 0) + fxSum(u, 'speed')); }
+function flatSpeed(u) { return Math.max(0, (u.life<u.maxLife && has(u,'D2-BAR-EQP-02')?1:0)+ (u.stats?.speed || 0) + fxSum(u, 'speed')); }
 function effSpeed(u) {
   if ((u.fx || []).some(f => f.speedZero)) return 0;
   let sp = flatSpeed(u);
@@ -1528,6 +1540,7 @@ function effSpeed(u) {
 }
 function isUnshakable(t) { return !!(t && ((typeof hasFlag === 'function' && hasFlag(t, 'unshakable')) || (t.fx || []).some(f => f.unshakable))); }
 function applyProne(t, src) {
+  if(t?.side==='pc' && has(t,'D2-PAL-ABL-02') && hasAlly(t))return;
   if (!t || (t.life <= 0 && !(typeof isDownHero === 'function' && isDownHero(t)))) return;
   if (isUnshakable(t)) { log(`${t.name} is Unshakable: it can't be knocked Prone.`, 'play'); return; }
   if (isProne(t)) return;
@@ -1602,6 +1615,12 @@ const flanking = (h, t) => adjacent(h, t) && liveHeroes().some(a => a !== h && !
 const pinSkipped = (who, src) => log(`${src ? src + ': ' : ''}the Pin part is skipped — Pinned was removed from the game (card being rewritten).`, 'muted');
 function effTough(u) {
   let t = u.stats.tough + fxSum(u, 'tough');
+  if(u.side==='pc'){
+    if(has(u,'L1X-008') && u.life>0 && u.life<=2)t++;
+    if(has(u,'D2-DRU-EQP-03')&&stagNear(u))t++;
+    if(has(u,'D2-WAR-ABL-03') && hasAlly(u))t++;
+    if(has(u,'WIZ-ABL-12') && engaged(u))t++;
+  }
   const reactFx = (u.fx || []).filter(f => f.reactionTough && f.tough).reduce((s, f) => s + (f.tough || 0), 0);
   if (u.side === 'pc') {
     let aura = 0;
@@ -1649,9 +1668,10 @@ const E = {
     const replace = !mode.add;
     if (replace) { if (ACT_ON()) useOneAction(h); else h.attacks = h.attacks.filter(t => t.kind !== 'normal'); }   // v1.9: replaces ONE of your attacks
     let n = mode.count === 'adjacentEnemies' ? liveMonsters().filter(m => adjacent(m, h)).length : mode.count;
-    if (mode.maxTargets) n = Math.min(n, mode.maxTargets);
+    if (mode.maxTargets) n=Math.min(n,mode.maxTargets);
+    if (mode.sweep) n = Math.min(3,liveMonsters().filter(t => adjacent(t,h) && canSee(h,t)).length);
     const group = uid();
-    const tok = { kind: 'special', label: mode.label, mode, group };
+    const tok = { adjacentOnly: !!mode.sweep, kind: 'special', label: mode.label, mode, group };
     if (mode.differentFromLast) tok.exclude = [G.atk?.target || G.lastTarget].filter(Boolean);
     for (let i = 0; i < n; i++) h.attacks.unshift({ uid: uid(), ...tok });
     G.groups[group] = [];
@@ -1698,7 +1718,7 @@ function makeHero(ch, i) {
   if (C.v114 && C.statCap[ch.level] != null) Object.keys(b).forEach(k => { if (b[k] > C.statCap[ch.level]) b[k] = C.statCap[ch.level]; });   // v1.14 §19: the L1 +2 cap (Equipment + Abilities) also caps Toughness
   const s = {}; Object.keys(base).forEach(k => s[k] = base[k] + b[k]);
   return baseUnit({ id: 'h' + i, side: 'pc', name: ch.name, owner: ch.owner, charId: ch.id, control: ch.control === 'npc' ? 'npc' : 'user', style: ch.style, type, level: ch.level, classCard: ch.classCard,
-    cards: { equipment: [...ch.equipment], abilities: [...ch.abilities] }, picks: C.picks[type][ch.level],
+    cards: { equipment: [...ch.equipment], abilities: [...ch.abilities] }, picks: {...C.picks[type][ch.level],slots:C.picks[type][ch.level].slots+Number(ch.equipment.includes('L1X-001'))},
     stats: s, life: s.life, maxLife: s.life, deck: shuffle(ch.powerups.filter(id => !REMOVED.has(id))), hand: [], discard: [], playsUsed: 0, preplays: 0, attacks: [], thrown: {}, moveLeft: 0, freeMove: 0,
     spells: [...(ch.spells || [])].filter(id => CARD[id] && !REMOVED.has(id)), spellDown: new Set(), spellSpent: new Set(), spellFlip: {}, extraCasts: 0, freeCasts: 0, castThisTurn: false,
     lohLeft: ch.style === 'Paladin' ? (C.classFeatures?.layOnHands === false ? 0 : 1) + modSum({ side: 'pc', cards: { equipment: ch.equipment, abilities: ch.abilities } }, 'lohUses') : 0 });
@@ -1708,7 +1728,7 @@ function makeComp(h, kind, i) {
   const k = COMPANIONS[kind];
   return baseUnit({ id: 'c' + i, side: 'pc', comp: kind, ownerId: h.id, name: `${h.name}'s ${k.name}`, owner: h.owner, control: h.control, icon: k.icon, color: k.color, flies: !!k.flies,
     cards: { equipment: [], abilities: [] }, hand: [], picks: { play: 0, slots: 0, draw: 0 }, playsUsed: 0, attacks: [], thrown: {}, spells: [],
-    stats: { life: k.life, speed: k.speed, tough: k.tough, atk: k.atk || 0, res: 0, skill: 0 }, life: k.life, maxLife: k.life, moveLeft: 0, freeMove: 0 });
+    stats: { life: k.life, speed: k.speed, tough: k.tough, atk: k.atk || 0, res: k.res || 0, skill: 0 }, life: k.life, maxLife: k.life, moveLeft: 0, freeMove: 0 });
 }
 const compOwner = c => G.heroes.find(h => h.id === c.ownerId);
 function makeMonster(t, i, idx) {
@@ -1782,13 +1802,19 @@ function startTable() {
   setGrid(G.map);
   G.monsters = enc.list.map((t, i) => { count[t.name] = (count[t.name] || 0) + 1; return makeMonster(t, i, count[t.name]); });
   G.comps = []; G.terrain = new Map(); G.snares = {}; G.tick = 0;
-  G.heroes.forEach(h => cardsOf(h).forEach(id => { const k = FX[id]?.companion; if (k) G.comps.push(makeComp(h, k, G.comps.length)); }));
+  G.heroes.forEach(h=>{
+    if(h.style==='Druid')G.comps.push(makeComp(h,'stag',G.comps.length));
+    for(const id of cardsOf(h)){
+      const k=FX[id]?.companion;
+      if(k && !(h.style==='Druid'&&k==='wolf'))G.comps.push(makeComp(h,k,G.comps.length));
+    }
+  });
   units().forEach(u => { u.c = -9; u.r = -9; });
   const SB = cells => cells && cells.map(([c, r]) => { const p = fromBase(c, r); return [p.c, p.r]; }), K = n => Math.round(n * GK);
   placeStart(G.heroes, SB(G.map.heroStart)) || placeLine(G.heroes, K(8), [K(6), K(11)]);
   G.comps.forEach(c => {
     const h = compOwner(c);
-    const range = (C.companion && C.companion.placeRange) || 3;
+    const range = c.comp==='stag'?1:(C.companion && C.companion.placeRange) || 3;
     const spots = (typeof hexesWithin === 'function' ? hexesWithin(h, range) : neighbors(h.c, h.r))
       .filter(p => inMap(p.c, p.r) && !occupied(p.c, p.r, c) && !(p.c === h.c && p.r === h.r))
       .sort((a, b) => hexDist(h, a) - hexDist(h, b) || a.c - b.c || a.r - b.r);
@@ -1859,7 +1885,7 @@ async function startBattle() {
     await fireTriggers(h, 'fightStart');
     if (hasFlag(h, 'quarry')) await chooseQuarry(h);
   });
-  G.heroes.forEach(h => draw(h, C.firstDrawFillsSlots ? h.picks.slots : h.picks.draw, true));
+  G.heroes.forEach(h => draw(h, C.firstDrawFillsSlots ? h.picks.slots-Number(has(h,'L1X-001')) : h.picks.draw, true));
   units().filter(u => !u.comp).forEach(u => { u.initDie = roll(C.initiative.die); u.initRoll = u.initDie + (C.initiative.addSpeed ? effSpeed(u) : 0) + modSum(u, 'initBonus'); });
   renderTable();
   // pause: "Play when initiative is rolled" power-ups (Quick Reflexes) before the order is fixed
@@ -1894,14 +1920,17 @@ async function startBattle() {
   G.busy = false; G.turn = -1; await nextTurn();
 }
 async function chooseQuarry(h) {
-  const list = liveMonsters(); if (!list.length) return;
-  const t = await E.pickUnit(`${h.name}: choose your Quarry`, list);
+  const list = liveMonsters().filter(x=>canSee(h,x));
+  h.quarry=null;
+  if(!list.length)return;
+  const t=await E.pickUnit(h.name+' • Choose your Quarry',list,h);
+  if(!t)return;
   h.quarry = t.id; log(`${h.name} chooses ${t.name} as Quarry.`, 'play');
 }
 // v1.13 (note 9): "At the start of your turn, draw power-ups until you hold your in-play number." Automatic, every PC.
 // An empty draw pile draws nothing (no reshuffle) and says so in the log.
 function refillPU(h) {
-  const need = Math.max(0, h.picks.slots - h.hand.length); if (!need) return 0;
+  const need = Math.max(0, h.picks.slots - Number(has(h,'L1X-001')) - h.hand.length); if (!need) return 0;
   const n = Math.min(need, h.deck.length);
   for (let i = 0; i < n; i++) h.hand.push(h.deck.shift());
   if (n) log(`${h.name} draws ${n} power-up${n > 1 ? 's' : ''} at the start of the turn (${h.hand.length}/${h.picks.slots} in play; deck ${h.deck.length}).`, 'muted');
@@ -1928,7 +1957,8 @@ async function nextTurn() {
     }
     const u = current(); if (u && u.life > 0) break;
     if (u && isDownHero(u) && G.round > (u.downRound ?? 0) && !G.acted.has(u.id)) {   // Dying: one of the 3 rounds passes at the Down hero's turn
-      G.acted.add(u.id); u.downRounds--;
+      G.acted.add(u.id);
+      u.downRounds--;
       if (u.downRounds <= 0) heroDies(u, `not healed within ${C.dying.roundsToHeal} rounds`);
       else { log(`${u.name} is Down (${downBadge(u)}). Heal them before it's too late!`, 'down'); narrate('dying', { t: u, n: u.downRounds }); }
       if (checkEnd()) return;
@@ -1936,6 +1966,7 @@ async function nextTurn() {
   }
   const u = current();
   u.turnCount++; G.tick = (G.tick || 0) + 1;
+  u.widen=null;u.danceUsed=false;u.steps=0;u.meleeKill=u.quarryKill=u.bloodlustUsed=u.crossbowUsed=u.studioRider=u.backstabUsed=u.emberUsed=u.surge=u.mountUsed=u.blindUsed=u.unarmedUsed=false;
   units().forEach(x => x.fx = x.fx.filter(f => !(f.owner === u.id && f.until === 'ownerNextTurn')));
   for (const [k, t] of [...G.terrain]) if (t.owner === u.id && t.until === 'ownerNextTurn') G.terrain.delete(k);
   releaseEntangleWhenAreaEnds(u);
@@ -1954,11 +1985,19 @@ async function nextTurn() {
   u.moveLeft = effSpeed(u);
   applyDazeSkip(u);
   if (u.side === 'pc') {
+    if(u.style==='Bard'){
+      const pick=await asHero(u,()=>E.pickUnit('Inspiration',nearbyAllies(u,has(u,'D2-BRD-EQP-02')?5:3),u));
+      if(pick)inspire(u,pick);
+    }
+    if(has(u,'PAL-ABL-05')){
+      const x=await asHero(u,()=>E.pickUnit('Aura of Vitality',nearbyAllies(u).filter(x=>x.life===1),u));
+      if(x)heal(x,1,'Aura of Vitality');
+    }
     if (u.drawStarted) refillPU(u); else u.drawStarted = true;   // v1.13 note 9: the opening hand is already full on the first turn
     u.playsUsed = u.preplays || 0; u.preplays = 0; u.attackedThisTurn = false; u.cleaveUsed = false; u.twiceUsed = false;
     u.attacks = [{ uid: uid(), kind: 'normal', label: 'Normal attack' }]; u.acts = []; syncNormals(u);   // v1.9: Fighters 2-3 attacks at L2-L3
     if (compOf(u, 'wolf')) u.attacks.push({ uid: uid(), kind: 'wolf', label: '🐺 Wolf melee attack', mode: { kind: 'melee', label: 'Wolf bite', wolf: true } });   // v1.21 DRU-ABL-01: Wolf attacks every turn even if you attack
-    if (hasFlag(u, 'quarry') && (!u.quarry || byId(u.quarry).life <= 0)) await asHero(u, () => chooseQuarry(u));
+    if (u.style==='Ranger' || (hasFlag(u,'quarry') && !byId(u.quarry)?.life)) await asHero(u, () => chooseQuarry(u));
     if (C.v114 && hasFlag(u, 'looseIt')) await asHero(u, () => looseIt(u));
     renderTable();
     if (u.control === 'npc') await autoHeroTurn(u);
@@ -1994,7 +2033,7 @@ function heroTurnStart(u) {
   // start-of-turn heals (v1.8 audit: these are the ONLY start-of-turn heals for heroes; each names its card)
   const gb = u.fx.find(f => f.regenNext); if (gb) { u.fx = u.fx.filter(f => f !== gb); if (u.life > 0) heal(u, 1, `Goodberry (${byId(gb.owner)?.name || 'Ranger'}'s spell, second heal at the start of the next turn)`); }
   if (hasFlag(u, 'auraHeal')) { const t = mostHurt(helpHeroes().filter(x => dist(x, u) <= 2 && x.life < x.maxLife)); if (t) heal(t, 1, `Aura of Vitality (${u.name}'s Paladin ability, start of ${u.name}'s turn)`); }
-  (G.comps || []).filter(c => c.ownerId === u.id && c.life > 0).forEach(c => { c.moveLeft = effSpeed(c); c.control = u.control; });
+  (G.comps || []).filter(c => c.ownerId === u.id && c.life > 0).forEach(c => { c.moveLeft = c.comp==='stag'?0:effSpeed(c); c.control = u.control; });
 }
 function expireEndOfTurn(u) {
   // effects that end at the end of this unit's turn
@@ -2007,7 +2046,13 @@ function expireEndOfTurn(u) {
 }
 async function endTurn() {
   const u = current(); if (!u || G.busy) return;
+  if(u.life>0 && compOf(u,'stag') && !G.over){
+    G.busy=true;
+    try {await asHero(u,()=>stagAction(u,3));}finally{G.busy=false;}
+    if(checkEnd())return;
+  }
   G.acted.add(u.id);
+  if(has(u,'L1X-012') && !u.steps)studioBuff(u,u,'L1X-012',{planted:true,tough:1});
   expireEndOfTurn(u);
   u.moveLeft = 0;
   if (u.side === 'pc') { u.freeMove = 0; u.teleportMove = false; u.attacks = []; u.dashed = false;   // v1.13: no end-of-turn draw (refill at the start of the next turn)
@@ -2035,7 +2080,8 @@ function reachable(u, budget) {
   const flies = isFlying(u);
   const through = (u.side === 'pc' && (hasMod(u, 'moveThroughEnemies') || u.teleportMove)) || flies;
   const holders = u.side === 'npc' && !(flies && C.npc.fliesIgnoresHoldLine) ? liveHeroes().filter(h => hasFlag(h, 'holdLine')) : [];
-  const slowed = u.side === 'npc' && !flies;
+  const ignoresTerrain=u.side==='pc' && (has(u,'D2-UNI-ABL-08')||has(u,'D2-RNG-ABL-02')||nearbyAllies(u).some(x=>has(x,'D2-RNG-ABL-02')));
+  const slowed = !flies && !ignoresTerrain;
   const out = new Map(), parent = new Map(); const start = { c: u.c, r: u.r }; out.set(hk(start), 0);
   let frontier = [{ ...start, cost: 0 }];
   while (frontier.length) {
@@ -2048,7 +2094,8 @@ function reachable(u, budget) {
       if (occ && enemies.includes(occ) && !through) continue;
       if (occ && !enemies.includes(occ) && !C.moveThroughAllies && !flies) continue;
       const tt = slowed && G.terrain?.get(hk(n));
-      const cost = f.cost + (tt && (tt.type === 'overgrowth' || tt.type === 'thorns') ? 2 : 1);
+      const difficult=tt && (tt.type==='difficult'||(u.side==='npc' && (tt.type==='overgrowth'||tt.type==='thorns')));
+      const cost=f.cost+(difficult?2:1);
       if (cost > budget || cost >= (out.get(hk(n)) ?? 99)) continue;
       out.set(hk(n), cost); parent.set(hk(n), hk(f)); frontier.push({ ...n, cost });
     }
@@ -2066,9 +2113,11 @@ function pathTo(reach, u, to) {
 const terrainAt = p => G.terrain?.get(hk(p));
 // an NPC walks its path: Snares and Thorns trigger on the way (rulebook §12)
 function walkNpc(m, path) {
+  if(m.snaredTick!=null && m.snaredTick===G.tick)return 0;
   let steps = 0; WALK[m.id] = [{ c: m.c, r: m.r }, ...path.map(p => ({ c: p.c, r: p.r }))];
   for (const p of path) {
     m.c = p.c; m.r = p.r; steps++;
+    if(studioZone(m)){WALK[m.id].length=steps+1;break;}
     const sn = Object.entries(G.snares || {}).find(([, s]) => s.c === p.c && s.r === p.r);
     if (sn && !npcHas(m, 'flies')) { delete G.snares[sn[0]];
       log(`${m.name} steps into ${byId(sn[0])?.name || 'a'}'s Snare.`, 'play'); dmgNoRoll(m, 1, 'Snare'); if (m.life <= 0) break; weaken(m, byId(sn[0]), 'Snare'); }
@@ -2160,6 +2209,10 @@ function offerChargeAttack(u) {
   }
 }
 function afterMove(u, from) {
+  if(from && hexDist(u,from)>0){
+    u.steps=(u.steps||0)+hexDist(u,from);
+    u.fx=u.fx.filter(f=>!f.planted);
+  }
   maybeEntangleEnter(u, from);
   if (C.v114) releaseGrabs();
   offerChargeAttack(u);
@@ -2183,7 +2236,7 @@ const noBasic = h => h.type === 'Caster';
 function weaponChoices(h, tok) {
   if (tok.weaponOnly) { const t2 = { ...tok, weaponOnly: null }; return weaponChoices(h, t2).filter(o => o.v && o.v.split('|')[0] === tok.weaponOnly); }
   const m = tok.mode || {}; const out = [];
-  const usable = id => usableW(h, id);
+  const usable = id => usableW(h, id) && !(id==='D2-ARC-EQP-02' && h.crossbowUsed);
   const melee = weaponsOf(h).filter(id => weaponOf(id).kind === 'melee' && usable(id));
   const ranged = weaponsOf(h).filter(id => weaponOf(id).kind === 'ranged' && usable(id));
   const multi = m.multi || m.distinct || tok.kind === 'extra';
@@ -2193,7 +2246,7 @@ function weaponChoices(h, tok) {
   if (m.spell) return [{ v: '', label: m.label }];
   if (m.noWeaponBonus) return [{ v: '', label: m.kind === 'ranged' ? `${m.label} (no weapon bonuses)` : 'Basic / shield (no weapon bonuses)' }];
   if (m.useMeleeWeapon) return melee.map(id => ({ v: id, label: `${CARD[id].name} (thrown)` }));
-  if (m.kind === 'melee') { if (!m.oneHand && !m.paired) { if (basic) out.push({ v: '', label: 'Basic Attack' }); } melee.filter(id => (!m.oneHand || weaponOf(id).hands === 1) && (!m.paired || weaponOf(id).paired)).forEach(id => out.push({ v: id, label: CARD[id].name })); return out; }
+  if (m.kind === 'melee') { if (!m.oneHand && !m.paired) { if (basic && !m.sweep) out.push({ v: '', label: 'Basic Attack' }); } melee.filter(id => (!m.oneHand || weaponOf(id).hands === 1) && (!m.paired || weaponOf(id).paired)).forEach(id => out.push({ v: id, label: CARD[id].name })); return out; }
   if (m.kind === 'ranged') return ranged.filter(okSlow).map(id => ({ v: id, label: CARD[id].name }));
   if (basic) out.push({ v: '', label: 'Basic Attack (melee)' });
   if (tok.kind === 'normal' && compOf(h, 'mount')) out.push({ v: 'mount', label: `🐴 Mount attacks instead (from the Mount, 1d6 + 1)` });
@@ -2210,7 +2263,7 @@ function attackKind(tok, weapon) {
   return weapon ? weaponOf(weapon).kind : 'melee';
 }
 const originOf = (h, A) => (isCompWpn(A?.weapon) && compOf(h, A.weapon)) || h;
-const spellRng = (h, r) => r >= 2 ? r + modSum(h, 'spellRange') : r;
+const spellRng = (h, r) => r >= 2 ? r + modSum(h, 'spellRange') + (h.surge?3:0) + (h.widen==='range'?2:0) : r;
 const isSpellA = A => !!(A?.tok?.mode?.spell || (A?.weapon && weaponOf(A.weapon)?.spell));
 // v1.10: Range cap (user): the Longbow is exactly CONFIG.range.longestTotal (10); every other ranged/spell attack stops at capOthers (9)
 const RG = () => C.range || { default: 3 };
@@ -2223,6 +2276,8 @@ function attackRange(h, A) {
   const m = A.tok.mode || {}; const w = A.weapon ? weaponOf(A.weapon) : null;
   if (m.adjacentOnly) return 1;
   if (A.kind === 'melee') return (w && !m.noWeaponBonus && w.reach) || 1;
+  if(m.card && CARD[m.card]?.studio && m.range)return m.range+modSum(h,'spellRange')+(m.surge||0)+(A.mods.range||0)+(h.focusSpell||A.savedFocus||0);
+  if(w?.ownRange && !m.range && w.range)return w.range+modSum(h,'rangedRange')+(A.mods.range||0);
   if (m.spell) return capRange(spellRng(h, m.range || RG().default) + (A.mods.range || 0));
   let r = m.range || (A.weapon?.endsWith('|throw') ? w.throwRange : w?.range) || RG().default;
   return capRange(r + modSum(h, 'rangedRange') + (A.mods.range || 0), m.noWeaponBonus || m.range ? null : A.weapon);
@@ -2234,7 +2289,7 @@ function applyRangeRule() {
   const out = [];
   for (const [id, fx] of Object.entries(FX)) {
     const w = fx.weapon;
-    if (w && w.kind === 'ranged') { const v = R.default + (R.weaponBonus?.[id] || 0); if (w.range !== v) { out.push([id, w.range, v]); w.range = v; } }
+    if (w && !w.ownRange && w.kind === 'ranged') { const v = R.default + (R.weaponBonus?.[id] || 0); if (w.range !== v) { out.push([id, w.range, v]); w.range = v; } }
     if (w && w.throwRange && !w.ownThrowRange && w.throwRange !== R.default) { out.push([id, w.throwRange, R.default]); w.throwRange = R.default; }
     const sp = fx.spell; if (sp && sp.kind === 'attack' && sp.range && !sp.ownRange && sp.range !== R.default) { out.push([id, sp.range, R.default]); sp.range = R.default; }
     const ops = [...(fx.do || []), ...(fx.activate?.do || [])];
@@ -2248,6 +2303,7 @@ function targetCheck(h, A, t) {
   if (isConcealed(t) && !canSee(h, t)) return `${t.name} is ${isInvisible(t) ? 'Invisible' : 'Hidden'} (needs Mage Sight).`;
   if (!A || !A.tok) return 'No attack available.';
   const m = A.tok.mode || {};
+  if(A.tok.onlyTarget && t.id!==A.tok.onlyTarget)return 'Attack your Quarry.';
   if (A.tok.fixed) return t.id === A.tok.fixed ? null : `This roll is against ${byId(A.tok.fixed)?.name || 'another enemy'}.`;
   if (noBasic(h) && !A.weapon && !m.spell && !m.kind && !m.range && !m.noWeaponBonus) return 'Casters have no basic attack: cast a spell, or attack with a weapon card.';
   if (m.distinct && G.groups[A.tok.group]?.includes(t.id)) return 'Already attacked with this power-up.';
@@ -2300,7 +2356,8 @@ function attackParts(h, A) {
     return targetParts(h, A, parts);
   }
   const parts = [['Base Attack', h.stats.atk]];
-  if (A.spell && h.focusSpell) parts.push(['Focus', h.focusSpell]);
+  studioAttack(h,A,parts,wid);
+  if (A.spell && (A.savedFocus||h.focusSpell)) parts.push(['Focus', A.savedFocus||h.focusSpell]);
   const useW = w && !m.noWeaponBonus;
   if (A.spell) {
     if (modSum(h, 'spellAtk')) cardsOf(h).forEach(id => { const v = FX[id]?.mods?.spellAtk; if (v) parts.push([CARD[id].name, v]); });
@@ -2386,6 +2443,19 @@ function evalAttack() {
     if (A.mods.dmgOnHit) dmg.push([A.played.join(', '), A.mods.dmgOnHit]);
     A.extraDmg.forEach(e => dmg.push(e));
   }
+  if(!m.noDamage && !m.fixedDmg && !m.killOnHit){
+    if(h.quarry===t?.id && A.kind==='melee' && has(h,'D2-RNG-ABL-03'))dmg.push(['Close Quarters',1]);
+    if(wid==='WAR-EQP-02' && h.steps>=2)dmg.push(['Battle Axe',1]);
+    if(wid && !A.spell && A.kind==='ranged' && t && dist(t,h)===3 && has(h,'WAR-EQP-15'))dmg.push(['Flickerguard Bracers',1]);
+    if(h.style==='Assassin' && A.kind==='melee' && !h.backstabUsed && t && nearbyAllies(t).some(x=>x!==h))dmg.push(['Backstab',1]);
+    if(h.style==='Barbarian' && h.life*2<=h.maxLife && A.kind==='melee' && !isRaging(h))dmg.push(['Rage',1]);
+    if(A.spell && t && t.life<t.maxLife && has(h,'WIZ-EQP-02') && !h.emberUsed)dmg.push(['Ember Wand',1]);
+    if(m.card==='L1X-044' && woundedNear(t))dmg.push(['Hammer of Daybreak',1]);
+    if(wid==='D2-PAL-EQP-02' && woundedNear(t))dmg.push(['Sunblade',1]);
+    if(A.spell && has(h,'WIZ-ABL-02') && !h.usedFight.has('blaster'))dmg.push(['Spell Blaster',1]);
+    if(A.kind==='melee' && h.fx.some(f=>f.smiteNext))dmg.push(['Divine Smite',2]);
+    if(wid && !A.spell && h.quarry===t?.id && h.fx.some(f=>f.hunt))dmg.push(["Hunter's Mark",2]);
+  }
   A.dmgParts = dmg; A.dmg = Math.max(A.hit && !(A.tok.mode || {}).noDamage ? (C.minHitDamage ?? 1) : 0, dmg.reduce((s, p) => s + p[1], 0) + A.adjust);   // v1.9: a hit deals at least 1
   const fire = isFireCard(m.card ? CARD[m.card] : m.school ? { name: m.label, school: m.school } : null);
   const mit = mitigateHit(t, A.dmg, { crit: !!A.crit, fire, byHero: true }, false);
@@ -2405,14 +2475,22 @@ function bonusHits(h, A, t) {
   if (A.kind === 'melee' && !h.usedRound.has('mantle') && G.heroes.some(p => p.life > 0 && p.fx.some(f => f.mantle) && dist(p, h) <= 2)) out.push({ key: 'mantle', label: "Crusader's Mantle", dmg: 1 });
   return out;
 }
-function rollHeroAttack() {
+async function rollHeroAttack() {
   const h = current(), A = G.atk; const t = byId(A.target); if (!t) return;
   const why = targetCheck(h, A, t); if (why && enforce()) { toast(why); return; }
   A.hiddenAtRoll = isHidden(h);
   rollAttackDice(A, t); evalAttack();
-  if (A.spell && h.focusSpell) h.focusSpell = 0;
+  if (A.spell && h.focusSpell) { A.savedFocus=h.focusSpell;h.focusSpell = 0; }
   const tw = A.weapon && weaponOf(A.weapon)?.rerollMiss;
   if (!A.hit && tw && !h.usedRound.has('twin')) { h.usedRound.add('twin'); log(`${h.name} misses with a d6 ${A.d6} — ${CARD[A.weapon].name}: reroll (once per round).`, 'muted'); rollAttackDice(A, t); evalAttack(); }
+  if(!A.hit && liveHeroes().some(x=>x!==h && x.hand.includes('D2-BRD-PWR-05'))){
+    const busy=G.busy;G.busy=true;
+    try{
+      if(await offerAllyReaction(h,'studioMiss','Perfect Timing','Reroll the missed attack?',{notSelf:true})){
+        rollAttackDice(A,t);evalAttack();
+      }
+    }finally{G.busy=busy;}
+  }
   animateAttack(originOf(h, A), t, A.spell ? 'spell' : A.kind);
   log(`${h.name} ${A.tok.kind === 'special' ? A.tok.label + ': ' : ''}attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name + (A.weapon.endsWith('|throw') ? ' (thrown)' : '') : ''} (${A.spell ? 'Spell Attack, ' : ''}${A.kind}, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.deadeye ? ' (Deadeye)' : ''}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
   renderTable();
@@ -2444,6 +2522,7 @@ async function finishAttack(applyIt) {
     triggersOf(h, 'hitDmg').forEach(tr => { if (condOK(tr, A)) markUsed(h, tr.key, tr.per); });
     if (!m.killOnHit && !m.fixedDmg && !m.noDamage && !isCompWpn(A.weapon)) bonusHits(h, A, t).forEach(b => h.usedRound.add(b.key));
     const dealt = damage(t, m.noDamage ? A.dmg : Math.max(C.minHitDamage ?? 1, A.dmg || 0), { crit: !!A.crit, fire: isFireCard(m.card ? CARD[m.card] : m.school ? { name: m.label, school: m.school } : null), byHero: true, parts: A.dmgParts, adjust: A.adjust });
+    await studioHit(h,A,t,dealt);
     const x = { h, t, A, card: m.card ? CARD[m.card] : { name: m.label || 'Attack' } };
     for (const op of m.onHit || []) await KW.run(E, x, op);
     for (const [card, op] of A.onHitOps) await KW.run(E, { ...x, card }, op);
@@ -2463,6 +2542,26 @@ async function finishAttack(applyIt) {
     log(n > 1 ? `A ${CARD[wid].name.replace(/s$/, '')} lands in ${t.name}'s space (${inHand(h, wid)} of ${n} left) — move into or next to that space to pick it up.`
       : `The ${CARD[wid].name} lands in ${t.name}'s space — move next to it to pick it up.`, 'muted');
   }
+  h.firstAttackDone=true;
+  for(const [label] of A.parts||[]){
+    if(label==='Blindside')h.blindUsed=true;
+    if(label==='Sure Strike')h.unarmedUsed=true;
+    if(label==='Mount')h.mountUsed=true;
+  }
+  h.fx=h.fx.filter(f=>{
+    if(!f.inspired)return true;
+    const bard=byId(f.owner);
+    if(A.hit||f.encore||!bard||!has(bard,'D2-BRD-ABL-02'))return false;
+    f.encore=true;f.until='endRound';return true;
+  });
+  t.fx=t.fx.filter(f=>!f.guiding);
+  h.fx=h.fx.filter(f=>!(f.song || (f.hawkEye && wid && A.kind==='ranged' && !A.spell) ||
+    (f.trail===t.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell) ||
+    (A.hit && applyIt && ((f.smiteNext && A.kind==='melee') || (f.hunt && wid && !A.spell && h.quarry===t.id)))));
+
+  if(wid==='D2-ARC-EQP-02')h.crossbowUsed=true;
+  if(!A.hit && wid && A.kind==='ranged' && !A.spell && studioRound(h,'D2-ARC-ABL-03'))
+    await studioMove(h,1,'Quick Draw');
   if (C.v114 && t) await afterAttack114(h, A, t, wid);
   h.fx = h.fx.filter(f => f.until !== 'nextAttack' && f.until !== 'nextAttackOrOwnerEndNextTurn');
   if (m.distinct || A.tok.group) (G.groups[A.tok.group] = G.groups[A.tok.group] || []).push(t.id);
@@ -2476,7 +2575,7 @@ async function finishAttack(applyIt) {
   }
   unconceal(h, 'attacked');
   for (const op of m.after || []) await KW.run(E, { h, t, A, card: { name: m.label } }, op);
-  if (h.style === 'Ranger' && !h.usedRound.has('skirmish') && h.life > 0 && (C.classFeatures?.skirmish !== false || modSum(h, 'skirmish') > 0)) { h.usedRound.add('skirmish'); const n = Math.max(C.classFeatures?.skirmish === false ? 0 : 1, modSum(h, 'skirmish')); h.freeMove = (h.freeMove || 0) + n; log(`Skirmish: ${h.name} may move ${n} space${n > 1 ? 's' : ''} now (Disengage).`, 'muted'); }
+  if (h.style === 'Ranger' && !has(h,'ARC-ABL-07') && !h.usedRound.has('skirmish') && h.life > 0 && (C.classFeatures?.skirmish !== false || modSum(h, 'skirmish') > 0)) { h.usedRound.add('skirmish'); const n = Math.max(C.classFeatures?.skirmish === false ? 0 : 1, modSum(h, 'skirmish')); h.freeMove = (h.freeMove || 0) + n; log(`Skirmish: ${h.name} may move ${n} space${n > 1 ? 's' : ''} now (Disengage).`, 'muted'); }
   if (A.crit && applyIt && A.hit) await fireTriggers(h, 'crit', { kind: A.kind, t, A });
   await fireTriggers(h, 'afterAttack', { t, A });
   if (t) narrate('attack', { a: originOf(h, A), t, hit: !!(A.hit && applyIt), dmg: Math.max(0, life0 - t.life), crit: !!A.crit, w: wName, ranged: A.kind === 'ranged' });
@@ -2504,6 +2603,334 @@ function reqCheck(h, id, A) {
   for (const r of FX[id]?.req || []) { const ok = KW.REQS[r] ? KW.REQS[r](E, h, A) : true; if (ok !== true) return ok; }
   return null;
 }
+// Studio effects. Select before spending a card, so cancelling costs nothing.
+const nearbyAllies = (h,n=1) => liveHeroes().filter(x=>x!==h && dist(x,h)<=n);
+const nearbyFoes = (h,n=1) => liveMonsters().filter(x=>canSee(h,x) && dist(x,h)<=n);
+const hasAlly = h => nearbyAllies(h).length>0;
+const woundedNear = h => nearbyAllies(h).some(x=>x.life<x.maxLife);
+function inspire(bard,t){
+  t.fx=t.fx.filter(f=>!f.inspired);
+  addFx(t,{inspired:true},'ownerNextTurn',bard,'Inspiration');
+}
+function studioBuff(h,t,id,data,until='ownerNextTurn') {
+  t.fx=t.fx.filter(f=>f.studio!==id);
+  addFx(t,{...data,studio:id},until,h,CARD[id].name);
+}
+async function stagAction(h,n){
+  const pet=compOf(h,'stag');
+  if(!pet)return;
+  if(h.control==='npc'){
+    const dest=reactCells(pet,n,false).sort((a,b)=>nearMon(a)-nearMon(b))[0];
+    if(dest && nearMon(dest)<nearMon(pet)){const from={c:pet.c,r:pet.r};pet.c=dest.c;pet.r=dest.r;afterMove(pet,from);}
+  }else await studioMove(pet,n,'Move the Stag');
+  const target=await E.pickUnit('Stag • melee attack',nearbyFoes(pet),h);
+  if(!target)return;
+  const roll={kind:'melee'};
+  rollAttackDice(roll,target);
+  const hit=roll.d6+pet.stats.atk>=effTough(target);
+  animateAttack(pet,target,'melee');
+  log(pet.name+' rolls '+roll.d6+' + 1 against '+target.name+(hit?' and hits.':' and misses.'),hit?'hit':'miss');
+  if(hit)dmgNoRoll(target,1,'Stag');
+}
+function stagNear(h,t=h){
+  const stag=compOf(h,'stag');
+  return !!stag && adjacent(stag,t);
+}
+async function studioMove(h,n,label,toward) {
+  const cells=reactCells(h,n,false).filter(p=>!toward || (toward.away?dist(p,toward)>dist(h,toward):dist(p,toward)<dist(h,toward)));
+  if(!cells.length || h.fx.some(f=>f.speedZero || f.held || f.grabbedBy)) return;
+  const to=humanPicks(h) ? await withView(seatView(h),()=>pickHex('react',{id:h.id,cells,label,n,cancelable:true,noAuto:true}))
+    : toward ? cells.sort((a,b)=>dist(a,toward)-dist(b,toward))[0] : cells.at(-1);
+  if(!to || !cells.some(p=>p.c===to.c && p.r===to.r)) return;
+  const from={c:h.c,r:h.r};
+  h.c=to.c; h.r=to.r; afterMove(h,from);
+  log(label+' • '+h.name+' moves '+hexDist(from,to)+' spaces.','play');
+}
+async function studioHeal(h,t,n,id,spell=true) {
+  const before=t.life;
+  if(spell && has(h,'DRU-EQP-02') && h.sprigCast!==h.casts && t.life<t.maxLife){
+    if(await asHero(h,()=>ask('Mistletoe Sprig','Heal '+esc(t.name)+' 1 more Life?',[{label:'Heal',value:true},{label:'Pass',value:false}]))){h.sprigCast=h.casts;n++;}
+  }
+  if(spell) healBy(h,t,n,CARD[id].name); else heal(t,n,CARD[id].name);
+  if(t.life<=before) return;
+  if(spell && has(t,'D2-DRU-ABL-03') && compOf(t,'stag'))heal(compOf(t,'stag'),1,'Shared Life');
+  if(h.style==='Cleric' && h!==t && h.mercyTick!==G.tick && h.life<h.maxLife){
+    h.mercyTick=G.tick;heal(h,1,'Mercy');
+  }
+  if(before===0 && studioRound(h,'L1X-014')) studioBuff(h,t,'L1X-014',{tough:1});
+  if(before===0 && has(h,'D2-CLR-ABL-02') && !h.usedFight.has('rites')) {
+    h.usedFight.add('rites'); heal(t,1,'Last Rites');
+  }
+  if(spell && has(h,'DRU-ABL-08') && h.touchTurn!==h.turnCount) {
+    h.touchTurn=h.turnCount; studioBuff(h,t,'DRU-ABL-08',{tough:1});
+  }
+  if(spell && h!==t && studioRound(h,'L1X-006')) await studioMove(h,1,'Dawn Censer',t);
+}
+async function studioPlan(h,id) {
+  const sp=FX[id].spell, label=CARD[id].name;
+  const r=spellRng(h,sp.range)+(has(h,'D2-CLR-EQP-03') && ['DRU-SPL-03','D2-CLR-SPL-01','D2-CLR-SPL-04','L1X-042','L1X-034'].includes(id)?2:0);
+  const radius=n=>n+Number(h.widen==='radius');
+  const allies=nearbyAllies(h,r), foes=nearbyFoes(h,r);
+  const save=t=>resolveSpellSave(h,t,{name:label}).ok;
+  const buff=(t,data,until)=>studioBuff(h,t,id,data,until);
+  const one=async(list,apply)=>{
+    const t=h.control==='npc'?list.slice().sort((a,b)=>a.life-b.life)[0]:await E.pickUnit(label,list,h);
+    return t && (()=>apply(t));
+  };
+  const assist=(range,down=false)=>helpHeroes().filter(t=>dist(h,t)<=range && (!down || isDownHero(t)));
+  switch(id) {
+    case 'D2-UNI-SPL-02': case 'D2-RNG-SPL-04': return ()=>{
+      for(const m of liveMonsters().filter(m=>dist(h,m)<=r)) buff(m,{revealed:true});
+      if(id==='D2-RNG-SPL-04') buff(h,{hawkEye:true},'endTurn');
+    };
+    case 'D2-UNI-SPL-04':return one([h,...allies],t=>buff(t,{tough:1}));
+    case 'D2-PAL-SPL-03':return one(nearbyAllies(h),t=>buff(t,{tough:2}));
+    case 'DRU-SPL-03':return one(assist(1+r).filter(t=>t.life<t.maxLife),t=>studioHeal(h,t,2,id));
+    case 'D2-CLR-SPL-01':return one(assist(r).filter(t=>t.life<t.maxLife),t=>studioHeal(h,t,1,id));
+    case 'D2-CLR-SPL-04':return one(assist(r,true),t=>studioHeal(h,t,2,id));
+    case 'D2-CLR-SPL-02':return async()=>{for(const t of assist(radius(2))) await studioHeal(h,t,1,id);};
+    case 'WIZ-SPL-09':return one(foes,t=>{if(!save(t)) t.skipNextAttack=true;});
+    case 'BRD-SPL-01':return one(foes,t=>{dmgNoRoll(t,1,label);if(t.life && !save(t)) buff(t,{atk:-1},'nextAttack');});
+    case 'D2-BRD-SPL-03':case 'L1X-036':return one(foes,t=>{if(!save(t))pushUnit(h,t,id==='L1X-036'?3:2,-1);});
+    case 'D2-BRD-SPL-04':case 'D2-PAL-SPL-04':return ()=>{
+      for(const t of nearbyFoes(h,radius(1))) if(!save(t)){
+        if(id==='D2-PAL-SPL-04') dmgNoRoll(t,1,label); else buff(t,{silenced:true});
+      }
+    };
+    case 'RNG-SPL-01':case 'PAL-SPL-01':return ()=>buff(h,id==='RNG-SPL-01'?{hunt:true}:{smiteNext:true},'endTurn');
+    case 'L1X-030':return one(allies,async t=>{await studioMove(t,2,label);if(adjacent(t,h))await studioHeal(h,t,1,id);});
+    case 'L1X-031':{
+      const ts=await E.pickUnits(label,allies,2,h);
+      return ts.length && (async()=>{for(const t of ts)await studioMove(t,2,label);});
+    }
+    case 'L1X-032':return one(foes,t=>{if(!save(t)) buff(t,{silenced:true,tough:-1});});
+    case 'L1X-034':return one(allies,async t=>{await studioHeal(h,t,1,id);buff(t,{song:true},'bearerEndNextTurn');});
+    case 'L1X-037':return ()=>buff(h,{banner:true});
+    case 'L1X-040':return one(foes,async t=>{await studioMove(h,3,label,t);buff(h,{trail:t.id},'ownerEndNextTurn');});
+    case 'L1X-042':return one(assist(r).filter(t=>t!==h && t.life<t.maxLife),t=>studioHeal(h,t,t.life?2:1,id));
+    case 'L1X-043':return one(allies,async t=>{
+      const f=t.fx.find(x=>x.speedZero||x.held||x.grabbedBy||x.prone);
+      if(f)t.fx.splice(t.fx.indexOf(f),1);
+      else if(t.entangled)entangleRelease(t,label);
+      else if(t.dazed)dazeRelease(t,label);
+      await studioMove(t,1,label);
+    });
+    case 'L1X-045':return one([h,...allies],t=>buff(t,{vigil:true}));
+    case 'L1X-029':case 'L1X-038':case 'D2-WIZ-SPL-03':case 'DRU-SPL-02':case 'D2-RNG-SPL-03':{
+      const trap=id.startsWith('L1X-');
+      const cells=allHexes().filter(p=>inMap(p.c,p.r) && hexDist(p,h)<=r && (!trap || !occupied(p.c,p.r)));
+      if(!cells.length)return;
+      const center=humanPicks(h)?await withView(seatView(h),()=>pickHex('react',{id:h.id,cells,label,n:r,cancelable:true,noAuto:true}))
+        :cells.sort((a,b)=>nearMon(a)-nearMon(b))[0];
+      if(!center || !cells.some(p=>p.c===center.c && p.r===center.r))return;
+      return ()=>{
+        if(trap){
+          buff(h,{zone:{c:center.c,r:center.r},entered:[]});
+          log(label+' at '+center.c+', '+center.r+'.','play');
+        }else if(id==='D2-WIZ-SPL-03'){
+          for(const t of units().filter(t=>t.life>0 && dist(t,center)<=radius(2))) dmgNoRoll(t,2,label,{fire:true});
+        }else for(const t of liveMonsters().filter(t=>dist(t,center)<=radius(1))){
+          if(save(t))continue;
+          if(id==='DRU-SPL-02')buff(t,{speedZero:true},'bearerEndNextTurn');
+          else dmgNoRoll(t,1,label);
+        }
+      };
+    }
+  }
+}
+function studioZone(m,from) {
+  if(m.side!=='npc')return false;
+  for(const h of G.heroes) for(const f of h.fx.filter(x=>x.zone)){
+    const d=hexDist(m,f.zone);
+    if(f.studio==='L1X-038' && d===0){
+      h.fx=h.fx.filter(x=>x!==f);dmgNoRoll(m,1,'Bramble Snare');
+      m.moveLeft=m.freeMove=0; m.snaredTick=G.tick; return true;
+    }
+    if(f.studio==='L1X-029' && d===1 && !f.entered.includes(m.id)){
+      f.entered.push(m.id);dmgNoRoll(m,1,'Briar Ring');
+    }
+  }
+  return m.life<=0;
+}
+function studioRound(h,id) {
+  if(!has(h,id)||h.usedRound.has(id))return false;
+  h.usedRound.add(id);return true;
+}
+const studioPowers=new Set(['FTR-PWR-05','D2-DRU-PWR-04','D2-DRU-PWR-05','D2-WIZ-PWR-05','D2-UNI-PWR-11','D2-UNI-PWR-12','D2-BAR-PWR-04','D2-ARC-PWR-05','D2-BRD-PWR-03','D2-BRD-PWR-04','D2-PAL-PWR-04','D2-CLR-PWR-01','D2-CLR-PWR-02','D2-CLR-PWR-03','D2-RNG-PWR-01','D2-RNG-PWR-02','D2-RNG-PWR-03','D2-RNG-PWR-04','D2-RNG-PWR-05','FTR-PWR-04','ARC-PWR-06','FTR-PWR-09','FTR-PWR-10','ARC-PWR-01',
+'L1X-015','L1X-016','L1X-017','L1X-018','L1X-020','L1X-021','L1X-023','L1X-024','L1X-025','L1X-026',
+  'D2-UNI-PWR-07','D2-UNI-PWR-09','D2-UNI-PWR-10','D2-BAR-PWR-05','D2-ARC-PWR-03','D2-ARC-PWR-04','D2-ASN-PWR-04','D2-PAL-PWR-01','D2-PAL-PWR-02']);
+function powerTargets(h,id,A){
+  switch(id){
+    case 'FTR-PWR-05':return nearbyFoes(h,3);
+    case 'D2-UNI-PWR-12':return nearbyAllies(h);
+    case 'D2-CLR-PWR-01':return helpHeroes().filter(t=>t!==h && t.life<t.maxLife && dist(h,t)<=4);
+    case 'D2-CLR-PWR-02':return [h,...nearbyAllies(h,4)].filter(t=>t.entangled||t.fx.some(f=>f.prone||f.speedZero||f.speed<0||f.held||f.grabbedBy));
+    case 'D2-CLR-PWR-03':return helpHeroes().filter(t=>t!==h && dist(t,h)<=4 && t.life<t.maxLife && h.life>1);
+    case 'D2-ARC-PWR-05':case 'FTR-PWR-04':return nearbyFoes(h);
+    case 'D2-RNG-PWR-01':case 'D2-RNG-PWR-02':case 'D2-RNG-PWR-03':case 'D2-RNG-PWR-04':
+      return nearbyFoes(h,id==='D2-RNG-PWR-02'?4:Infinity).filter(t=>t.id===h.quarry);
+    case 'L1X-023':return nearbyAllies(h,4).filter(t=>t.hand.length);
+    case 'L1X-024':case 'D2-ARC-PWR-04':return liveMonsters().filter(t=>A?.target && t.id!==A.target && adjacent(t,byId(A.target)));
+    case 'L1X-025':return nearbyFoes(h,5);
+    case 'L1X-026':return helpHeroes().filter(t=>isDownHero(t)&&dist(h,t)<=4);
+    case 'D2-UNI-PWR-09':return nearbyAllies(h,3);
+    case 'D2-ASN-PWR-04':return nearbyFoes(h);
+    case 'D2-PAL-PWR-01':return helpHeroes().filter(t=>t!==h&&adjacent(t,h)&&t.life<t.maxLife);
+    case 'D2-PAL-PWR-02':return nearbyFoes(h,3);
+  }
+}
+function swapPlaces(x,y){
+  const a={c:x.c,r:x.r},b={c:y.c,r:y.r};
+  Object.assign(x,b);Object.assign(y,a);afterMove(x,a);afterMove(y,b);
+}
+async function studioPower(h,id,A,t){
+  const label=CARD[id].name;
+  switch(id){
+    case 'FTR-PWR-05':studioBuff(h,t,id,{taunter:h.id},'bearerEndNextTurn');break;
+    case 'D2-DRU-PWR-04':await stagAction(h,2);break;
+    case 'D2-DRU-PWR-05':{
+      const pet=G.comps.find(x=>x.ownerId===h.id && x.comp==='stag');
+      if(pet.life>0)heal(pet,2,label);
+      else{
+        const p=neighbors(h.c,h.r).find(p=>fits(pet,p.c,p.r));
+        if(p){Object.assign(pet,{c:p.c,r:p.r,life:1,dead:false,fx:[]});if(G.lifeSeen)G.lifeSeen[pet.id]=1;}
+      }
+      break;
+    }
+    case 'D2-WIZ-PWR-05':
+      h.widen=await ask(label,'Enhance your next spell.',[{label:'Range +2',value:'range'},{label:'Radius +1',value:'radius'}]);break;
+    case 'D2-UNI-PWR-11':
+      h.fx=h.fx.filter(f=>!f.prone);await studioMove(h,1,label);break;
+    case 'D2-UNI-PWR-12':swapPlaces(h,t);break;
+    case 'D2-BAR-PWR-04':
+      E.attackMode(h,{add:true,count:1,kind:'melee',label,adjacentOnly:true},CARD[id]);h.meleeKill=false;break;
+    case 'D2-ARC-PWR-05':await studioMove(h,2,label,{...t,away:true});break;
+    case 'D2-BRD-PWR-03':{
+      const pair=await E.pickUnits(label,nearbyAllies(h,4),2,h);
+      if(pair.length===2)swapPlaces(...pair);break;
+    }
+    case 'D2-BRD-PWR-04':for(const x of nearbyAllies(h,3))inspire(h,x);break;
+    case 'D2-PAL-PWR-04':{
+      await studioMove(h,2,label);const x=await E.pickUnit(label,nearbyFoes(h),h);if(x)pushUnit(h,x,2,1);break;
+    }
+    case 'D2-CLR-PWR-01':await studioMove(h,3,label,t);if(adjacent(h,t))await studioHeal(h,t,1,id,false);break;
+    case 'D2-CLR-PWR-02':
+      t.fx=t.fx.filter(f=>!(f.speedZero||f.speed<0||f.prone||f.held||f.grabbedBy));
+      if(t.entangled)entangleRelease(t,label);break;
+    case 'D2-CLR-PWR-03':{
+      const max=Math.min(2,h.life-1,t.maxLife-t.life);
+      const n=max===2?await ask(label,'How much Life?',[{label:'1 Life',value:1},{label:'2 Life',value:2}]):1;
+      h.life-=n;if(G.lifeSeen)G.lifeSeen[h.id]=h.life;
+      await studioHeal(h,t,n,id,false);break;
+    }
+    case 'D2-RNG-PWR-01':await studioMove(h,4,label,t);break;
+    case 'D2-RNG-PWR-02':studioBuff(h,t,id,{speedZero:true},'bearerEndNextTurn');break;
+    case 'D2-RNG-PWR-03':for(const x of nearbyAllies(h,Infinity))studioBuff(h,x,id,{huntTarget:t.id});break;
+    case 'D2-RNG-PWR-04':await studioMove(h,2,label,{...t,away:true});
+      h.attacks.unshift({uid:uid(),kind:'extra',label,mode:{kind:'ranged',label},onlyTarget:t.id});break;
+    case 'D2-RNG-PWR-05':
+      await chooseQuarry(h);h.quarryKill=false;
+      if(h.quarry)h.attacks.unshift({uid:uid(),kind:'extra',label,mode:{label},onlyTarget:h.quarry});break;
+    case 'FTR-PWR-04':pushUnit(h,t,2,1);break;
+    case 'ARC-PWR-06':h.freeMove=(h.freeMove||0)+3;break;
+    case 'FTR-PWR-09':for(const x of [h,...nearbyAllies(h,3)])studioBuff(h,x,id,{atk:1},'endRound');break;
+    case 'FTR-PWR-10':E.attackMode(h,{add:true,count:1,kind:'melee',label},CARD[id]);break;
+    case 'ARC-PWR-01':E.attackMode(h,{add:true,count:1,kind:'ranged',label,differentFromLast:true},CARD[id]);break;
+    case 'D2-UNI-PWR-10':case 'L1X-015':
+      rollAttackDice(A,byId(A.target));evalAttack();log(label+' • '+formatAttackRoll(A),'play');break;
+    case 'D2-UNI-PWR-07':case 'L1X-016':heal(h,1,label);if(id==='L1X-016')draw(h,1);break;
+    case 'L1X-017':await studioMove(h,3,label);break;
+    case 'L1X-018':h.surge=true;break;
+    case 'L1X-020':{
+      const drawn=h.deck.splice(0,2);
+      if(!drawn.length)break;
+      const i=await ask(label,'Discard one of these cards.',drawn.map((k,i)=>({label:CARD[k].name,value:i})));
+      h.discard.push(...drawn.splice(i||0,1));
+      for(const k of drawn)(h.hand.length<h.picks.slots?h.hand:h.discard).push(k);
+      break;
+    }
+    case 'D2-BAR-PWR-05':case 'L1X-021':for(const m of nearbyFoes(h))pushUnit(h,m,id==='L1X-021'?2:1,1);break;
+    case 'L1X-023':{
+      const k=await askAs(t,()=>ask(label,'Discard one to draw two.',[...t.hand.map(k=>({label:CARD[k].name,value:k})),{label:'Pass',value:null}]));
+      if(k&&discardPowerUp(t,k))draw(t,2);
+      break;
+    }
+    case 'L1X-024':case 'D2-ARC-PWR-04':case 'D2-ARC-PWR-03':
+      A.locked=true;A.played.push(label);
+      (A.studioHits ||= []).push({id,target:t?.id});break;
+    case 'L1X-025':studioBuff(h,t,id,{silenced:true},'endTurn');break;
+    case 'L1X-026':await studioMove(h,3,label,t);if(adjacent(h,t))await studioHeal(h,t,1,id,false);break;
+    case 'D2-UNI-PWR-09':await studioMove(t,2,label);break;
+    case 'D2-ASN-PWR-04':studioBuff(h,t,id,{tough:-1});break;
+    case 'D2-PAL-PWR-01':await studioHeal(h,t,2,id,false);break;
+    case 'D2-PAL-PWR-02':studioBuff(h,t,id,{challenge:h.id});break;
+  }
+}
+function studioAttack(h,A,parts,wid){
+  const t=byId(A.target);
+  const flank=t && nearbyAllies(t).some(x=>x!==h);
+  if(t && has(h,'D2-DRU-ABL-01')&&stagNear(h,t))parts.push(['Pack Tactics',1]);
+  if(t && h.style==='Ranger' && h.quarry===t.id)parts.push(['Quarry',1]);
+  if(t && h.style==='Archer' && !h.steps && !h.rangedThisTurn && wid && !A.spell && A.kind==='ranged')parts.push(['Take Aim',1]);
+  if(wid==='WAR-EQP-14' && t && dist(h,t)===2)parts.push(['Glaive',1]);
+  if(flank && has(h,'D2-UNI-ABL-07'))parts.push(['Teamwork',1]);
+  if(flank && wid && !A.spell && has(h,'L1X-013') && !h.blindUsed)parts.push(['Blindside',1]);
+  if(!wid && !A.spell && A.kind==='melee' && has(h,'D2-UNI-ABL-05') && !h.unarmedUsed)parts.push(['Sure Strike',1]);
+  if(!h.firstAttackDone && has(h,'D2-ASN-ABL-02'))parts.push(['Ambush',2]);
+  if(wid==='D2-CLR-EQP-01' && woundedNear(h))parts.push(['Temple Mace',1]);
+  if(wid==='D2-PAL-EQP-03' && h.steps>=2)parts.push(['Cavalry Lance',1]);
+  if(has(h,'D2-PAL-ABL-03') && h.steps>=3 && !h.mountUsed && A.kind==='melee')parts.push(['Mount',1]);
+  if(t?.fx.some(f=>f.guiding))parts.push(['Guiding Light',1]);
+  for(const f of h.fx){
+    if(f.inspired)parts.push(['Inspiration',1]);
+    if(f.huntTarget && f.huntTarget===t?.id)parts.push(['Call the Hunt',1]);
+    if(f.song || (f.trail && f.trail===t?.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell))parts.push([f.label,1]);
+    if(f.hawkEye && wid && A.kind==='ranged' && !A.spell)parts.push([f.label,2]);
+  }
+}
+async function studioHit(h,A,t,dealt){
+  const id=A.tok.mode?.card,w=A.weapon?.split('|')[0];
+  const others=()=>liveMonsters().filter(x=>x!==t && adjacent(t,x));
+  if(dealt>0 && has(h,'D2-BAR-ABL-01')){
+    for(const x of await E.pickUnits('Cleave',others(),2,h))dmgNoRoll(x,Math.max(1,Math.floor(dealt/2)),'Cleave');
+  }
+  if(A.dmgParts.some(([k])=>k==='Backstab'))h.backstabUsed=true;
+  if(A.dmgParts.some(([k])=>k==='Ember Wand'))h.emberUsed=true;
+  if(A.spell && dealt>0)h.usedFight.add('blaster');
+  if(w && !A.spell && studioRound(h,'L1X-011'))studioBuff(h,h,'L1X-011',{weave:true},'ownerEndNextTurn');
+  for(const hit of A.studioHits||[]){
+    if(hit.id==='D2-ARC-PWR-03')studioBuff(h,t,hit.id,{speedZero:true},'bearerEndNextTurn');
+    else dmgNoRoll(byId(hit.target),1,CARD[hit.id].name);
+  }
+  if(id==='L1X-027'){
+    const target=await E.pickUnit('Storm Fork',others(),h);
+    if(target)dmgNoRoll(target,1,'Storm Fork');
+  }
+  if(w==='D2-BRD-EQP-03'){
+    const ally=await E.pickUnit('Fiddle Bow',nearbyAllies(h),h);
+    if(ally)await studioMove(ally,1,'Fiddle Bow');
+  }
+  if(t.life===0){
+    if(A.kind==='melee')h.meleeKill=true;
+    if(t.id===h.quarry)h.quarryKill=true;
+    if(has(h,'D2-BAR-ABL-03') && !h.bloodlustUsed){h.bloodlustUsed=true;await studioMove(h,2,'Bloodlust');}
+  }
+  if(w==='RNG-EQP-11')
+  if(w==='RNG-EQP-11')studioBuff(h,t,w,{revealed:true});
+  if(h.quarry===t.id && has(h,'ARC-ABL-07') && h.fleetTurn!==h.turnCount && current()===h && !isCompWpn(w)){
+    h.fleetTurn=h.turnCount;
+    await studioMove(h,2,'Fleet-Footed');
+  }
+  if(t.life<=0)return;
+  if(id==='D2-CLR-SPL-03')studioBuff(h,t,id,{guiding:true},'fight');
+  if(id==='L1X-028')studioBuff(h,t,id,{speed:-2},'bearerEndNextTurn');
+  if(id==='L1X-033')pushUnit(h,t,2,1);
+  if(id==='L1X-039'||w==='D2-BAR-EQP-03')pushUnit(h,t,1,1);
+  if(w==='D2-DRU-EQP-02')pushUnit(h,t,1,-1);
+  if(w==='D2-WAR-EQP-03' && await askAs(h,()=>ask('War Hammer','Push '+esc(t.name)+' 1 hex?',[{label:'Push',value:true},{label:'Pass',value:false}])))pushUnit(h,t,1,1);
+  if(id==='DRU-SPL-01')pushUnit(h,t,3,-1);
+}
+
 function playOptions(h, id) {
   const fx = Object.assign({}, FX[id] || {});
   if (CARD[id]?.type === 'Power-up' && !fx.when) fx.when = 'manual';   // single-use: unmapped Power-Ups can still be discarded and applied by hand
@@ -2529,16 +2956,49 @@ function playOptions(h, id) {
     case 'manual': label = 'Play (apply by hand)'; break;
     default: return [{ label: 'Play', disabled: true, why: 'The site asks you when this can be played (initiative, or when an enemy attacks you).', fn: () => {} }];
   }
+  if(id==='D2-DRU-PWR-04'&&!compOf(h,'stag'))w='Needs a standing Stag.';
+  if(id==='D2-DRU-PWR-05'){
+    const pet=G.comps.find(x=>x.comp==='stag'&&x.ownerId===h.id);
+    if(!pet||pet.life===pet.maxLife||(!pet.life&&!neighbors(h.c,h.r).some(p=>fits(pet,p.c,p.r))))w='Needs a wounded Stag or space to revive it.';
+  }
+  if(id==='D2-UNI-PWR-11'&&!isProne(h))w='You are already standing.';
+  if(id==='D2-BRD-PWR-03'&&nearbyAllies(h,4).length<2)w='Needs two nearby allies.';
+  if(id==='D2-BAR-PWR-04'&&(!h.meleeKill||!nearbyFoes(h).length))w='Needs a melee kill and an adjacent enemy.';
+  if(id==='D2-RNG-PWR-04'&&!heroRangedWeapon(h))w='Equip a ranged weapon.';
+  if(id==='D2-RNG-PWR-05'&&(!h.quarryKill||!nearbyFoes(h,Infinity).length))w='Defeat your Quarry first.';
+  if(['FTR-PWR-02','WIZ-PWR-01'].includes(id)&&!A?.dmg)w='Needs a damaging hit.';
+  if(id==='FTR-PWR-10'&&!h.meleeThisTurn)w='Make a melee attack first.';
+  if(id==='ARC-PWR-01'&&!h.rangedThisTurn)w='Make a ranged attack first.';
+  if(['L1X-015','D2-UNI-PWR-10'].includes(id))label='Reroll and keep the new result';
+  if(id==='D2-UNI-PWR-10' && A?.hit)w='Only after a miss.';
+  if(id==='D2-ASN-PWR-05' && A?.target && byId(A.target).life>2)w='Target must have 2 Life or less.';
+  if(id==='L1X-022' && (!A?.weapon||A.spell))w='Needs a weapon hit.';
+  if(id==='L1X-024' && (!A?.spell||!A.dmg||A.tok.mode?.area||A.tok.mode?.line))w='Needs a damaging single-target Spell Attack.';
+  if(['D2-ARC-PWR-03','D2-ARC-PWR-04'].includes(id) && (!A?.weapon||A.spell||A.kind!=='ranged'))w='Needs a ranged weapon hit.';
+  if(id==='L1X-020' && (!h.castThisTurn||!h.deck.length))w='Cast first and have a card to draw.';
+  if(id==='L1X-018' && h.surge)w='Arcane Surge is already active.';
+  if(!w && powerTargets(h,id,A)?.length===0)w='No eligible target in range.';
+  if (id === 'WAR-PWR-15') {
+    label = 'Sweep • up to 3 adjacent enemies';
+    if (!weaponChoices(h,{mode:{kind:'melee'}}).some(o=>o.v && !o.disabled)) w = 'Equip a melee weapon first.';
+    if (!liveMonsters().some(t=>adjacent(h,t) && canSee(h,t))) w = 'Move next to an enemy first.';
+  }
   if (!w) w = reqCheck(h, id, A || (fx.when === 'beforeRoll' && me ? newAttack(h) : null));
   return [{ label, disabled: !!w, why: w || '', fn: () => { pushUndo(`play ${CARD[id].name}`); return playFromHand(h, id); } }];
 }
 async function playCard(h, id) {
   const c = CARD[id], fx = FX[id] || {};
+  if ((studioPowers.has(id)||id==='WAR-PWR-15') && playOptions(h,id)[0]?.disabled) return;
+  const candidates=powerTargets(h,id,G.atk);
+  const selected=candidates && await E.pickUnit(c.name,candidates,h);
+  if(candidates && !selected)return;
+  if(id==='D2-UNI-PWR-12' && !await askAs(selected,()=>ask(c.name,'Trade places with '+esc(h.name)+'?',[{label:'Swap',value:true},{label:'Decline',value:false}])))return;
   if (!discardPowerUp(h, id)) { log(`${h.name} can't play ${c?.name || id}: it is not in hand.`, 'muted'); return; }
   h.playsUsed++;
   log(`${h.name} plays ${c.name}.`, 'play');
   const A = G.atk; const x = { h, A, t: A ? byId(A.target) : null, card: c };
-  if (fx.when === 'onHit' || fx.when === 'onCrit') {
+  if(studioPowers.has(id))await studioPower(h,id,A,selected);
+  else if (fx.when === 'onHit' || fx.when === 'onCrit') {
     A.played.push(c.name); A.locked = true;
     for (const op of fx.do || []) { if (['hitDmg', 'chooseOne', 'attackMode', 'thisAttack'].includes(op[0])) await KW.run(E, x, op); else A.onHitOps.push([c, op]); }
     evalAttack();
@@ -2553,14 +3013,14 @@ async function playCard(h, id) {
 }
 const FLUTE_ID = 'BRD-EQP-01';
 function hasSilverFlute(h) { return !!(h && h.cards && (h.cards.equipment || []).includes(FLUTE_ID)); }
-function fluteOnCooldown(h) { return !!(h && h.fluteUsedRound != null && G && G.round <= h.fluteUsedRound + 1); }
+function fluteOnCooldown(h) { return !!(h && h.fluteUsedRound != null); }
 function fluteWhy(h) {
   if (!h || !hasSilverFlute(h)) return "You don't have Silver Flute.";
   if (!G || G.phase !== 'battle' || G.over) return 'Not in a fight.';
   if (current() !== h) return 'Only on your turn.';
   if (G.atk && G.atk.d6 != null) return 'Finish the current attack first.';
   if (h.fluteUsedRound != null && G.round === h.fluteUsedRound) return 'Already used this round.';
-  if (fluteOnCooldown(h)) return 'Recharging, ready next round';
+  if (fluteOnCooldown(h)) return 'Already used this battle.';
   return null;
 }
 function fluteCells(h) {
@@ -2602,32 +3062,6 @@ async function useSilverFlute(h) {
   renderTable();
   return dest;
 }
-// v1.21 ARC-ABL-07 Fleet-Footed: Activate (every other turn): double your Speed this turn.
-const FLEET_ID = 'ARC-ABL-07';
-const hasFleetFooted = h => !!h && h.side === 'pc' && (h.cards?.abilities || []).includes(FLEET_ID);
-const fleetOnCooldown = h => !!(h && h.fleetUsedTurn != null && (h.turnCount || 0) <= h.fleetUsedTurn + 1);
-function fleetWhy(h) {
-  if (!G || G.phase !== 'battle' || G.over) return 'Only usable during battle.';
-  if (!h || current() !== h) return 'Only usable on your turn.';
-  if (G.atk && G.atk.d6 != null) return 'Finish the current attack first.';
-  if (h.fleetUsedTurn != null && (h.turnCount || 0) === h.fleetUsedTurn) return 'Already activated this turn.';
-  if (fleetOnCooldown(h)) return 'Recharging (ready next turn).';
-  return null;
-}
-function fleetActHtml(h, midAtk) {
-  if (!hasFleetFooted(h) || !ownTurn(h)) return '';
-  const why = fleetWhy(h) || (midAtk ? 'Finish the current attack first.' : null);
-  return `<button type="button" class="flute-act fleet-act" data-act="${FLEET_ID}" data-fleet-act ${why ? `disabled title="${esc(why)}"` : 'title="Every other turn: double your Speed this turn"'}>Activate</button>${why ? `<span class="flute-why muted small">${esc(why)}</span>` : ''}`;
-}
-function useFleetFooted(h) {
-  const why = fleetWhy(h);
-  if (why) { toast(why); return null; }
-  addFx(h, { speedBoost: true }, 'endTurn', h, 'Fleet-Footed');
-  h.fleetUsedTurn = h.turnCount || 0;
-  log(`${h.name} activates Fleet-Footed: Speed doubled to ${effSpeed(h)} this turn (${moveBudget(h)} move left).`, 'play');
-  renderTable();
-  return true;
-}
 function selectWolfAttack(h) {
   if (!h || !ownTurn(h) || (G.atk && G.atk.d6 != null)) return;
   const i = h.attacks.findIndex(t => t.kind === 'wolf');
@@ -2638,9 +3072,26 @@ function selectWolfAttack(h) {
   renderTable();
 }
 async function useActivation(h, id) {
+  if(id==='D2-BRD-ABL-03'||id==='D2-UNI-ABL-03'){
+    if(current()!==h || !activations(h,'turn').includes(id))return;
+    if(id==='D2-BRD-ABL-03'){
+      const x=await E.pickUnit('Dance Partner',nearbyAllies(h),h);
+      if(!x)return;
+      h.danceUsed=true;await studioMove(x,1,'Dance Partner');
+    }else{
+      const prev=effSpeed(h);h.fx=h.fx.filter(f=>!f.prone);
+      h.moveLeft+=effSpeed(h)-prev;h.usedFight.add(id+':act');
+    }
+    renderTable();return;
+  }
   if (id === FLUTE_ID) return useSilverFlute(h);
-  if (id === FLEET_ID) return useFleetFooted(h);
   const a = FX[id].activate;
+  if(['L1X-007','D2-UNI-EQP-12'].includes(id)){
+    if(!activations(h,'turn').includes(id)||current()!==h||G.atk?.d6!=null)return;
+    const t=await E.pickUnit(CARD[id].name,helpHeroes().filter(x=>x.life<x.maxLife && (adjacent(x,h) || (id!=='L1X-007'&&x===h)) && (x!==h || id!=='L1X-007')),h);
+    if(!t){toast('No wounded hero in reach.');return;}
+    await studioHeal(h,t,id==='L1X-007'?2:1,id,false);
+  }
   if (a.usesReaction && !canUseReaction(h)) { toast('Reaction already used.'); return; }
   markUsed(h, id + ':act', a.per);
   if (a.usesAction) { useOneAction(h); h.castThisTurn = true; G.atk = null; }
@@ -2652,6 +3103,8 @@ async function useActivation(h, id) {
 function activations(h, phase) {
   return h.cards.equipment.concat(h.cards.abilities).filter(id => {
     const a = FX[id]?.activate; if (!a || a.phase !== phase) return false;
+    if(id==='D2-BRD-ABL-03')return !h.danceUsed && h.steps>0 && hasAlly(h);
+    if(id==='D2-UNI-ABL-03'&&!isProne(h))return false;
     if (id === FLUTE_ID) return !fluteOnCooldown(h);
     return !(h.dashed && current() === h && dashBlocksCard(id)) && !usedOnce(h, id + ':act', a.per)
       && !(a.usesAction && !h.attacks.some(t => t.kind === 'normal'))
@@ -2922,6 +3375,8 @@ function canCast(h, id) {
   if (G.phase !== 'battle' || G.over || current() !== h) return 'Cast on your own turn.';
   if (h.dashed) return DASHED;
   if (G.atk && G.atk.d6 != null) return 'Finish the current attack first.';
+  if(h.studioRider && !h.extraCasts)return 'You already cast a spell this turn.';
+  if(id==='RNG-SPL-01' && !byId(h.quarry)?.life)return 'Choose a living Quarry.';
   if (h.spellSpent.has(id)) return 'Once per fight: already cast.';
   if (h.spellDown.has(id)) return flipCountdownText(h, id) || 'Face down.';
   if (h.fx.some(f => f.bear)) return 'You are a Bear: no spells.';
@@ -2931,7 +3386,7 @@ function canCast(h, id) {
   const R = r => spellRng(h, r);
   const foes = r => liveMonsters().filter(m => canSee(h, m) && (!enforce() || dist(m, h) <= R(r)));
   if (sp.kind === 'archerStep' && !heroRangedWeapon(h)) return 'Needs a ranged weapon.';
-  if (sp.kind === 'attack') { if (sp.weaponAttack && !heroRangedWeapon(h)) return 'Needs a ranged weapon.'; if (sp.melee ? !liveMonsters().some(m => adjacent(m, h)) : !foes(sp.range).length) return sp.melee ? 'No adjacent enemy.' : `No enemy within Range ${R(sp.range)}.`; }
+  if (sp.kind === 'attack') { if (sp.weaponAttack && !heroRangedWeapon(h)) return 'Needs a ranged weapon.'; if (sp.melee ? !liveMonsters().some(m => adjacent(m, h)) : !foes(sp.range+(h.focusSpell||0)).length) return sp.melee ? 'No adjacent enemy.' : `No enemy within Range ${R(sp.range)}.`; }
   if (sp.kind === 'check' || sp.kind === 'save') { const t = sp.targets || 'one'; if ((t === 'adjacent' && !liveMonsters().some(m => adjacent(m, h) && canSee(h, m))) || (t === 'within' && !liveMonsters().some(m => dist(m, h) <= sp.within && canSee(h, m))) || ((t === 'one' || t === 'area') && !foes(sp.range).length)) return 'No enemy in range.'; }
   if (sp.kind === 'entangle' || sp.pickHex) { /* caster picks any hex in range; no enemy required */ }
   if ((sp.kind === 'enemy' || sp.kind === 'mark' || sp.kind === 'terrain') && !foes(sp.range).length) return `No enemy within Range ${R(sp.range)}.`;
@@ -2941,6 +3396,10 @@ function canCast(h, id) {
 function spendCast(h, opts, id) {
   if (opts.scroll) return;
   if (h.freeCasts > 0) { h.freeCasts--; h.extraCasts = Math.max(0, h.extraCasts - 1); return; }
+  if(['PAL-SPL-01','RNG-SPL-01'].includes(id)){
+    h.studioRider=h.castThisTurn=true;
+    return; // These riders reserve the spell for this turn and leave the weapon action.
+  }
   if (ACT_ON()) { const L = spellLevelOf(id);
     if (spellSlotOK(h, L)) { (h.acts = h.acts || []).push('S' + L); h.castThisTurn = true; syncNormals(h); }
     else h.extraCasts = Math.max(0, h.extraCasts - 1);
@@ -2950,10 +3409,28 @@ function spendCast(h, opts, id) {
   else h.extraCasts = Math.max(0, h.extraCasts - 1);
 }
 async function castSpell(h, id, opts = {}) {
+  const surge=(h.surge?3:0)+(h.widen==='range'?2:0);
   const sp = FX[id]?.spell, c = CARD[id];
   if (!opts.scroll) { const why = canCast(h, id); if (why) { toast(why); return false; } }
   G.atk = null;
   // v1.9 area spells (rulebook §16, provisional): place the area first; cancelling costs nothing
+  if(h.style==='Wizard' && sp.kind!=='mistyStep' && h.craftTurn!==h.turnCount && !opts.scroll && h.control!=='npc' &&
+    await askAs(h,()=>ask('Spellcraft','Move 1 hex before targeting?',[{label:'Cast here',value:false},{label:'Move',value:true}]))){
+    const old={c:h.c,r:h.r};await studioMove(h,1,'Spellcraft');
+    if(hexDist(old,h))h.craftTurn=h.turnCount;
+    const why=canCast(h,id);if(why){toast(why);return false;}
+  }
+  const apply=sp.kind==='studio' && await studioPlan(h,id);
+  if(sp.kind==='studio' && !apply){toast('No target selected in range.');renderTable();return false;}
+  let mistDest;
+  if (sp.kind === 'mistyStep') {
+    const n = sp.move, cells = reactCells(h,n,true);
+    if (!cells.length) return false;
+    mistDest = h.control !== 'npc' && !AI_ACTOR
+      ? await withView(seatView(h), () => pickHex('react', { id:h.id,cells,label:c.name,n,teleport:true,cancelable:true,noAuto:true }))
+      : cells.sort((a,b)=>nearMon(b)-nearMon(a))[0];
+    if (!mistDest || !cells.some(p=>p.c===mistDest.c && p.r===mistDest.r)) { renderTable(); return false; }
+  }
   let area = null;
   if (isAreaSave(id)) { area = await chooseArea(h, id); if (!area) { renderTable(); return false; } }
   if (sp.kind === 'entangle') { area = await pickEntangle(h, id, opts); if (!area) { renderTable(); return false; } }
@@ -2966,10 +3443,11 @@ async function castSpell(h, id, opts = {}) {
   const inR = r => liveMonsters().filter(m => canSee(h, m) && (!enforce() || dist(m, h) <= R(r)));
   const pick = async (list, title) => E.pickUnit(`${c.name}: ${title}`, list, h);
   const empower = () => { if (h.empower) { h.empower = false; log('Empower: one more target.', 'play'); return 1; } return 0; };
-  if (area) await resolveAreaSave(h, id, area);
+  if (apply) await apply();
+  else if (area) await resolveAreaSave(h, id, area);
   else if (sp.kind === 'manual') log(`${c.name} is a text-only card (v0.3): apply its text by hand.`, 'sys');
   else if (sp.kind === 'attack') {
-    const mode = { label: c.name, card: c.id, spell: !sp.weaponAttack, kind: sp.melee ? 'melee' : 'ranged', range: sp.range, atk: sp.atk, dmg: sp.dmg, noDamage: !!sp.noDamage, onHit: sp.onHit, after: sp.after, school: c.school, add: true, multi: sp.weaponAttack };
+    const mode = { surge, fixedDmg:id==='L1X-041'?1:undefined, label: c.name, card: c.id, spell: !sp.weaponAttack, kind: sp.melee ? 'melee' : 'ranged', range: sp.range, atk: sp.atk, dmg: sp.dmg, noDamage: !!sp.noDamage, onHit: sp.onHit, after: sp.after, school: c.school, add: true, multi: sp.weaponAttack };
     let fixed = null;
     if (sp.area) { const ctr = await pick(inR(sp.range), 'centre on which enemy?'); if (ctr) fixed = liveMonsters().filter(m => hexDist(m, ctr) <= sp.area); }
     else if (sp.line) { const dir = await pick(inR(sp.range), 'aim the line at which enemy?'); if (dir) { const line = hexLine(h, dir, sp.line); fixed = liveMonsters().filter(m => line.some(p => p.c === m.c && p.r === m.r)); } }
@@ -3027,18 +3505,10 @@ async function castSpell(h, id, opts = {}) {
     if (ctr) { const big = h.bigArea && !sp.wall ? 1 : 0; if (big) { h.bigArea = false; log('Rapid Growth: 5x5 area.', 'play'); } addTerrain(h, ctr, sp.terrain, (sp.radius || 0) + big, sp.until, sp.wall); }
   } else if (sp.kind === 'snare') await placeSnare(h, sp.range);
   else if (sp.kind === 'mark') { const t = await pick(inR(sp.range), 'mark which enemy?'); if (t) markEnemy(h, t); }
-  else if (sp.kind === 'mistyStep') {   // v1.21 WIZ-SPL-07: castable on your own turn (Teleport 4, Flip 1) OR off-turn Reaction
-    const n = sp.move || 4, cells = reactCells(h, n, true);
-    let dest = null;
-    if (cells.length) {
-      if (humanPicks(h)) dest = await withView(seatView(h), () => pickHex('react', { id: h.id, cells, label: c.name, n, teleport: true, cancelable: false, noAuto: true }));
-      else { const foes = liveMonsters(); dest = foes.length ? cells.sort((a, b) => Math.min(...foes.map(f => hexDist(b, f))) - Math.min(...foes.map(f => hexDist(a, f))))[0] : cells[0]; }
-    }
-    if (dest && cells.some(q => q.c === dest.c && q.r === dest.r)) {
-      const from = { c: h.c, r: h.r }; const d = hexDist(from, dest);
-      h.c = dest.c; h.r = dest.r; afterMove(h, from);
-      log(`${h.name} casts ${c.name}: teleports ${d} space${d === 1 ? '' : 's'}.`, 'play');
-    } else log(`${h.name} casts ${c.name}: stays put.`, 'muted');
+  else if (sp.kind === 'mistyStep') {
+    const from = { c:h.c, r:h.r };
+    h.c=mistDest.c; h.r=mistDest.r; afterMove(h,from);
+    log(h.name+' teleports '+hexDist(from,h)+' spaces.', 'play');
   }
   else if (sp.kind === 'archerStep') {   // v1.19 RNG-SPL-11: Teleport 4 spaces, then make a Ranged Attack
     const n = sp.teleport || 4, cells = [];
@@ -3054,6 +3524,12 @@ async function castSpell(h, id, opts = {}) {
     log(`${c.name}: ${h.name} may make a Ranged Attack now.`, 'play');
   }
   else if (sp.kind === 'shape') { addFx(h, { tough: 2, bear: true }, 'fight', h, 'Bear form'); log(`${h.name} becomes a Bear: +2 Toughness, Touch Attack +1 Damage, no spells.`, 'play'); }
+  h.surge=false;h.widen=null;
+  if(has(h,'L1X-005'))studioBuff(h,h,'L1X-005',{rune:true},'ownerEndNextTurn');
+  if(has(h,'L1X-009') && !h.usedFight.has('reservoir') && h.spellDown.has(id) && !h.spellSpent.has(id) &&
+    await askAs(h,()=>ask('Arcane Reservoir','Ready '+esc(c.name)+' now? Once per battle.',[{label:'Ready',value:true},{label:'Save it',value:false}]))){
+    h.usedFight.add('reservoir');h.spellDown.delete(id);delete h.spellFlip[id];
+  }
   // Archdruid: once per round, after you cast a spell, you or a hero within 3 heals 1
   if (hasMod(h, 'archdruid') && !h.usedRound.has('archdruid')) { const t = mostHurt(helpHeroes().filter(u => dist(u, h) <= 3 && u.life < u.maxLife)); if (t) { h.usedRound.add('archdruid'); healBy(h, t, 1, `Archdruid (${h.name}'s Druid ability, after casting a spell)`); } }
   if (checkEnd()) return true;
@@ -3071,16 +3547,35 @@ function countercharmResBonus(t) {    // +1 once: holder, or any hero within 3 o
   if (!t || t.side !== 'pc' || t.comp || t.life <= 0) return 0;
   const hs = countercharmHolders();
   if (!hs.length) return 0;
-  if (hs.some(h => h.id === t.id) || hs.some(h => hexDist(h, t) <= 3)) return 1;
+  if (hs.some(h => h.id === t.id) || hs.some(h => hexDist(h, t) <= 2)) return 1;
   return 0;
 }
 function spellSaveResParts(u) {
   const parts = [['Resilience', (u && u.stats && u.stats.res) || 0]];
+  if(u?.side==='pc'){
+    const allies=nearbyAllies(u);
+    const druid=u.comp==='stag'?compOwner(u):u;
+    if(druid && has(druid,'D2-DRU-ABL-02')&&stagNear(druid))parts.push(['Wild Roots',1]);
+    if(u.life<u.maxLife && has(u,'D2-BAR-EQP-02'))parts.push(['Hide Armor',1]);
+    if(allies.some(t=>has(t,'L1X-010')))parts.push(['Protective Aura',1]);
+    if(has(u,'D2-CLR-ABL-03'))parts.push(['Faithful',Math.min(2,allies.length)]);
+  }
   if (countercharmResBonus(u)) parts.push(['Countercharm', 1]);
   return parts;
 }
 function formatResParts(parts) {
   return (parts || []).map(p => p[0] === 'Resilience' ? `Resilience ${p[1]}` : `${p[1] >= 0 ? '+' : ''}${p[1]} ${p[0]}`).join(' ');
+}
+async function heroSave(caster,target,opts){
+  const result=resolveSpellSave(caster,target,opts);
+  if(result.ok || target.side!=='pc' || target.comp)return result;
+  const coin='D2-UNI-EQP-11';
+  const retry=()=>resolveSpellSave(caster,target,{...opts,d6:undefined});
+  if(has(target,coin) && !target.usedFight.has(coin) && await asHero(target,()=>ask('Lucky Coin','Reroll this failed save?',[{label:'Reroll',value:true},{label:'Pass',value:false}]))){
+    target.usedFight.add(coin);return retry();
+  }
+  const aid=await offerAllyReaction(target,'studioSave','Divine Favor','Reroll the failed save?');
+  return aid?retry():result;
 }
 function resolveSpellSave(caster, target, opts = {}) {
   const name = opts.name || 'Spell', dc = opts.dc != null ? opts.dc : ((C.areaSpells && C.areaSpells.dcBase) || 3) + ((caster && caster.stats && caster.stats.skill) || 0);
@@ -3170,7 +3665,7 @@ async function resolveAreaSave(h, id, area) {
   G.areaSaves = G.areaSaves || [];
   for (const u of cr.all) {
     if (u.life <= 0) continue;
-    const d = roll(C.areaSpells.saveDie || 6), rParts = spellSaveResParts(u), res = rParts.reduce((s, p) => s + p[1], 0), tot = d + res, ok = tot >= dc;
+    const {d,parts:rParts,res,tot,ok}=await heroSave(null,u,{name:c.name,dc});
     const dealt = ok ? Math.floor(full * (C.areaSpells.successFraction ?? 0.5)) : full;
     G.areaSaves.push({ spell: c.name, who: u.name, d, res, dc, ok, dmg: dealt, parts: rParts });
     log(`${c.name} save — ${u.name}: d6 ${d} + ${formatResParts(rParts)} = ${tot} vs DC ${dc} → ${ok ? `SAVED${full ? `: half Damage (${dealt})` : ': no effect'}` : `FAILED${full ? `: ${full} Damage` : ''}`}.`, ok ? 'miss' : 'hit');
@@ -3400,6 +3895,10 @@ async function resolveMoveReactions(m, prev) {
     for (const h of liveHeroes().filter(x => !x.comp && x.life > 0)) {
       if (m.life <= 0) return;
       const enteredAdj = adjacent(h, to) && hexDist(h, from) > 1;
+      if(enteredAdj && h.style==='Warrior' && canUseReaction(h) &&
+        await asHero(h,()=>ask('Hold the Line','Stop '+esc(m.name)+' here?',[{label:'Stop',value:true},{label:'Pass',value:false}]))){
+        spendReaction(h,'Hold the Line');stoppedAt=i;break;
+      }
       if (enteredAdj && canUseReaction(h) && (h.hand || []).includes('FTR-PWR-11') && canPlay(h)) {
         const id = await offerReaction(h, 'reactEnterAdjacent', `${esc(m.name)} moves next to ${esc(h.name)}.`, 'Hold the Line:');
         if (id) {
@@ -3410,19 +3909,6 @@ async function resolveMoveReactions(m, prev) {
       }
     }
     if (stoppedAt != null) break;
-    for (const h of liveHeroes().filter(x => !x.comp && x.life > 0 && has(x, 'WAR-EQP-14') && !x.glaiveUsed)) {
-      if (m.life <= 0) return;
-      const reach = (FX['WAR-EQP-14']?.weapon?.reach) || 2;
-      const entered = dist(h, to) <= reach && dist(h, from) > reach;
-      if (!entered) continue;
-      if (C.reaction?.equipmentUsesReaction && !canUseReaction(h)) continue;
-      const yes = await asHero(h, () => ask('Glaive?', `${esc(m.name)} enters ${esc(h.name)}'s reach. Make 1 attack? This uses your reaction.`, [{ label: 'Attack', value: true, cls: 'primary' }, { label: 'No', value: false }]));
-      if (yes) {
-        h.glaiveUsed = true;
-        if (C.reaction?.equipmentUsesReaction) spendReaction(h, 'Glaive');
-        await glaiveAttack(h, m);
-      }
-    }
     if (m.life <= 0) return;
   }
   if (stoppedAt != null) {
@@ -3462,6 +3948,8 @@ async function monsterMoved(m, prev) {
 // reaction move (Misty Step, Zephyr Step, Blink Reflex, Sidestep...). v1.9 USER: a human player picks the space from the
 // highlighted reachable hexes (drag the token or click a hex; "Pick for me" = the old automatic choice). Computer-played heroes auto-place.
 function reactCells(h, n, teleport) {
+  if (teleport) return allHexes().filter(p => inMap(p.c,p.r) && hexDist(h,p)>0 && hexDist(h,p)<=n && fits(h,p.c,p.r))
+    .map(p => ({...p,cost:hexDist(h,p)}));
   const save = { fm: h.freeMove, ml: h.moveLeft, tp: h.teleportMove };
   h.freeMove = 0; h.moveLeft = 0; h.teleportMove = !!teleport;
   const cells = cellsOf(reachable(h, n)).filter(p => p.cost > 0);
@@ -3601,7 +4089,7 @@ function areaTargets(m, mo, h) {
   if (mo.area === 'burst') return pool.filter(x => dist(m, x) <= mo.radius);
   if (mo.area === 'engaged') return pool.filter(x => adjacent(m, x));
   if (!h || !pool.includes(h)) return [];
-  if (mo.area === 'cone') return coneContains(m,h,h,mo.range) ? pool.filter(x => coneContains(m,h,x,mo.range)) : [];
+  if (mo.area === 'cone') return h.life>0 && coneContains(m,h,h,mo.range) ? pool.filter(x => x.life>0 && coneContains(m,h,x,mo.range)) : [];
   if (mo.area === 'targetPlus') return [h, ...pool.filter(x => x !== h && dist(x, h) <= mo.radius)];
   if (mo.area === 'chain') return [h, ...pool.filter(x => x !== h && dist(x, h) <= mo.radius).sort((a, b) => a.life - b.life).slice(0, mo.extra || 1)];
   return [h];
@@ -3727,6 +4215,7 @@ function laPlan(m) {
   return null;
 }
 function laAvailable(m) {
+  if(m.fx.some(f=>f.silenced))return false;
   if (!m.la || m.life <= 0 || G.over) return false;
   if (npcAbil(m, 'ownPool')) return (m.laLeft ?? npcAbil(m, 'ownPool')) > 0 && m.laTick !== G.tick;
   if (!(G.laPool > 0)) return false;
@@ -3776,8 +4265,8 @@ async function doLegendary(m, plan, t) {
     if (la.thenAttack) { const tg = standingTargetsFor(m).sort((a, b) => a.life - b.life)[0]; const mo = npcModes(m).find(x => x.key === 'main' && !x.melee) || npcModes(m).find(x => !x.melee) || npcModes(m)[0]; if (tg && mo && modeOK(mo, dist(m, tg))) { HOLD.n++; await resolveNpcAttack(m, tg, mo, { legendary: true }); releaseHold(); } }
     await flushAfterDamage(); }
   else if (la.kind === 'move') { const prev = { c: m.c, r: m.r }; walkNpc(m, pathTo(plan.reach, m, plan.spot)); log(`${m.name} Swoops ${plan.spot.cost} space${plan.spot.cost === 1 ? '' : 's'}${plan.h ? ` next to ${plan.h.name}` : ''}.`, 'play'); await monsterMoved(m, prev);
-    if (la.check != null) { const tg = liveHeroes().filter(x => adjacent(x, m)).sort((a, b) => a.life - b.life)[0]; if (tg) { const r = resolveSpellSave(null, tg, { name: la.name, dc: la.check, d6: la.forceD6 }); if (!r.ok) { addFx(tg, { speedZero: true, held: true, grabbedBy: m.id }, 'ownerNextTurn', m, `Grappled (${m.name})`); log(`${tg.name} is Grappled by ${m.name}: it can't move until the start of ${m.name}'s next turn (stand-in for the new Grappled rule, Malcom OPEN).`, 'play'); } } } }
-  else if (la.kind === 'resCheckSkip') { const tg = (plan.t || plan.targets?.[0]); if (tg) { const r = resolveSpellSave(null, tg, { name: la.name, dc: la.check, d6: la.forceD6 }); if (!r.ok) { KW.OPS.stunFull(E, { h: m, t: tg }); log(`${tg.name} loses its next turn (${la.name}).`, 'play'); } } }
+    if (la.check != null) { const tg = liveHeroes().filter(x => adjacent(x, m)).sort((a, b) => a.life - b.life)[0]; if (tg) { const r = await heroSave(null, tg, { name: la.name, dc: la.check, d6: la.forceD6 }); if (!r.ok) { addFx(tg, { speedZero: true, held: true, grabbedBy: m.id }, 'ownerNextTurn', m, `Grappled (${m.name})`); log(`${tg.name} is Grappled by ${m.name}: it can't move until the start of ${m.name}'s next turn (stand-in for the new Grappled rule, Malcom OPEN).`, 'play'); } } } }
+  else if (la.kind === 'resCheckSkip') { const tg = (plan.t || plan.targets?.[0]); if (tg) { const r = await heroSave(null, tg, { name: la.name, dc: la.check, d6: la.forceD6 }); if (!r.ok) { KW.OPS.stunFull(E, { h: m, t: tg }); log(`${tg.name} loses its next turn (${la.name}).`, 'play'); } } }
   else if (la.kind === 'orders') { const a = plan.ally, prev = { c: a.c, r: a.r }; walkNpc(a, pathTo(plan.reach, a, plan.spot)); log(`Orders: ${a.name} moves ${plan.spot.cost} space${plan.spot.cost === 1 ? '' : 's'} (no attack).`, 'play'); await monsterMoved(a, prev); }
   renderTable();
 }
@@ -3827,7 +4316,7 @@ function checkBloodied(t) {
 async function offerAllyReaction(target, when, title, body, extra = {}) {
   for (const x of liveHeroes()) {
     if (!canUseReaction(x)) continue;
-    const ids = x.hand.filter(id => FX[id]?.when === when && dist(x, target) <= (FX[id].range ?? 0) && !(extra.notSelf && x === target) && !reqCheck(x, id));
+    const ids = x.hand.filter(id => FX[id]?.when === when && dist(x, target) <= (FX[id].range ?? 0) && !((extra.notSelf || FX[id].notSelf) && x === target) && !reqCheck(x, id));
     if (!ids.length || !canPlay(x)) continue;
     const id = await asHero(x, async () => {
       for (const id of ids) {
@@ -3891,7 +4380,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   const R = { hit: false, cancel: false, survive: false, reduce: 0 };
   // a Down hero: the attack roll is made as usual; a hit counts as 1 of the 3 hits that kill (no Damage, no reactions)
   if (isDownHero(h)) {
-    const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]); if (mode.spell && countercharmAtkPenalty(h)) parts.push(['Countercharm', -1]);
+    const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]);
     const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
     const tot = d + parts.reduce((a, p) => a + p[1], 0), tough = effTough(h), hit = tot >= tough;
     log(`${m.name} attacks ${h.name} (Down) with ${mode.name}: ${formatNpcAttackDice(rollA, parts, tot)} vs Toughness ${tough} → ${hit ? 'HIT' : 'MISS'}.`, hit ? 'hit' : 'miss');
@@ -3913,11 +4402,11 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   }
   if (mode.save || mode.kind === 'save' || mode.vs === 'res') {
     const dc = mode.dc != null ? mode.dc : ((C.areaSpells && C.areaSpells.dcBase) || 3) + (m.stats.skill || 0);
-    const sv = resolveSpellSave(m, h, { name: mode.name, dc });
+    const sv = await heroSave(m, h, { name: mode.name, dc });
     renderTable();
     return { hit: !sv.ok, save: sv };
   }
-  let tough = effTough(h); const life0 = h.life; HOLD.n++;
+  const rollA = { kind: melee ? 'melee' : 'ranged' }; let tough = effTough(h); const life0 = h.life; HOLD.n++;
   if (R.toughBonus) { tough += R.toughBonus; log(`${h.name} gets +${R.toughBonus} Toughness against this attack (${tough})${C.openQuestions?.reactionIgnoresToughCap ? ' (reaction, ignores the L1 cap)' : ''}.`, 'play'); }
   if (h.fx.some(f => f.toughVsTaunted) && dist(m, h) <= 3) { tough += 1; log(`Taunt: ${h.name} gets +1 Toughness against ${m.name} (${tough}).`, 'play'); }
   // v1.16: Kite Shield is always-on +1 Toughness to you and an adjacent hero (no once-per-round Block). Paladin Block is unchanged.
@@ -3937,10 +4426,13 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (ranged && modSum(h, 'rangedAtkVsMe')) parts.push(['Cloak / ring', modSum(h, 'rangedAtkVsMe')]);
   if (ranged && (terrainAt(m)?.type === 'fog' || terrainAt(h)?.type === 'fog')) parts.push(['Fog', -2]);
   const ot = terrainAt(m); if (ot && (ot.type === 'overgrowth' || ot.type === 'thorns') && hasMod(byId(ot.owner) || {}, 'overgrowthAtk')) parts.push(['Overgrowth Mastery', -1]);
-  if (mode.spell && countercharmAtkPenalty(h)) parts.push(['Countercharm', -1]);
+  if(ranged && !mode.spell && has(h,'L1X-002'))tough++;
+  if(ranged && !mode.spell && has(h,'D2-UNI-EQP-06'))parts.push(['Leather Armor',-1]);
+  if(dist(m,h)>=3 && has(h,'D2-RNG-EQP-03'))tough++;
+  if(m.fx.some(f=>f.challenge && f.challenge!==h.id))parts.push(['Challenge',-2]);
   await offerCuttingWords(m, parts, { target: h, melee, ranged, spell: !!mode.spell });
-  const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
   if (mode.spell) await offerManaCharm(m, parts);
+  rollAttackDice(rollA, h, opt); const d = rollA.d6;
   const tot = () => d + parts.reduce((a, p) => a + p[1], 0);
   if (!opt.area) m.fx = m.fx.filter(f => f.until !== 'nextAttack');
   const natCrit = d >= C.npc.critOn;
@@ -3958,10 +4450,10 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (R.hit) { const ev = await offerReaction(h, 'reactHit', `${esc(h.name)} is hit!`, 'The attack hits.');
     if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; R.negated = true; log(`${CARD[ev].name}: the attack misses instead — ${h.name} takes no Damage.`, 'play'); } } }
   if (R.hit) { const ar = await offerAllyReaction(h, 'reactAllyHit', `${esc(h.name)} is hit!`, 'The attack hits.');
-    if (ar) { const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
+    if (ar) { if(["L1X-019","D2-UNI-PWR-08","DRU-PWR-08"].includes(ar.id))R.minDamage=0; const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
   if (R.hit && !h.comp) {
-    const bd = await offerReaction(h, 'reactBeforeDamage', `${esc(h.name)} is hit!`, 'Before Damage:');
-    if (bd) { const x = { h, m, R, card: CARD[bd] }; for (const op of FX[bd].do || []) await KW.run(E, x, op); }
+    const bd = await offerReaction(h, 'reactBeforeDamage', `${esc(h.name)} is hit!`, 'Before Damage:',{attacker:m,melee});
+    if (bd) { if(bd==='FTR-PWR-06'){R.sidestepped=true;R.minDamage=0;} if(bd==='WAR-EQP-06')R.minDamage=0; const x = { h, m, R, card: CARD[bd] }; for (const op of FX[bd].do || []) await KW.run(E, x, op); }
   }
   if (R.hit && !mode.noDamage && !C.v114) {
     const blocker = [h, ...liveHeroes().filter(x => x !== h && adjacent(x, h))].find(x => cardsOf(x).some(id => FX[id]?.shield === 'kite') && !x.blockUsed);
@@ -3988,6 +4480,22 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     if (melee && !h.comp) { const sd = await offerReaction(h, 'reactMeleeHitMe', `${esc(m.name)}'s melee attack hits ${esc(h.name)}.`, ''); if (sd) for (const op of FX[sd].do) await KW.run(E, { h, R, card: CARD[sd] }, op); }
     if (R.reduce && dmg > minD) { const d0 = dmg; dmg = Math.max(minD, dmg - R.reduce); dmgMit.push(['Reduced', dmg - d0]); log(`Damage reduced by ${d0 - dmg}${minD ? ` (a hit always deals at least ${minD})` : ' (minimum 0)' }.`, 'play'); }
     else if (R.reduce && dmg > 0 && dmg <= minD) log(`The reduction does nothing: a hit always deals at least ${minD} Damage (user rule).`, 'muted');
+    if(dmg>0 && crit && await offerAllyReaction(h,'studioCrit','Reprieve','Prevent critical damage?'))dmg=0;
+    if(dmg>0)for(const p of nearbyAllies(h).filter(p=>canUseReaction(p))){
+      const guardian=has(p,'WAR-ABL-04');
+      if(!guardian&&p.style!=='Paladin')continue;
+      const name=guardian?'Guardian':'Intercede';
+      if(await asHero(p,()=>ask(name,'Protect '+esc(h.name)+'? Take '+(guardian?dmg:1)+' damage.',[{label:'Protect',value:true},{label:'Pass',value:false}]))){
+        spendReaction(p,name);damage(p,guardian?dmg:1,{why:name});dmg=guardian?0:dmg-1;break;
+      }
+    }
+    if(dmg>0)for(const p of nearbyAllies(h)){
+      const id='L1X-035';
+      if(!p.spells.includes(id)||p.spellDown.has(id)||!canUseReaction(p))continue;
+      if(await askAs(p,()=>ask('Sunward Guard','Take '+Math.max(0,dmg-1)+' damage in place of '+esc(h.name)+'?',[{label:'Guard',value:true},{label:'Pass',value:false}]))){
+        spendReaction(p,CARD[id].name);flipDown(p,id);damage(p,Math.max(0,dmg-1),{why:'Sunward Guard'});dmg=0;break;
+      }
+    }
     if (dmg > 0 && h.life - dmg <= 0 && !h.comp) {
       let saved = await offerReaction(h, 'reactDrop', `${esc(h.name)} would drop to 0 Life!`, '');
       if (!saved) { const ar = await offerAllyReaction(h, 'reactAllyDrop', `${esc(h.name)} would drop to 0 Life!`, '', { notSelf: true }); if (ar) saved = ar.id; }
@@ -3996,6 +4504,8 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
         if (wt) { wt.usedFight.add('worldTree'); h.life = 1; if (G.lifeSeen) G.lifeSeen[h.id] = Math.max(G.lifeSeen[h.id] ?? 1, 1); dmg = 0; log(`World Tree Seed (${wt.name}): ${h.name} stays at 1 Life and heals 1.`, 'play'); gainLife(h, 1, `World Tree Seed (${wt.name})`); } }
     }
     if (dmg > 0) { const dealt = damage(h, dmg, { crit, fire: !!mode.fire, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
+      if(dealt && m.life && await offerAllyReaction(h,'studioJudgment','Judgment','Retaliate for 1 damage?',{notSelf:true}))dmgNoRoll(m,1,'Judgment');
+      if(dealt && h.life>0 && studioRound(h,'D2-ASN-EQP-03'))await studioMove(h,1,'Smoke Cloak');
       await flushAfterDamage();
       // Healing Word (Druid reaction spell): a hero within 3 heals 1 afterwards
       if (h.life > 0 && !h.comp) for (const x of liveHeroes()) { const id = (x.spells || []).find(id => FX[id]?.spell?.on === 'allyDamaged' && !x.spellDown.has(id) && dist(x, h) <= FX[id].spell.range);
@@ -4031,14 +4541,15 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       }
     }
   }
+  if(R.sidestepped && h.life>0) await studioMove(h,1,'Sidestep');
   // after a melee attack against you resolves (Tumble)
   if (melee && !h.comp && h.life > 0) { const tb = await offerReaction(h, 'reactMeleeResolved', `${esc(m.name)}'s attack on ${esc(h.name)} resolved.`, '');
     if (tb) for (const op of FX[tb].do) await KW.run(E, { h, card: CARD[tb] }, op); }
   if (h.control === 'npc' && h.freeMove > 0 && h.life > 0 && !h.comp) { aiStepAway(h); h.freeMove = 0; }
   // v1.19 Shield of Protection (PAL-EQP-14): once per round, when an enemy misses you with a melee attack, an adjacent hero heals 1 Life
-  if (!R.hit && !R.negated && melee && !h.comp && h.life > 0 && hasFlag(h, 'shieldOfProtection') && !h.usedRound.has('shieldProt') && canUseReaction(h)) {
+  if (!R.hit && !R.negated && melee && !h.comp && h.life > 0 && has(h,'PAL-EQP-14') && !h.usedRound.has('shieldProt')) {
     const ht = mostHurt(helpHeroes().filter(u => u !== h && adjacent(u, h) && u.life < u.maxLife));
-    if (ht) { h.usedRound.add('shieldProt'); spendReaction(h, 'Shield of Protection'); heal(ht, 1, `Shield of Protection (${h.name}'s shield, after ${m.name}'s melee attack missed)`); }
+    if (ht) { h.usedRound.add('shieldProt'); heal(ht, 1, `Shield of Protection (${h.name}'s shield, after ${m.name}'s melee attack missed)`); }
   }
   if (!R.hit) missPuff(h);
   narrate('attack', { a: m, t: h, hit: R.hit, dmg: Math.max(0, life0 - h.life), crit, w: mode.name, ranged });
@@ -4049,23 +4560,40 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
 // v1.18: an area option that is a Resilience check, not an attack roll (Flame Thrower, Fireball, Hellfire, Lightning Bolt): 1d6 + the hero's Resilience vs the DC; a fail takes the Damage
 async function npcAreaCheck(m, t, mode) {
   const dc = mode.check === 'skill' ? 3 + (m.stats.skill || 0) : +mode.check;
-  const r = resolveSpellSave(null, t, { name: mode.name, dc, d6: mode.forceD6 });
+  const r = await heroSave(null, t, { name: mode.name, dc, d6: mode.forceD6 });
   if (!r.ok && mode.dmg > 0) { dmgNoRoll(t, mode.dmg, mode.name, { fire: !!mode.fire }); await flushAfterDamage(); }
   return r;
 }
 // one NPC attack action (Multiattack N gives N of these per turn). key = 'main' / 'alt' / a mode object; no key = Auto DM choice.
+function tauntTarget(m, candidates) {
+  const id=m.fx.find(f=>f.taunter)?.taunter;
+  return id && candidates.find(t=>t.id===id && t.life>0);
+}
 async function monsterAttack(m, h, key) {
-  const mode = key && typeof key === 'object' ? key : (npcModeFor(m, h, key) || npcModes(m)[0]);
-  if (!modeReady(m, mode) || (mode.area === 'cone' && !areaTargets(m,mode,h).length)) return;
+  const forced=tauntTarget(m,legalMonsterTargets(m));
+  if(forced && forced!==h && !monsterCanAttack(m,forced) && npcModeFor(m,forced)){
+    log(esc(m.name)+' must attack '+esc(forced.name)+' (Taunt).','muted');
+    return;
+  }
+  let mode = key && typeof key === 'object' ? key : npcModeFor(m, h, key);
+  if (!mode || !modeReady(m, mode) || (mode.area === 'cone' && !areaTargets(m,mode,h).length)
+      || (!mode.area && enforce() && (!h || !modeOK(mode,dist(m,h))))) {
+    if (key) toast('Attack unavailable. Check the target, range and cooldown.');
+    return false;
+  }
   if (!m.attacked && !(m.attacksLeft > 0)) m.attacksLeft = 1;
   m.attacksLeft = Math.max(0, m.attacksLeft - 1); m.attacked = m.attacksLeft <= 0; m.attacksMade = (m.attacksMade || 0) + 1;
+  if(m.skipNextAttack){delete m.skipNextAttack;log('Daze • '+m.name+' loses an attack.','play');return;}
   if (m.stunned) { m.stunned = false; m.attacksLeft = 0; m.attacked = true; log(`${m.name} can't attack this turn (stunned).`, 'muted'); renderTable(); return; }
   m.lastMode = mode.key;
   if (mode.area) {
     const ts = areaTargets(m, mode, h);
     if (!ts.length) { log(`${m.name}'s ${mode.name} has no hero in its area.`, 'muted'); renderTable(); return; }
     spendMode(m, mode);
-    if (mode.area === 'cone') await sleep(animateAttack(m,h,'dragonBreath'));
+    if(mode.area==='cone'){
+      const busy=G.busy;G.busy=true;
+      try{await sleep(animateAttack(m,h,'dragonBreath'));}finally{G.busy=busy;}
+    }
     log(`${m.name} uses ${mode.name} (${mode.area === 'cone' ? `${mode.range}-hex cone toward ${h.name}` : mode.area === 'burst' ? `every hero within ${mode.radius}` : mode.area === 'engaged' ? 'every hero Engaged with it' : mode.area === 'chain' ? `${ts[0].name} + ${mode.extra || 1} hero within ${mode.radius} of it` : `${ts[0].name} + every hero within ${mode.radius} of it`}): ${ts.map(x => x.name).join(', ')} — one roll per hero.`, 'play');
     m.fx = m.fx.filter(f => f.until !== 'nextAttack');
     for (const t of ts) { if (m.life <= 0 || G.over) break;
@@ -4131,6 +4659,10 @@ function aiPickSpell(h) {
     if (healN) { const pool = sp.kind === 'allWithin' ? helpHeroes().filter(u => dist(u, h) <= R(sp.range)) : helpHeroes().filter(u => u === h || dist(u, h) <= (sp.range === 'adj' ? 1 : sp.range === 0 ? 0 : R(sp.range)));
       const miss = pool.reduce((a, u) => a + Math.min(+healN, u.maxLife - u.life), 0), worst = Math.max(0, ...pool.map(u => u.maxLife - u.life));
       sc = worst >= 2 || pool.some(u => u.life === 1) ? 3 + miss : 0; }
+    else if(sp.kind==='studio' && ['DRU-SPL-03','D2-CLR-SPL-01','D2-CLR-SPL-02','D2-CLR-SPL-04','L1X-042'].includes(id)){
+      const candidates=helpHeroes().filter(t=>dist(h,t)<=R(sp.range||1) && t.life<t.maxLife && (id!=='L1X-042'||t!==h) && (id!=='D2-CLR-SPL-04'||!t.life));
+      sc=candidates.some(t=>!t.life)?100:candidates.some(t=>t.life<=2)?20:0;
+    }
     else if (sp.kind === 'attack') { const n = sp.area || sp.line ? Math.max(1, ...liveMonsters().filter(m => dist(m, h) <= R(sp.range)).map(c => liveMonsters().filter(m => hexDist(m, c) <= (sp.area || 1)).length)) : (sp.count || 1);
       sc = (sp.dmg || 1) * 1.6 * n + (sp.atk || 0) * 0.5 + (sp.onHit ? 0.6 : 0) + 1; }
     else if (sp.kind === 'check') { const n = sp.targets === 'adjacent' ? liveMonsters().filter(m => adjacent(m, h)).length : sp.targets === 'within' ? liveMonsters().filter(m => dist(m, h) <= sp.within).length : 1;
@@ -4191,7 +4723,7 @@ async function autoHeroTurn(h) {
       if (!legal.length) { G.atk = null; break; }
       A.target = legal.sort((a, b) => (a.life <= 1 ? -1 : 0) - (b.life <= 1 ? -1 : 0) || a.life - b.life || (offGuard(b, h) ? 1 : 0) - (offGuard(a, h) ? 1 : 0) || dist(h, a) - dist(h, b))[0].id;
       for (const id of [...h.hand]) if (FX[id]?.when === 'beforeRoll' && canPlay(h) && !playOptions(h, id)[0]?.disabled) await playCard(h, id);
-      rollHeroAttack(); if (A.d6 == null) { G.atk = null; break; } await pause();
+      await rollHeroAttack(); if (A.d6 == null) { G.atk = null; break; } await pause();
       if (!A.hit) {
         const act = activations(h, 'afterRoll')[0]; if (act && !A.locked) { await useActivation(h, act); evalAttack(); }
         if (!A.hit) for (const id of [...h.hand]) if (FX[id]?.when === 'afterRoll' && canPlay(h) && !playOptions(h, id)[0]?.disabled) { await playCard(h, id); evalAttack(); break; }
@@ -4233,6 +4765,8 @@ function pickTarget(m) {
   const ch = m.fx.find(f => f.challengedBy), chal = ch && standing.find(h => h.id === ch.challengedBy);
   let list = chal ? [chal] : taunters.length ? taunters : standing;
   const reach = reachable(m, moveBudget(m));
+  const forced=tauntTarget(m,standing);
+  if(forced && canReachToAttack(m,forced,reach))return forced;
   const can = list.filter(h => canReachToAttack(m, h, reach));
   if (can.length) list = can;
   else { const dn = all.filter(h => isDownHero(h) && canReachToAttack(m, h, reach));
@@ -4245,6 +4779,8 @@ function pickTarget(m) {
 function attackableNow(m, prefer) {
   const ok = legalMonsterTargets(m).filter(x => !monsterCanAttack(m, x) && npcModeFor(m, x));
   const st = ok.filter(x => x.life > 0), pool = st.length ? st : ok;
+  const forced=tauntTarget(m,pool);
+  if(forced)return forced;
   if (prefer && pool.includes(prefer)) return prefer;
   const pred = npcHas(m, 'predator');
   return pool.sort((a, b) => (pred ? effTough(a) - effTough(b) : 0) || a.life - b.life)[0] || null;
@@ -4468,7 +5004,7 @@ function openHeroCategory(hid, cat, startId) {
   const items = ids.map(id => { const c = CARD[id], it = { id, img: faceOf(id, h, true), thumb: faceOf(id, h), name: c.name, sub: `${c.type || ''}${c.level ? ' · L' + c.level : ''}`, text: c.text };
     if (cat === 'equip' && h.thrown[id] && !usableW(h, id)) it.sub += ' · thrown (pick it up first)';
     if (cat === 'spells') { it.sub += h.spellSpent.has(id) ? ' · cast (once per fight)' : h.spellDown.has(id) ? ` · ${flipCountdownText(h, id)}` : ` · face up · Flip ${spellFlipValue(id)}`;
-      const sp = FX[id]?.spell; if (canAct && !['reaction', 'smite', 'strike'].includes(sp?.kind)) { const why = canCast(h, id); it.actions = [{ label: 'Cast', disabled: !!why, why, fn: () => { pushUndo(`cast ${c.name}`); return castSpell(h, id); } }]; } }
+      const sp = FX[id]?.spell; if (canAct && !['reaction', 'smite', 'strike'].includes(sp?.kind)) { const why = canCast(h, id); it.actions = [{ label: sp?.kind === 'mistyStep' ? 'Teleport now • action' : 'Cast', disabled: !!why, why, fn: () => { pushUndo(`cast ${c.name}`); return castSpell(h, id); } }]; } }
     if (cat === 'hand') { const os = playOptions(h, id); if (os.length) it.actions = os.map(o => ({ label: o.label, disabled: o.disabled, why: o.why, fn: () => o.fn() })); }
     // v1.11: cards that can't be activated now are greyed; Abilities (and Equipment) with a turn activation can be used from here; weapons/spells can be selected for Attack
     it.dim = (cat === 'spells' || cat === 'hand') && !ACT.has(id);   // v1.11.1: Equipment & Abilities never grey
@@ -4481,7 +5017,7 @@ function openHeroCategory(hid, cat, startId) {
         (it.actions = it.actions || []).push({ label: 'Activate', disabled: !!why, why: why || '', fn: () => { pushUndo(`use ${c.name}`); return useActivation(h, id); } });
       } else if (activations(h, 'turn').includes(id)) (it.actions = it.actions || []).push({ label: FX[id].activate.label, fn: () => { pushUndo(`use ${c.name}`); return useActivation(h, id); } });
     }
-    if (canAct && !AUTOARM() && ((cat === 'equip' && (FX[id]?.weapon || (id === h.classCard && !noBasic(h)))) || (cat === 'spells' && selectableSpell(h, id))) && ACT.has(id))
+    if (canAct && !AUTOARM() && ((cat === 'equip' && (FX[id]?.weapon || (id === h.classCard && !noBasic(h)))) || (cat === 'spells' && FX[id]?.spell?.kind !== 'mistyStep' && selectableSpell(h, id))) && ACT.has(id))
       (it.actions = it.actions || []).unshift({ label: '☝ Select for Attack', fn: () => selectFor(h, { kind: cat === 'spells' ? 'spell' : 'weapon', id: id === h.classCard ? 'basic' : id }) });
     return it; });
   const title = `${h.name} — ${CATS[cat]} (${ids.length})${cat === 'deck' ? ' · shown A–Z, the draw order stays hidden' : ''}`;
@@ -4629,7 +5165,7 @@ function monsterRow(m, mode = '') {
     const tg = [...liveHeroes(), ...G.heroes.filter(isDownHero)].map(h => ({ h, why: monsterCanAttack(m, h) }));
     const legal = tg.filter(x => !x.why);
     const md = npcModes(m), left = m.attacked ? 0 : (m.attacksLeft > 0 ? m.attacksLeft : 1);
-    const okM = mo => !modeReady(m, mo) ? false : !enforce() ? true : mo.area === 'burst' || mo.area === 'engaged' ? areaTargets(m, mo).length > 0 : legal.some(x => modeOK(mo, dist(m, x.h)));
+    const okM = mo => !modeReady(m, mo) ? false : mo.area === 'cone' ? legal.some(x => areaTargets(m,mo,x.h).length) : !enforce() ? true : mo.area === 'burst' || mo.area === 'engaged' ? areaTargets(m, mo).length > 0 : legal.some(x => modeOK(mo, dist(m, x.h)));
     const chosen = UI.dmTarget && UI.dmTarget.m === m.id && legal.some(x => x.h.id === UI.dmTarget.h) ? UI.dmTarget.h : null;   // v1.10: the DM's pick (dropdown or click a hero token) sticks
     const pre = chosen || (legal.find(x => x.h.life > 0 && modeOK(md[0], dist(m, x.h))) || legal.find(x => x.h.life > 0 && md.some(mo => modeOK(mo, dist(m, x.h)))) || legal[0])?.h.id;
     const cq = npcAnyRanged(m) && engaged(m) ? ` <span class="warn" style="display:inline">Close Quarters ${C.npc.spellCloseQuarters}</span>` : '';
@@ -4692,7 +5228,6 @@ function actionDock() {
   }
   let acts = activations(h, 'turn').map(id => `<button data-act="${id}" ${A && A.d6 != null ? 'disabled' : ''}>${esc(FX[id].activate.label)} (${esc(CARD[id].name)})</button>`).join('');
   if (hasSilverFlute(h) && !activations(h, 'turn').includes(FLUTE_ID)) acts += fluteActHtml(h, A && A.d6 != null);
-  if (hasFleetFooted(h) && !activations(h, 'turn').includes(FLEET_ID)) acts += fleetActHtml(h, A && A.d6 != null);
   if (h.attacks.some(t => t.kind === 'wolf') && (!A || A.tok.kind !== 'wolf')) acts += `<button type="button" id="wolfAtkBtn" ${(A && A.d6 != null) ? 'disabled' : ''} title="Wolf makes its own melee attack (1d6+1, 1 Damage) even if you attack">🐺 Wolf Attack</button>`;
   if (h.style === 'Paladin' && h.lohLeft > 0) acts += `<button id="loh" ${(A && A.d6 != null) ? 'disabled' : ''} title="Free: you or an adjacent hero heals 2">🙏 Lay on Hands (${h.lohLeft})</button>`;
   if (h.fx.some(f => f.bear)) acts += '<button id="endBear" title="Free: end Bear form">End Bear form</button>';
@@ -4853,7 +5388,6 @@ function pileHtml(h, cat, label, ids, act, selOk) {
       const isSel = sel && sel.id === id, can = selOk(id), down = cat === 'spells' && h.spellDown.has(id);
       const face = trayCard(id, `${isSel ? 'raised' : ''} ${act.has(id) ? 'act' : grey ? 'off' : ''} ${down ? 'facedown' : ''} ${can ? 'selectable' : ''}`, `data-tcard="${id}" ${can ? `data-sel="${cat === 'spells' ? 'spell' : 'weapon'}|${id}"` : ''}`);
       if (id === FLUTE_ID && cat === 'equip' && ownTurn(h)) return `<span class="tray-card-wrap" data-flute-card="${FLUTE_ID}">${face}${fluteActHtml(h)}</span>`;
-      if (id === FLEET_ID && cat === 'abil' && ownTurn(h)) return `<span class="tray-card-wrap" data-fleet-card="${FLEET_ID}">${face}${fleetActHtml(h)}</span>`;
       if (cat === 'spells') return `<span class="tray-card-wrap" data-spell="${id}">${face}<span class="flip-badge">Flip ${spellFlipValue(id)}</span>${down ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : ''}</span>`;
       return face; }).join('') || '<span class="muted small empty">none</span>'}</div></div>`;
 }
