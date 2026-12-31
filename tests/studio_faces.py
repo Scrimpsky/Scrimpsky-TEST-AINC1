@@ -20,6 +20,7 @@ with sync_playwright() as w:
     page.click('#create')
     check('backs')
     seen = set()
+    offered = set()
     previews = 0
     for group in ['Fighter','Hybrid','Caster']:
         page.click(f'[data-deck="{group}"]')
@@ -30,12 +31,18 @@ with sync_playwright() as w:
             page.click(f'[data-hero="{hero}"]')
             page.click('#czSelect')
             check(hero)
+            page.click('[data-universal="1"]')
+            actual=page.locator('[data-pz]').evaluate_all("es=>es.map(e=>e.dataset.pz.split('|')[1]).sort()")
+            expected=page.evaluate("STUDIO_CARDS.filter(r=>r[4]==='Universal').map(r=>r[1]).sort()")
+            assert actual==expected and len(actual)==39,(hero,actual)
+            page.click('[data-universal="0"]')
             if os.getenv('SCREEN_DIR') and hero=='WAR-CLS-01':
                 page.screenshot(path=os.path.join(os.environ['SCREEN_DIR'],'Warrior.png'))
             for kind in ['cards','spells'] if group!='Fighter' else ['cards']:
                 if kind=='spells':
                     page.click('#crSpells')
                     check('spells')
+                offered.update(page.locator('[data-pz]').evaluate_all("es=>es.map(e=>e.dataset.pz.split('|')[1])"))
                 problems = page.evaluate("""Array.from(document.querySelectorAll('[data-pz]')).filter(el=>{
                   const id=el.dataset.pz.split('|')[1], expected=STUDIO_FACES[id];
                   return !expected || el.getAttribute('src').split('?')[0]!==expected
@@ -64,6 +71,9 @@ with sync_playwright() as w:
             let i=new Image(); i.src=url; try{await i.decode();return null}catch{return url}
         }))).filter(Boolean)""",urls[k:k+10])
         assert not bad,bad
+    missing=set(page.evaluate("STUDIO_CARDS.map(r=>r[1])"))-offered
+    assert not missing,missing
+    print('PASS',len(offered),'unique options, 39 Universal per hero')
     assert not errors,errors
     print('PASS',len(seen),'heroes;',previews,'zooms; DM setup;',len(urls),'decoded Studio and NPC URLs')
     browser.close()

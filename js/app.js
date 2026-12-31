@@ -811,6 +811,8 @@ function openCreator(edit) {
   const close = () => { m.remove(); document.removeEventListener('keydown', onKey); };
   const PK = L => CPOOL.picks[d.type][L], DROP = (L, g) => CPOOL.mustDrop?.[d.type]?.[L]?.[g] || 0, MAXC = CPOOL.maxCopies || 2, DECK = CPOOL.deckSize || 10;
   const hasSpells = () => !!(d.type && PK(1).spells);
+  const universalIds = new Set(window.STUDIO_CARDS.filter(row => row[4] === 'Universal').map(row => row[1]));
+  let universalOnly = false;
   const take = (arr, rm) => { const a = [...arr]; for (const x of rm) { const i = a.indexOf(x); if (i >= 0) a.splice(i, 1); } return a; };
   const held = (L, g) => { let a = []; for (let l = 1; l <= L; l++) a = [...take(a, d.drop[l][g]), ...d.add[l][g]]; return a; };
   // Eligibility belongs to the deck row. A card can be shared in one deck
@@ -900,7 +902,7 @@ function openCreator(edit) {
     div.innerHTML = `<button class="cznav" id="czPrev" ${Z.list.length > 1 ? '' : 'disabled'}>‹</button><figure><img src="${c.imgFull || c.img}" alt="${esc(c.name)}"><div class="czside"><figcaption>${esc(c.name)}${c.textOnly ? ' · <i>text only (not yet playable)</i>' : ''} · ${Z.i + 1}/${Z.list.length}</figcaption><div class="czacts">${acts}<button id="czClose">Close</button></div></div></figure><button class="cznav" id="czNext" ${Z.list.length > 1 ? '' : 'disabled'}>›</button>`;
     if(c.studio){
       const rules=document.createElement('p');
-      rules.textContent=c.text;
+      rules.textContent=(universalIds.has(id) ? 'Universal • ' : '') + c.text;
       rules.style.cssText='max-width:19em;line-height:1.4;color:#fff3d1;margin:12px 0';
       $('.czside',div).insertBefore(rules,$('.czacts',div));
     }
@@ -995,12 +997,13 @@ function openCreator(edit) {
         const st = g === 'powerups' && L > 1 ? `swapped ${adds.length}/${need(L, g)} · deck ${n}/${DECK}` : `${slotsUsed(adds)}/${need(L, g)} picked${L > 1 ? ` · ${drops.length} replaced${DROP(L, g) ? ` (must replace ${DROP(L, g)})` : ''}` : ''}`;
         return `<section class="chosen g-${g} ${done(L, g) ? 'done' : ''}" data-cg="${g}"><h4>${CGLBL[g]} <small>(LVL${L})</small> <span class="cnt" data-cnt="${g}">${st}</span></h4>
           <div class="crow">${items.map(o => `<div class="cslot ${o.old ? 'old' : 'new'} ${o.dropped ? 'dropped' : ''}">${img(o.id, '', `data-chz="${g}|${o.id}"`)}${o.old && L > 1 && (g !== 'spells' || DROP(L, g)) ? `<button class="small repl" data-drop="${g}|${o.id}" title="Replace this older card with one of this level's picks">${o.dropped ? '↺ Keep' : '✕ Replace'}</button>` : ''}${!o.old ? `<button class="small rm" data-rm="${g}|${o.id}" title="Remove">✕</button>` : ''}${o.old ? `<span class="lvtag">L${d.add[1][g].includes(o.id) ? 1 : 2}</span>` : ''}</div>`).join('') || '<span class="muted small">Nothing chosen yet: pick from the cards below.</span>'}</div></section>`; };
-      const poolHtml = g => { const ids = pool(L, g, !!d.earlier[g] || pool(L, g).length === 0), fl = full(L, g);
-        return `<div class="pgrp g-${g} ${fl ? 'full' : ''}" data-pg="${g}" style="flex:${Math.max(3, ids.length)} 1 0"><div class="plbl">${CGLBL[g]} <small>L${L}${d.earlier[g] || !pool(L, g).length ? ' + earlier' : ''} · ${ids.length} cards</small>${L > 1 ? `<label class="small"><input type="checkbox" data-earlier="${g}" ${d.earlier[g] ? 'checked' : ''}> earlier levels</label>` : ''}</div>
+      const poolHtml = g => { const eligible = pool(L, g, !!d.earlier[g] || pool(L, g).length === 0), fl = full(L, g);
+        const ids = universalOnly && L === 1 && scr === 'cards' ? eligible.filter(id => universalIds.has(id)) : eligible;
+        return `<div class="pgrp g-${g} ${fl ? 'full' : ''}" data-pg="${g}" style="flex:${Math.max(3, ids.length)} 1 0"><div class="plbl">${CGLBL[g]} <small>L${L}${d.earlier[g] || !pool(L, g).length ? ' + earlier' : ''} · ${ids.length} cards${L === 1 && scr === 'cards' ? ` · ${ids.filter(id => universalIds.has(id)).length} Universal` : ''}</small>${L > 1 ? `<label class="small"><input type="checkbox" data-earlier="${g}" ${d.earlier[g] ? 'checked' : ''}> earlier levels</label>` : ''}</div>
           <div class="pfan" style="--n:${ids.length}">${ids.map(id => { const on = d.add[L][g].includes(id), heldOld = g !== 'powerups' && held(L - 1, g).includes(id);
             const grey = !on && (fl || heldOld || (g === 'powerups' && copies(L, id) >= MAXC));
             return `<div class="pc ${on ? 'on' : ''} ${grey ? 'grey' : ''}">${img(id, '', `data-pz="${g}|${id}"`)}${CARD[id].textOnly ? '<span class="tonly">text only</span>' : ''}${g === 'powerups' && copies(L, id) ? `<span class="copies">×${copies(L, id)}</span>` : ''}</div>`; }).join('')}</div></div>`; };
-      root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}<span class="sp"></span>
+      root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}${scr === 'cards' && L === 1 ? `<div class="toggle" aria-label="Card availability"><button type="button" data-universal="0" aria-pressed="${!universalOnly}" class="${universalOnly?'':'on'}">All Eligible</button><button type="button" data-universal="1" aria-pressed="${universalOnly}" class="${universalOnly?'on':''}">Universal</button></div>` : ''}<span class="sp"></span>
           <button id="crBack2">‹ Hero cards</button><button id="crCancel2">Cancel</button>
           <div class="cr2-btns">${btns}<button id="crSave" class="primary ${allDone ? 'ready' : ''}" ${allDone ? '' : 'disabled title="Finish the picks of every level up to this one"'}>Save Character</button></div></div>
         ${replacements.size && !allDone ? `<div role="status" class="class-notice">Replace ineligible cards before saving · ${esc([...replacements].join(', '))}. Cancel keeps your original hero.</div>` : ''}
@@ -1045,6 +1048,7 @@ function openCreator(edit) {
       field.oninput = () => updateName(field.value, true);
       preset.onchange = () => updateName(preset.value, false);
       $('#crRoll', root).onclick = () => updateName(rollName(d.style), false);
+      $$('[data-universal]', root).forEach(bt => bt.onclick = () => { universalOnly = bt.dataset.universal === '1'; render(); });
       $$('[data-lv]', root).forEach(bt => bt.onclick = () => { d.level = +bt.dataset.lv; render(); });
       $$('[data-pz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.pz.split('|'); zoom([...$$(`[data-pg="${g}"] [data-pz]`, root)].map(x => x.dataset.pz.split('|')[1]), [...$$(`[data-pg="${g}"] [data-pz]`, root)].indexOf(el), 'pool', g); });
       $$('[data-chz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.chz.split('|'); const l = [...$$(`[data-chz^="${g}|"]`, root)].map(x => x.dataset.chz.split('|')[1]); zoom(l, l.indexOf(id), 'view', g); });
