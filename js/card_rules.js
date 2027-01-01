@@ -1,6 +1,23 @@
 // Loaded after the historical card locks. Retain save IDs and existing image paths.
 (() => {
   const fx = window.CARD_FX;
+  // Saved heroes can still carry cards from the earlier decks.
+  const restored = {
+    'WAR-PWR-10': {when:'turn',do:[]},
+    'WAR-PWR-21': {when:'turn',req:['hasShield'],do:[]},
+    'SHF-EQP-02': {might:true},
+    'SHF-ABL-01': {weaponCrit:true},
+    'SHF-ABL-02': {battleRhythm:true},
+    'SHH-ABL-01': {warriorPriest:true},
+    'BAR-EQP-02': {weapon:{kind:'melee',hands:2,atk:1}},
+    'BAR-ABL-03': {undyingRage:true},
+    'PAL-ABL-12': {stats:{res:1},poisonImmune:true},
+    'CLR-ABL-02': {activate:{phase:'turn',per:'fight',label:'Channel Divinity',do:[]}}
+  };
+  for (const [id,rule] of Object.entries(restored)) fx[id]={auto:true,...rule};
+  for (const card of Object.values(window.DECKS).flat()) {
+    if (restored[card.id]) delete card.textOnly;
+  }
   const texts = {
     'WAR-PWR-15': 'Before attacking, replace your normal attack with melee attacks against up to 3 different adjacent enemies. Roll separately for each.',
     'WIZ-SPL-07': 'Teleport up to 4 hexes as an action or as a reaction when an enemy moves next to you. Flip 1.',

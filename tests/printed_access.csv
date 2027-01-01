@@ -2,7 +2,7 @@ id,category,access,level
 FTR-PWR-11,powerups,Fighter,1
 WAR-EQP-01,equipment,Fighter / Hybrid,1
 RNG-EQP-03,equipment,Barbarian / Ranger,1
-ARC-EQP-02,equipment,Archer,1
+ARC-EQP-02,equipment,Archer / Ranger,1
 D2-UNI-EQP-04,equipment,Universal,1
 WAR-EQP-04,equipment,Fighter / Hybrid,1
 D2-UNI-EQP-06,equipment,Universal,1

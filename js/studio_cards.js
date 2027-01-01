@@ -2,7 +2,7 @@
 window.STUDIO_CARDS = [
   ["D2-UNI-EQP-01", "WAR-EQP-01", "Longsword", "Equipment", "Fighter / Hybrid", "Melee. +1 Attack with this sword.", "", "My father wore the grip smooth. I’m working on the scabbard."],
   ["D2-UNI-EQP-02", "RNG-EQP-03", "Hand Axe", "Equipment", "Barbarian / Ranger", "Melee or range 4. No pickup required.", "", "Splits kindling. Settles arguments over whose turn it is."],
-  ["D2-UNI-EQP-03", "ARC-EQP-02", "Shortbow", "Equipment", "Archer", "Range 5. +1 Attack unless an enemy is adjacent to you.", "", "A fine bow for hunting rabbits in very low tunnels."],
+  ["D2-UNI-EQP-03", "ARC-EQP-02", "Shortbow", "Equipment", "Archer / Ranger", "Range 5. +1 Attack unless an enemy is adjacent to you.", "", "A fine bow for hunting rabbits in very low tunnels."],
   ["D2-UNI-EQP-04", "D2-UNI-EQP-04", "Spear", "Equipment", "Universal", "Melee reach 2.", "", "Keep the pointy end between you and their pointy end."],
   ["D2-UNI-EQP-05", "WAR-EQP-04", "Chainmail", "Equipment", "Fighter / Hybrid", "Armor. +1 Toughness. −1 Speed.", "", "Three thousand rings, and every one owes me a favor."],
   ["D2-UNI-EQP-06", "D2-UNI-EQP-06", "Leather Armor", "Equipment", "Universal", "Armor. Ranged weapon attacks against you get −1 Attack.", "", "The arrow left a long, pale scar in the leather."],

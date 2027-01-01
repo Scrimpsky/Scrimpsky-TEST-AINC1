@@ -1320,7 +1320,10 @@ function unconceal(h, why) {
   if (isInvisible(h)) { h.fx = h.fx.filter(f => !f.invisible); log(`${h.name} is no longer Invisible (${why}).`, 'muted'); }
 }
 
-function poison(t, n) { if (t.life <= 0) return; const p0 = t.poison || 0; t.poison = Math.max(p0, n); log(`${t.name} is Poisoned ${t.poison}.`, 'play'); if (t.poison > p0) narrate('cond', { t, cond: 'poisoned', n: t.poison }); }
+function poison(t, n) {
+  if (t.life <= 0) return;
+  if (hasFlag(t,'poisonImmune')) { log(t.name+' resists poison with Divine Health.','play'); return; }
+  const p0 = t.poison || 0; t.poison = Math.max(p0, n); log(`${t.name} is Poisoned ${t.poison}.`, 'play'); if (t.poison > p0) narrate('cond', { t, cond: 'poisoned', n: t.poison }); }
 // v1.8 USER RULE: no healing unless a spell, card or ability does it. EVERY Life gain goes through gainLife(), names its source
 // in the log and is recorded in G.heals; auditLife() (every render) flags any Life increase that did not come through here.
 function gainLife(u, n, src) {
@@ -1506,6 +1509,11 @@ function damage(t, n, o = {}) {
   if(t.side==='pc'){
     if(o.crit && has(t,'D2-BAR-ABL-02'))n=Math.max(0,n-1);
     if(n && has(t,'D2-UNI-EQP-07')&&!t.usedFight.has('vest')){t.usedFight.add('vest');n--;}
+    if(n>=t.life && hasFlag(t,'undyingRage') && (ragingCond(t)||isRaging(t)) && !t.usedFight.has('BAR-ABL-03')){
+      t.usedFight.add('BAR-ABL-03');
+      n=t.life-1;
+      log('Undying Rage • '+t.name+' stays at 1 Life.','play');
+    }
     if(n>=t.life && t.fx.some(f=>f.vigil)){n=t.life-1;t.fx=t.fx.filter(f=>!f.vigil);log('Last Vigil • '+t.name+' stays at 1 Life.','play');}
     if(!n)return 0;
   }
@@ -2458,6 +2466,7 @@ function isThrownWeapon(w, A) {
 }
 function critMin(h, A, t) {
   let c = 6;
+  if (heroWeaponAttack(A) && hasFlag(h,'weaponCrit')) c=5;
   if (hasMod(h, 'critMin')) c = Math.min(c, ...cardsOf(h).map(id => FX[id]?.mods?.critMin || 6));
   t.fx.forEach(f => { if (f.markedBy === h.id) c = Math.min(c, f.markMin); });
   if (A.kind === 'ranged' && h.quarry === t.id && hasFlag(h, 'quarry')) c = Math.min(c, 5);
@@ -2530,6 +2539,9 @@ function condOK(tr, A) {
 // once-per-round bonus Damage from Marks, Oath of Vengeance, Crusader's Mantle (used up in finishAttack)
 function bonusHits(h, A, t) {
   const out = [];
+  if (hasFlag(h,'might') && !h.usedRound.has('SHF-EQP-02') && !A.spell &&
+      (A.kind==='melee' || isThrownWeapon(A.weapon && weaponOf(A.weapon),A)))
+    out.push({key:'SHF-EQP-02',label:'Gauntlets of Might',dmg:1});
   if (h.markId === t.id && !h.usedRound.has('mark')) out.push({ key: 'mark', label: "Hunter's Mark", dmg: 1 });
   if (A.kind === 'melee' && hasFlag(h, 'vengeance') && (t.hurtTick || 0) > (h.sinceTick || 0) && !h.usedRound.has('vengeance')) out.push({ key: 'vengeance', label: 'Oath of Vengeance', dmg: 1 });
   if (A.kind === 'melee' && !h.usedRound.has('mantle') && G.heroes.some(p => p.life > 0 && p.fx.some(f => f.mantle) && dist(p, h) <= 2)) out.push({ key: 'mantle', label: "Crusader's Mantle", dmg: 1 });
@@ -2619,6 +2631,9 @@ async function finishAttack(applyIt) {
     (f.trail===t.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell) ||
     (A.hit && applyIt && ((f.smiteNext && A.kind==='melee') || (f.hunt && wid && !A.spell && h.quarry===t.id)))));
 
+  h.fx=h.fx.filter(f=>!f.rhythm && !(f.priest && heroWeaponAttack(A)));
+  if(!A.hit && heroWeaponAttack(A) && studioRound(h,'SHF-ABL-02'))
+    studioBuff(h,h,'SHF-ABL-02',{rhythm:true},'endTurn');
   if(wid==='D2-ARC-EQP-02')h.crossbowUsed=true;
   if(!A.hit && wid && A.kind==='ranged' && !A.spell && studioRound(h,'D2-ARC-ABL-03'))
     await studioMove(h,1,'Quick Draw');
@@ -2659,6 +2674,9 @@ function puTiming(id) {
   return 'anytime';
 }
 const isReactPU = id => { const w = FX[id]?.when || ''; return w.startsWith('react') || w === 'initiative'; };
+function heroWeaponAttack(A) {
+  return !!(A?.weapon && !A.spell && !isCompWpn(A.weapon) && !A.tok?.mode?.noWeaponBonus);
+}
 function rangedWeaponAttack(A) {
   return !!(A?.weapon && !A.spell && !isCompWpn(A.weapon) && A.kind === 'ranged');
 }
@@ -2835,7 +2853,7 @@ function studioRound(h,id) {
   if(!has(h,id)||h.usedRound.has(id))return false;
   h.usedRound.add(id);return true;
 }
-const studioPowers=new Set(['WAR-PWR-16','WAR-PWR-07','DRU-PWR-14','FTR-PWR-05','D2-DRU-PWR-04','D2-DRU-PWR-05','D2-WIZ-PWR-05','D2-UNI-PWR-11','D2-UNI-PWR-12','D2-BAR-PWR-04','D2-ARC-PWR-05','D2-BRD-PWR-03','D2-BRD-PWR-04','D2-PAL-PWR-04','D2-CLR-PWR-01','D2-CLR-PWR-02','D2-CLR-PWR-03','D2-RNG-PWR-01','D2-RNG-PWR-02','D2-RNG-PWR-03','D2-RNG-PWR-04','D2-RNG-PWR-05','FTR-PWR-04','ARC-PWR-06','FTR-PWR-09','FTR-PWR-10','ARC-PWR-01',
+const studioPowers=new Set(['WAR-PWR-10','WAR-PWR-21','WAR-PWR-16','WAR-PWR-07','DRU-PWR-14','FTR-PWR-05','D2-DRU-PWR-04','D2-DRU-PWR-05','D2-WIZ-PWR-05','D2-UNI-PWR-11','D2-UNI-PWR-12','D2-BAR-PWR-04','D2-ARC-PWR-05','D2-BRD-PWR-03','D2-BRD-PWR-04','D2-PAL-PWR-04','D2-CLR-PWR-01','D2-CLR-PWR-02','D2-CLR-PWR-03','D2-RNG-PWR-01','D2-RNG-PWR-02','D2-RNG-PWR-03','D2-RNG-PWR-04','D2-RNG-PWR-05','FTR-PWR-04','ARC-PWR-06','FTR-PWR-09','FTR-PWR-10','ARC-PWR-01',
 'L1X-015','L1X-016','L1X-017','L1X-018','L1X-020','L1X-021','L1X-023','L1X-024','L1X-025','L1X-026',
   'D2-UNI-PWR-07','D2-UNI-PWR-09','D2-UNI-PWR-10','D2-BAR-PWR-05','D2-ARC-PWR-03','D2-ARC-PWR-04','D2-ASN-PWR-04','D2-PAL-PWR-01','D2-PAL-PWR-02']);
 // Resolve one card move separately from normal movement and free movement.
@@ -2862,6 +2880,7 @@ function powerTargets(h,id,A){
   switch(id){
     case 'WAR-PWR-16':return nearbyFoes(h,5).filter(t => powerCells(h,id,t).length);
     case 'WAR-PWR-07':return grabbable(h).filter(t => canSee(h,t));
+    case 'WAR-PWR-10':return nearbyFoes(h).filter(t=>!t.fx.some(f=>f.immovable||f.grabbedBy===h.id) && !npcHas(t,'unstoppable'));
     case 'FTR-PWR-05':return nearbyFoes(h,3);
     case 'D2-UNI-PWR-12':return nearbyAllies(h);
     case 'D2-CLR-PWR-01':return helpHeroes().filter(t=>t!==h && t.life<t.maxLife && dist(h,t)<=4);
@@ -2884,9 +2903,33 @@ function swapPlaces(x,y){
   const a={c:x.c,r:x.r},b={c:y.c,r:y.r};
   Object.assign(x,b);Object.assign(y,a);afterMove(x,a);afterMove(y,b);
 }
-async function studioPower(h,id,A,t){
+// Heavy Lift follows a single cube direction. A blocked lane cannot bend around an obstacle.
+function heavyLift(h,t,n) {
+  if(forceMoveBlocked(h,t,1))return;
+  const origin=cube(h.c,h.r), start=cube(t.c,t.r);
+  const alignment=dir=>dir.reduce((sum,v,i)=>sum+v*(start[i]-origin[i]),0);
+  const dir=NB[0].map(([c,r])=>cube(c,r)).sort((a,b)=>alignment(b)-alignment(a))[0];
+  for(let step=1;step<=n;step++){
+    const r=start[2]+step*dir[2], c=start[0]+step*dir[0]+(r-(r&1))/2;
+    const blocked=edgeBlocked(t.c,t.r,c,r);
+    if(blocked || !fits(t,c,r)){
+      if(blocked || footprint(t,{c,r}).some(p=>isWall(p.c,p.r)||occupied(p.c,p.r,t)))
+        dmgNoRoll(t,1,'Heavy Lift collision');
+      break;
+    }
+    t.c=c;t.r=r;
+    if(studioZone(t))break;
+  }
+  releaseGrabs();
+}
+async function studioPower(h,id,A,t,steps){
   const label=CARD[id].name;
   switch(id){
+    case 'WAR-PWR-10':heavyLift(h,t,steps);break;
+    case 'WAR-PWR-21':
+      for(const ally of [h,...nearbyAllies(h)])
+        addFx(ally,{tough:1,immovable:ally===h},'ownerNextTurn',h,label);
+      break;
     case 'DRU-PWR-14':break; // Movement already resolved.
     case 'WAR-PWR-07':studioBuff(h,t,id,{speedZero:true,held:true,grabbedBy:h.id});break;
     case 'WAR-PWR-16':
@@ -2988,6 +3031,7 @@ function studioAttack(h,A,parts,wid){
   if(has(h,'D2-PAL-ABL-03') && h.steps>=3 && !h.mountUsed && A.kind==='melee')parts.push(['Mount',1]);
   if(t?.fx.some(f=>f.guiding))parts.push(['Guiding Light',1]);
   for(const f of h.fx){
+    if(f.rhythm || (f.priest && heroWeaponAttack(A))) parts.push([f.label,1]);
     if(f.inspired)parts.push(['Inspiration',1]);
     if(f.huntTarget && f.huntTarget===t?.id)parts.push(['Call the Hunt',1]);
     if(f.song || (f.trail && f.trail===t?.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell))parts.push([f.label,1]);
@@ -3031,6 +3075,7 @@ async function studioHit(h,A,t,dealt){
   if(id==='D2-CLR-SPL-03')studioBuff(h,t,id,{guiding:true},'fight');
   if(id==='L1X-028')studioBuff(h,t,id,{speed:-2},'bearerEndNextTurn');
   if(id==='L1X-033')pushUnit(h,t,2,1);
+  if(w==='BAR-EQP-02' && (ragingCond(h)||isRaging(h)))pushUnit(h,t,1,1);
   if(id==='L1X-039'||w==='D2-BAR-EQP-03')pushUnit(h,t,1,1);
   if(w==='D2-DRU-EQP-02')pushUnit(h,t,1,-1);
   if(w==='D2-WAR-EQP-03' && await askAs(h,()=>ask('War Hammer','Push '+esc(t.name)+' 1 hex?',[{label:'Push',value:true},{label:'Pass',value:false}])))pushUnit(h,t,1,1);
@@ -3105,6 +3150,12 @@ async function playCard(h, id) {
   const candidates=powerTargets(h,id,G.atk);
   const selected=candidates && await E.pickUnit(c.name,candidates,h);
   if(candidates && !selected)return;
+  let steps=2;
+  if(id==='WAR-PWR-10' && humanPicks(h)){
+    steps=await askAs(h,()=>ask(c.name,'Push how far?',[
+      {label:'2 hexes',value:2},{label:'1 hex',value:1},{label:'Cancel',value:0}]));
+    if(!steps)return;
+  }
   const moving = id==='WAR-PWR-16' || id==='DRU-PWR-14';
   const dest = moving && await pickPowerCell(h,id,selected);
   if (moving && !dest) return;
@@ -3119,7 +3170,7 @@ async function playCard(h, id) {
     afterMove(h,from);
     log(c.name+' • '+h.name+' moves '+dist(from,h)+' spaces.','play');
   }
-  if(studioPowers.has(id))await studioPower(h,id,A,selected);
+  if(studioPowers.has(id))await studioPower(h,id,A,selected,steps);
   else if (fx.when === 'onHit' || fx.when === 'onCrit') {
     A.played.push(c.name); A.locked = true;
     for (const op of fx.do || []) { if (['hitDmg', 'chooseOne', 'attackMode', 'thisAttack'].includes(op[0])) await KW.run(E, x, op); else A.onHitOps.push([c, op]); }
@@ -3206,6 +3257,13 @@ async function useActivation(h, id) {
     }
     renderTable();return;
   }
+  if(id==='CLR-ABL-02'){
+    if(current()!==h || G.phase!=='battle' || G.over || G.atk?.d6!=null || !activations(h,'turn').includes(id))return;
+    markUsed(h,id+':act','fight');
+    for(const t of helpHeroes().filter(x=>dist(h,x)<=2 && x.life<x.maxLife))
+      await studioHeal(h,t,1,id,false);
+    renderTable();return;
+  }
   if (id === FLUTE_ID) return useSilverFlute(h);
   const a = FX[id].activate;
   if(['L1X-007','D2-UNI-EQP-12'].includes(id)){
@@ -3225,6 +3283,7 @@ async function useActivation(h, id) {
 function activations(h, phase) {
   return h.cards.equipment.concat(h.cards.abilities).filter(id => {
     const a = FX[id]?.activate; if (!a || a.phase !== phase) return false;
+    if(id==='CLR-ABL-02' && (h.life<=0 || !helpHeroes().some(x=>dist(h,x)<=2 && x.life<x.maxLife)))return false;
     if(id==='D2-BRD-ABL-03')return !h.danceUsed && h.steps>0 && hasAlly(h);
     if(id==='D2-UNI-ABL-03'&&!isProne(h))return false;
     if (id === FLUTE_ID) return !fluteOnCooldown(h);
@@ -3652,6 +3711,8 @@ async function castSpell(h, id, opts = {}) {
   }
   else if (sp.kind === 'shape') { addFx(h, { tough: 2, bear: true }, 'fight', h, 'Bear form'); log(`${h.name} becomes a Bear: +2 Toughness, Touch Attack +1 Damage, no spells.`, 'play'); }
   h.surge=false;h.widen=null;
+  if(current()===h && studioRound(h,'SHH-ABL-01'))
+    studioBuff(h,h,'SHH-ABL-01',{priest:true},'endTurn');
   if(has(h,'L1X-005'))studioBuff(h,h,'L1X-005',{rune:true},'ownerEndNextTurn');
   if(has(h,'L1X-009') && !h.usedFight.has('reservoir') && h.spellDown.has(id) && !h.spellSpent.has(id) &&
     await askAs(h,()=>ask('Arcane Reservoir','Ready '+esc(c.name)+' now? Once per battle.',[{label:'Ready',value:true},{label:'Save it',value:false}]))){
@@ -4849,6 +4910,7 @@ async function autoHeroTurn(h) {
     // 0) free heals: Lay on Hands, potions / poultices when hurt
     if (h.style === 'Paladin' && h.lohLeft > 0) { const t = mostHurt([h, ...helpHeroes().filter(u => adjacent(u, h))]); if (t && t.maxLife - t.life >= 2) await layOnHands(h); }
     for (const id of activations(h, 'turn')) { const a = FX[id].activate; if (a.usesAction || a.do.some(o => o[0] === 'attackMode')) continue;
+      if (id==='CLR-ABL-02' && helpHeroes().some(x=>x.life<=2 && x.life<x.maxLife && dist(h,x)<=2))await useActivation(h,id);
       if (a.do.some(o => /heal/i.test(o[0]) || (o[0] === 'pickAlly')) && h.maxLife - h.life >= 2) await useActivation(h, id); }
     // Resolve urgent aid before combat movement can take the healer out of range.
     const aid = h.spells.length && aiPickSpell(h);
@@ -6035,7 +6097,7 @@ endBearForm = mpWrap('endBearForm', endBearForm); renameHero = mpWrap('renameHer
   const pw = playWalk; playWalk = m => { const pts = WALK[m.id]; if (pts && pts.length > 1) fx('walk', [m.id, pts]); return pw(m); }; }
 { const pu = pushUndo; pushUndo = (label, force) => { if (MP.remote) { MP.lastLabel = typeof label === 'string' ? label : ''; return false; } const ok = pu(label, force); if (ok && G) G.seq = (G.seq || 0) + 1; return ok; }; }
 window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], migrateV03, V03_MIGRATED: () => V03_MIGRATED, levelBase, t: { occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
-    heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
+    setGrid, poison, heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
     damage: (t, n, o) => damage(t, n, o), mitigateHit: (t, n, o, apply) => mitigateHit(t, n, o, apply), evalAttack: () => evalAttack(), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
     nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, speedDoubledOnce, speedDoubleCount, flatSpeed, hasDoubleSpeedGear, hasSpeedBoost, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },
   get G() { return G; }, UNDO, UI, VIEW, viewer: () => viewer(), setView: v => setView(v), isMine: (v, u) => isMine(v, u), openGallery, openHeroCategory: (h, c, s) => openHeroCategory(h, c, s), openNpcCategory: s => openNpcCategory(s), capRange, applyRangeRule, npcScaleAtk: m => npcScaleAtk(m), partyLevelG: () => partyLevelG(), ANIM, HURT, autoMonsterTurn: m => autoMonsterTurn(m), narrate: (k, d) => narrate(k, d), applySettings, openSettings, paceMs, npcModes: m => npcModes(m), npcModeFor: (m, h, k) => npcModeFor(m, h, k), monsterAttack: (m, h, k) => monsterAttack(m, h, k), moveBlockReason: u => moveBlockReason(u), dashBlock: h => dashBlock(h), FX, CARD, store, MON, creatureToken, current: () => G && current(), hexPx, hexDist, reachable: (u, n) => reachable(u, n), tryMove: (u, h) => tryMove(u, h), byId, renderTable: () => renderTable(), syncLife: () => syncLife() };
