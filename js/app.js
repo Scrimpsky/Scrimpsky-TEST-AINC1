@@ -139,7 +139,7 @@ function openSettings(refresh) {
   m.querySelector('#setNarr').onchange = e => { S.narrator = e.target.checked; save_(); if (!S.narrator) NARR?.stop(); };
   m.querySelector('#setVoice').onchange = e => { S.voice = e.target.value; save_(); m.querySelector('#setVoiceNow').textContent = 'Speaking with: ' + NARR.voiceName(); };
   m.querySelector('#setVol').oninput = e => { S.volume = +e.target.value; save_(); };
-  m.querySelector('#setTest').onclick = () => { NARR?.say('pcHit', { a: 'Gorham', t: 'the Goblin', d: 1 }); NARR?.say('npcMiss', { a: 'The Goblin', t: 'Gorham', w: 'short bow' }); };
+  m.querySelector('#setTest').onclick = () => { NARR?.say('pcHit', { a: 'Gorham', t: 'the Skeleton Archer', d: 1 }); NARR?.say('npcMiss', { a: 'The Skeleton Archer', t: 'Gorham', w: 'short bow' }); };
   m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => m.remove());
   m.onclick = e => { if (e.target === m) m.remove(); };
 }
@@ -199,14 +199,18 @@ const VWEAPON = {
 CARD['wolf'] = { id: 'wolf', name: 'Wolf (companion)', text: 'Melee from the Wolf: 1d6 + 1, 1 Damage. Each turn, even if you attack.' };
 CARD['mount'] = { id: 'mount', name: 'Mount (companion)', text: 'Melee from the Mount: 1d6 + 1, 1 Damage. Instead of your attack.' };
 const isCompWpn = w => w === 'wolf' || w === 'mount';   // v1.19: companion attacks that stand in for the hero's attack
-const COMPANIONS = { stag:{name:'Stag',icon:'🦌',life:3,tough:3,speed:3,atk:1,res:1,color:'#966330'}, mount: { name: 'Mount', icon: '🐴', life: 3, tough: 3, speed: 6, atk: 1, color: '#7a5a3a', large: true }, wolf: { name: 'Wolf', icon: '🐺', life: 2, tough: 3, speed: 3, atk: 1, color: '#6b5a3a' }, hawk: { name: 'Hawk', icon: '🦅', life: 1, tough: 4, speed: 5, flies: true, color: '#8a6d1f' } };
+const STAG_CARD = 'D2-DRU-CMP-01';
+CARD[STAG_CARD] = {id:STAG_CARD, name:'Stag', type:'Druid companion', level:1,
+  img:IMGV('img/studio-v23/D2-DRU-CMP-01.webp'), flavor:'',
+  text:'Place adjacent to the Druid at setup. After the Druid’s turn, move up to 3 hexes, then make one melee attack at +1 for 1 damage.'};
+const COMPANIONS = { stag:{name:'Stag',icon:'Stag',life:3,tough:3,speed:3,atk:1,res:1,color:'#966330'}, mount: { name: 'Mount', icon: '🐴', life: 3, tough: 3, speed: 6, atk: 1, color: '#7a5a3a', large: true }, wolf: { name: 'Wolf', icon: '🐺', life: 2, tough: 3, speed: 3, atk: 1, color: '#6b5a3a' }, hawk: { name: 'Hawk', icon: '🦅', life: 1, tough: 4, speed: 5, flies: true, color: '#8a6d1f' } };
 const isOnce = id => /once per fight/i.test(CARD[id]?.text || '');
 const classCardOf = s => (window.DECKS[s] || []).find(c => c.type === 'Class');
 // creature roster (Core Stats "Level 1 NPCs"); `name` = sheet spelling, `display` = typo-fixed label
 const MON = {}; window.MONSTERS_L1.forEach(m => MON[m.name] = m);
 const NPCC = {}; (window.NPC_CARDS || []).forEach(n => { NPCC[n.id] = n;
   if (n.img) CARD[n.id] = { id: n.id, name: n.name, type: 'NPC · ' + n.creatureType, level: n.level, text: n.text, flavor: n.flavor, img: n.img };
-  FX[n.id] = FX[n.id] || { auto: true, note: [n.attackKind === 'melee' ? `${n.attackName}: melee (adjacent).` : `${n.attackName}: Spell Attack, Range ${n.range}; Close Quarters ${C.npc.spellCloseQuarters} while Engaged.`,
+  FX[n.id] = FX[n.id] || { auto: true, note: [n.attackKind === 'melee' ? `${n.attackName}: melee (adjacent).` : n.attackKind === 'ranged' ? `${n.attackName}: ranged, Range ${n.range}.` : `${n.attackName}: Spell Attack, Range ${n.range}; Close Quarters ${C.npc.spellCloseQuarters} while Engaged.`,
     ...n.abilities.map(a => `${parseNpcAbility(a).def.note || 'not automated yet (apply by hand).'}`)].join(' ') }; });
 const npcCardOf = name => NPCC[MON[name]?.card];
 const monLabel = m => m.display || m.name;
@@ -215,7 +219,17 @@ function creatureToken(name) {
   let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return { tag: name.split(/[\s/-]+/).map(w => w[0]).join('').toUpperCase().slice(0, 2), color: `hsl(${h} 45% 32%)` };
 }
-const tokenDisc = (name, txt, cls = '') => `<span class="ctok ${cls}" style="--tc:${creatureToken(name).color}">${esc(txt ?? creatureToken(name).tag)}</span>`;
+// Horizontal focus of off-centre subjects in the original bestiary illustrations.
+const portraitFocus = {'NPC-01':86,'NPC-02':26,'NPC-04':75,'NPC-05':30,'NPC-11':73,'NPC-14':25,'NPC-20':73,'NPC-22':28,'NPC-26':18,'NPC-29':76};
+function portraitStyle(card) {
+  const id = card === STAG_CARD ? 'stag' : card;
+  if (id !== 'stag' && !Object.hasOwn(NPCC,id)) return '';
+  return `background-image:url(${IMGV('img/tokens/bestiary/'+id+'.webp')});background-position:${portraitFocus[id] ?? 50}% center;background-size:cover`;
+}
+function tokenDisc(name, txt, cls = '') {
+  const card = MON[name]?.card;
+  return `<span class="ctok ${cls}" title="${esc(name)}" style="--tc:${creatureToken(name).color};${portraitStyle(card)}">${txt ? `<small>${esc(txt)}</small>` : card ? '' : esc(creatureToken(name).tag)}</span>`;
+}
 
 // v1.8 map dropdown: every Basic map, grouped by environment (<optgroup>)
 function mapOptions() {
@@ -226,6 +240,14 @@ function mapOptions() {
 const KEY = 'adventuresInc.v1';
 const store = Object.assign({ players: [], current: null, characters: [], dmMode: 'auto', mapId: C.maps[0].id, pool: Object.keys(C.encounterPools)[0], seats: [], encMode: 'random', custom: { items: [], area: 'east' }, savedEncounters: {}, settings: { pace: 'normal', narrator: true, voice: '', volume: 0.9 } },
   JSON.parse(localStorage.getItem(KEY) || '{}'));
+// Upgrade names without changing custom nicknames, map IDs or NPC card IDs.
+const oldCreatures = new Map([['Goblin','Skeleton Warrior'],['Hob-Goblin','Skeleton Archer'],
+  ['Goblin Mage','Skeleton Mage'],['Goblin Warchief','Skeleton Champion']]);
+if (store.pool === 'Goblins (Goblin, Hob-Goblin, Goblin Mage)') store.pool = 'Skeletons';
+if (store.pool === 'Basic Goblins only') store.pool = 'Skeleton Warriors only';
+for (const enc of [store.custom, ...Object.values(store.savedEncounters || {})]) {
+  for (const it of enc?.items || []) if (oldCreatures.has(it.kind)) it.kind = oldCreatures.get(it.kind);
+}
 const save = () => { localStorage.setItem(KEY, JSON.stringify(store)); if (MP.onSave) MP.onSave(); };   // M3: an online table shares the map / encounter setup
 
 // ---------------- modal helpers ----------------
@@ -554,8 +576,14 @@ function partyInfo() {
 }
 // keep only creatures still in the sheet and within each creature's QTY (sheet edits can shrink it)
 function cleanItems(items) {
-  const n = {}; return (items || []).filter(it => { const m = MON[it.kind]; if (!m) return false; n[it.kind] = (n[it.kind] || 0) + 1; return n[it.kind] <= m.qty; })
-    .map(it => ({ kind: it.kind, label: String(it.label || '').slice(0, 32) }));
+  const counts = new Map();
+  return (items || []).map(it => ({
+    kind:oldCreatures.get(it.kind) || it.kind, label:String(it.label || '').slice(0,32)
+  })).filter(({kind}) => {
+    const count = (counts.get(kind) || 0) + 1;
+    counts.set(kind,count);
+    return count <= MON[kind]?.qty;
+  });
 }
 // v1.8 EP pricing (Malcom, OPEN): a lower-level NPC costs +1 EP per level below the party (CONFIG.npcPricing.levelGapEp)
 const priceOf = (m, lvl) => !m ? 0 : m.ep + Math.max(0, (lvl || 1) - (m.level || 1)) * (C.npcPricing?.levelGapEp ?? 1);
@@ -1607,7 +1635,7 @@ function effTough(u) {
     }
   }
   if (u.side === 'pc' && G.heroes.some(h => h !== u && h.life > 0 && hasFlag(h, 'auraTough') && dist(h, u) <= 1)) t += 1; // Defender's Vow (Aura 1)
-  if (u.side === 'npc' && G.monsters.some(w => w !== u && w.life > 0 && npcAbil(w, 'aura') && npcAbil(w, 'aura').tough && npcAbil(w, 'aura').kinds.includes(u.kind) && dist(w, u) <= npcAbil(w, 'aura').radius)) t += 1; // old Warchief aura (+1 Toughness); v1.18 Warchief is +1 Attack instead
+  if (u.side === 'npc' && G.monsters.some(w => w !== u && w.life > 0 && npcAbil(w, 'aura') && npcAbil(w, 'aura').tough && npcAbil(w, 'aura').kinds.includes(u.kind) && dist(w, u) <= npcAbil(w, 'aura').radius)) t += 1;
   return Math.max(0, t);
 }
 function usedOnce(u, key, per) { return per === 'fight' ? u.usedFight.has(key) : u.usedRound.has(key); }
@@ -4437,12 +4465,23 @@ function packOK(m, h) { const kinds = npcAbil(m, 'packKinds'); return liveMonste
 function applyLeatherArmor(h,mode,parts) {
   if (!mode.melee && !mode.spell && has(h,'D2-UNI-EQP-06')) parts.push(['Leather Armor',-1]);
 }
+function addChampionAura(attacker, parts) {
+  for (const source of G.monsters) {
+    if (source === attacker || source.life <= 0) continue;
+    const aura = npcAbil(source, 'aura');
+    if (aura?.atk && aura.kinds.includes(attacker.kind) && dist(source, attacker) <= aura.radius) {
+      parts.push(['Champion aura', aura.atk]);
+      return;
+    }
+  }
+}
 async function resolveNpcAttack(m, h, mode, opt = {}) {
   const ranged = !mode.melee, melee = !!mode.melee;
   const R = { hit: false, cancel: false, survive: false, reduce: 0 };
   // a Down hero: the attack roll is made as usual; a hit counts as 1 of the 3 hits that kill (no Damage, no reactions)
   if (isDownHero(h)) {
     const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]);
+    addChampionAura(m, parts);
     applyLeatherArmor(h,mode,parts);
     const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
     const tot = d + parts.reduce((a, p) => a + p[1], 0), tough = effTough(h), hit = tot >= tough;
@@ -4483,7 +4522,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (melee && fxSum(h, 'looseVsMe')) parts.push(['Loose It (open to melee)', fxSum(h, 'looseVsMe')]);
   if (mode.atk) parts.push([mode.name, mode.atk]);
   if (npcAbil(m, 'packHunter') && packOK(m, h)) parts.push(['Pack Hunter', npcAbil(m, 'packHunter')]);
-  { const au = G.monsters.find(w => w !== m && w.life > 0 && npcAbil(w, 'aura')?.atk && npcAbil(w, 'aura').kinds.includes(m.kind) && dist(w, m) <= npcAbil(w, 'aura').radius); if (au) parts.push(['Warchief aura', npcAbil(au, 'aura').atk]); }   // v1.18: other Goblins within 3 get +1 Attack
+  addChampionAura(m, parts);
   if (ranged && !mode.area && engaged(m)) parts.push(['Close Quarters', mode.spell ? C.npc.spellCloseQuarters : (C.npc.rangedCloseQuarters ?? -1)]);
   if (ranged && !engaged(h) && modSum(h, 'rangedAtkVsMeIfNotEngaged')) parts.push(["Ranger's Cloak", modSum(h, 'rangedAtkVsMeIfNotEngaged')]);
   if (ranged && modSum(h, 'rangedAtkVsMe')) parts.push(['Cloak / ring', modSum(h, 'rangedAtkVsMe')]);
@@ -5223,7 +5262,8 @@ function statusBadges(u, viewer) {
   if (u.fx.some(f => f.markedBy)) b.push('<span class="st mark">Marked</span>');
   if (u.side === 'pc' && engaged(u) && G.phase === 'battle') b.push('<span class="st eng">Engaged</span>');
   if (u.side === 'npc') {
-    if (npcRanged(u)) b.push(`<span class="st spell" title="${esc(u.atkName)}: Spell Attack, Range ${u.range}, ${npcModes(u)[0].dmg} Damage">Spell R${u.range}</span>`);
+    if (u.atkKind === 'ranged') b.push(`<span class="st ranged" title="${esc(u.atkName)}: Range ${u.range}, ${npcModes(u)[0].dmg} Damage">Ranged R${u.range}</span>`);
+    else if (npcRanged(u)) b.push(`<span class="st spell" title="${esc(u.atkName)}: Spell Attack, Range ${u.range}, ${npcModes(u)[0].dmg} Damage">Spell R${u.range}</span>`);
     npcModes(u).filter(x => x.key !== 'main').forEach(x => b.push(`<span class="st ${x.spell ? 'spell' : 'ranged'} ${modeReady(u, x) ? '' : 'used'}" title="Second attack: ${esc(x.name)}${x.type ? ' — ' + esc(x.type) : ''}${x.melee ? ', melee' : `, Range ${x.range}`}${x.atk ? `, ${x.atk} Attack` : ''}, ${x.noDamage ? 'no Damage' : x.dmg + ' Damage'}${x.poison ? `, Poisoned ${x.poison}` : ''}${x.push ? `, Push ${x.push}` : ''}${x.area ? ', area' : ''}${x.uses ? ' · ' + modeUseText(u, x) : ''}. Source: ${esc(x.src || 'sheet')}">${x.melee ? '✋' : x.spell ? '🔥' : '🏹'} ${esc(x.name)}${x.melee ? '' : ' R' + modeRange(x)}${x.uses ? ` (${modeUseText(u, x)})` : ''}</span>`));
     if (u.la) b.push(`<span class="st la" title="Legendary Action: ${esc(u.la.text)}${u.la.damaging ? ' (damaging)' : ''}">⚡ ${esc(u.la.name)}${npcAbil(u, 'ownPool') ? ` ${u.laLeft ?? npcAbil(u, 'ownPool')}/${npcAbil(u, 'ownPool')}` : ''}</span>`);
     if (u.dashed) b.push('<span class="st eng">Dashed</span>');
@@ -5256,6 +5296,7 @@ function heroPanel(h, extra = '') {
     <div class="badges hp-status">${statusBadges(h)}</div>
     <div class="hp-body">
     ${statChips(h)}${fxList(h)}
+    ${compOf(h,'stag') ? `<div class="hp-row"><span class="lbl">Companion</span>${cardImg(STAG_CARD,'tiny')} Stag</div>` : ''}
     <div class="hp-row" data-cat="equip" data-h="${h.id}" title="Click to see all Equipment cards large"><span class="lbl">Equipment</span>${h.cards.equipment.map(id => cardImg(id, 'tiny' + (h.thrown[id] && !usableW(h, id) ? ' thrown' : ''))).join('')}</div>
     <div class="hp-row" data-cat="abil" data-h="${h.id}" title="Click to see all Ability cards large"><span class="lbl">Abilities</span>${h.cards.abilities.map(id => cardImg(id, 'tiny', h)).join('')}</div>
     ${h.spells.length ? `<div class="hp-row spellrow" data-cat="spells" data-h="${h.id}" title="Click to see all Spell cards large"><span class="lbl">Spells</span>${h.spells.map(id => `<span class="spellwrap ${h.spellDown.has(id) ? 'down' : ''}" title="${esc(spellStatusTitle(h, id))}">${cardImg(id, 'tiny spell', h)}${h.spellDown.has(id) ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : `<span class="flip-badge">Flip ${spellFlipValue(id)}</span>`}</span>`).join('')}</div>` : ''}
@@ -5296,7 +5337,7 @@ function monsterRow(m, mode = '') {
   if (mode === 'pop') return act || '<p class="muted">Nothing to do right now.</p>';
   return `<div class="mon ${cur ? 'active' : ''} ${monMine ? 'mine' : ''} ${m.life <= 0 ? 'down' : ''}" data-unit="${m.id}">
     ${m.card && CARD[m.card] ? `<img class="cardimg npcthumb" src="${CARD[m.card].img}" data-ncat="${m.id}" title="${esc(CARD[m.card].name)}: click for all NPC stat blocks, large">` : ''}
-    <div class="mon-head"><span class="mtag" style="--tc:${m.color || '#8b1d1d'}">${esc(m.tag)}</span><b title="${esc(m.kindLabel || '')}">${esc(m.name)}</b><span class="muted small">${m.ep} EP${m.initRoll != null ? ' · Init ' + m.initRoll : ''}</span>${lifeBtns(m)}</div>
+    <div class="mon-head">${tokenDisc(m.kind,m.tag,'mtag')}<b title="${esc(m.kindLabel || '')}">${esc(m.name)}</b><span class="muted small">${m.ep} EP${m.initRoll != null ? ' · Init ' + m.initRoll : ''}</span>${lifeBtns(m)}</div>
     ${lifeBar(m)}${statChips(m)}<div class="badges" data-ncat="${m.id}" title="Click for the full stat block and abilities">${statusBadges(m, viewHero)}</div>${fxList(m)}${act}
   </div>`;
 }
@@ -5600,7 +5641,7 @@ function tokensHtml() {
   return units().filter(u => !u.dead && !(u.comp && u.life <= 0 && compOwner(u)?.dead)).map(u => { const p = hexPx(u.c, u.r);
     const W = W0 * (u.side !== 'npc' ? 1 : u.size === 'Giant' ? 2.9 : u.size === 'Large' ? 1.25 : 1), sz = u.side === 'npc' ? 'sz-' + (u.size || 'Medium').toLowerCase() : '';
     return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${PICK.unit && PICK.unit.ids.includes(u.id) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
-     title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>` : `${u.card ? `<span class="portrait npcp" style="background-image:url(${IMGV('img/tokens/npc/' + u.card + '.png')})"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
+     title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp === 'stag' ? `<span class="portrait stag" style="${portraitStyle(STAG_CARD)}"></span><span class="tcard ${p.x > GR.imgW * .6 ? 'left' : ''} ${p.y > GR.imgH * .5 ? 'up' : ''}"><img src="${CARD[STAG_CARD].img}" alt="Stag"></span>` : u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>` : `${u.card ? `<span class="portrait npcp" style="${portraitStyle(u.card)}"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
 }
 // Per-device view only. Reapply after table renders without changing G or the multiplayer snapshot.
 const camera = { x: 0, y: 0, zoom: 1, log: true };
@@ -5665,6 +5706,7 @@ function wireCamera() {
     if (!token) return;
     const icon = document.createElement('i');
     icon.style.backgroundImage = token.querySelector('.portrait')?.style.backgroundImage || 'none';
+    if (unit.side === 'npc' && unit.card) icon.style.cssText = portraitStyle(unit.card);
     icon.textContent = unit.comp ? unit.icon : '';
     item.prepend(icon);
     const hp = document.createElement('small');
@@ -5672,9 +5714,12 @@ function wireCamera() {
     if (unit.initRoll != null) {
       const score = document.createElement('b');
       score.className = 'init-score';
-      score.title = 'Initiative • die + modifiers = total';
       const mod = unit.initRoll - unit.initDie;
-      score.textContent = 'Init ' + (unit.initDie == null ? '' : unit.initDie + (mod >= 0 ? '+' : '') + mod + '=') + unit.initRoll;
+      score.textContent = String(unit.initRoll);
+      score.title = unit.initDie == null ? 'Initiative ' + unit.initRoll
+        : `Initiative: ${unit.initDie} (die) ${mod < 0 ? '−' : '+'} ${Math.abs(mod)} (bonus) = ${unit.initRoll}`;
+      score.setAttribute('aria-label',score.title);
+      score.tabIndex = 0;
       hp.append('  ·  ', score);
     }
     item.append(hp);

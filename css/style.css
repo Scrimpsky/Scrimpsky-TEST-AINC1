@@ -1075,3 +1075,12 @@ body.tavern{background:#130e09}
 #heroList .hp-row .lbl:only-child::after{content:' —'}
 #heroList .hp-row[data-cat]:hover{background:#fff1ca}
 #heroList .chips span{flex:auto;text-align:center}
+
+/* Shared portrait artwork on the encounter picker, battle map and turn order. */
+.ctok{position:relative;width:30px;vertical-align:middle}
+.ctok small{position:absolute;right:-5px;bottom:-4px;padding:1px 3px;background:#371c12;color:#ffedbe;border:1px solid #c59451;border-radius:6px;font-size:9px;line-height:1.05}
+.enc-sum .ctok{width:24px}
+.mon-head .ctok{margin-right:4px}
+.token.comp:has(.stag):hover{z-index:20}
+.token.comp:hover .tcard{display:block}
+#initTracker .init-score{cursor:help;font-size:12px;padding:1px 4px;border-radius:4px;background:#120d09;color:#ffe39d}

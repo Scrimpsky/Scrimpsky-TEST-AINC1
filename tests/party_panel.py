@@ -50,7 +50,8 @@ with sync_playwright() as pw:
         t.locator('.lifeadj [data-d="-1"]').first.click()
         assert '2/3' in t.locator('.party-life').first.inner_text()
         t.evaluate('battleTest()')
-        assert t.locator('.init-score').first.inner_text() == 'Init 4+5=9'
+        assert t.locator('.init-score').first.inner_text() == '9'
+        assert '4 (die) + 5 (bonus) = 9' in t.locator('.init-score').first.get_attribute('title')
         assert t.locator('.spell-preview').first.evaluate(
             'b=>b.getBoundingClientRect().top >= b.previousElementSibling.getBoundingClientRect().bottom')
         t.locator('.spell-preview').first.click()

@@ -297,9 +297,9 @@ window.DECKS = {
 };
 window.MONSTERS_L1 = [
   {
-    "name": "Goblin",
-    "display": "Goblin",
-    "key": "goblin",
+    "name": "Skeleton Warrior",
+    "display": "Skeleton Warrior",
+    "key": "skeleton-warrior",
     "level": 1,
     "ep": 1,
     "qty": 4,
@@ -314,9 +314,9 @@ window.MONSTERS_L1 = [
     "card": "NPC-01"
   },
   {
-    "name": "Hob-Goblin",
-    "display": "Hob-Goblin",
-    "key": "hob-goblin",
+    "name": "Skeleton Archer",
+    "display": "Skeleton Archer",
+    "key": "skeleton-archer",
     "level": 1,
     "ep": 2,
     "qty": 3,
@@ -331,9 +331,9 @@ window.MONSTERS_L1 = [
     "card": "NPC-02"
   },
   {
-    "name": "Goblin Mage",
-    "display": "Goblin Mage",
-    "key": "goblin-mage",
+    "name": "Skeleton Mage",
+    "display": "Skeleton Mage",
+    "key": "skeleton-mage",
     "level": 1,
     "ep": 3,
     "qty": 2,
@@ -484,10 +484,10 @@ window.MONSTERS_L1 = [
     "card": "NPC-11"
   },
   {
-    "name": "Goblin Warchief",
-    "display": "Goblin Warchief",
-    "key": "goblin-warchief",
-    "level": 2,
+    "name": "Skeleton Champion",
+    "display": "Skeleton Champion",
+    "key": "skeleton-champion",
+    "level": 1,
     "ep": 4,
     "qty": 1,
     "life": 5,
@@ -497,7 +497,7 @@ window.MONSTERS_L1 = [
     "res": 2,
     "skill": 2,
     "tactic": "Charger",
-    "role": "Heavy",
+    "role": "L1",
     "card": "NPC-12"
   },
   {
@@ -861,11 +861,11 @@ window.NPC_META = {
     ],
     [
       "Casters",
-      "Goblin Mage, Mage and Elemental Spirit use a Range 3 Spell Attack that mirrors the hero caster Ranged Attack cantrip (rulebook §13): 1d6 + Attack vs Toughness, hit = 1 Damage. Close Quarters applies: -1 Attack on a ranged attack while adjacent to an enemy. Working ruling (Malcom, OPEN – awaiting user lock)."
+      "Skeleton Mage, Mage and Elemental Spirit use a Range 5 Spell Attack that mirrors the hero caster Ranged Attack cantrip (rulebook §13): 1d6 + Attack vs Toughness, hit = 1 Damage. Close Quarters applies: -1 Attack on a ranged attack while adjacent to an enemy. Working ruling (Malcom, OPEN – awaiting user lock)."
     ],
     [
       "Ranged attacks (user, v0.1.3)",
-      "Every NPC except Beast, Woodland Creature (user: no) and Birds of Prey (they dive) has a ranged option: Goblin Short Bow R3, Hob-Goblin Javelins R3, Bandit Sling R4 -1 Attack, Soldier/Mercenary Crossbow R4, Troll Thrown Rock R2 -1 Attack. Casters' ranged option is their Range 3 Spell Attack. Same math as melee (1d6 + Attack + modifier vs Toughness, 1 Damage); Close Quarters (-1 Attack while Engaged) applies to every ranged attack; one attack per turn, melee OR ranged. Columns: Ranged Attack Name / Type / Range / Modifier."
+      "Skeleton Warriors fight in melee. Skeleton Archers use Short Bow at range 5. See the individual cards for ranged options."
     ],
     [
       "Beast Pounce (user ruling 2026-10-18)",
@@ -877,7 +877,7 @@ window.NPC_META = {
     ],
     [
       "Stats column",
-      "Stats column uses the Class-card 'Name N | ...' format so Angela's renderer can fill the 6 stat tiles. EP and QTY have no slot on the current template (OPEN for Angela: e.g. type line 'NPC • GOBLINOID • EP 1')."
+      "Stats column uses the Class-card 'Name N | ...' format so Angela's renderer can fill the 6 stat tiles. EP and QTY have no slot on the current template (OPEN for Angela: e.g. type line 'NPC • UNDEAD • EP 1')."
     ],
     [
       "Card ID scheme",
@@ -913,7 +913,7 @@ window.NPC_META = {
     ],
     [
       "Ranged choice / pickup",
-      "OPEN: Auto-DM picks melee if Engaged with a valid target, else ranged (placeholder). NPC thrown weapons (Hob-Goblin Javelins, Troll Thrown Rock) need no pickup (new). Targeting 'can reach this turn' includes ranged reach (move + Range)."
+      "OPEN: Auto-DM picks melee if Engaged with a valid target, else ranged (placeholder). NPC thrown weapons (Skeleton Champion Javelins, Troll Thrown Rock) need no pickup (new). Targeting 'can reach this turn' includes ranged reach (move + Range)."
     ],
     [
       "Abilities",
@@ -937,7 +937,7 @@ window.NPC_META = {
     ],
     [
       "Tactics (Malcom, OPEN)",
-      "Charger: moves to melee if it can reach; else moves toward the target and uses a ranged option if in range; Dashes if it has no attack. Skirmisher: moves to a space within its best ranged range of the target and not adjacent to any hero, then attacks. L1: Hob-Goblin (v0.3, OPEN), Goblin Mage, Mage, Elemental Spirit = Skirmisher; the other 7 = Charger."
+      "Charger: moves to melee if it can reach; else moves toward the target and uses a ranged option if in range; Dashes if it has no attack. Skirmisher: moves to a space within its best ranged range of the target and not adjacent to any hero, then attacks. L1: Skeleton Archer (v0.3, OPEN), Skeleton Mage, Mage, Elemental Spirit = Skirmisher; the remaining Level 1 creatures = Charger."
     ],
     [
       "Rulings used (Mattrim / Malcom, OPEN)",
@@ -956,9 +956,9 @@ window.NPC_META = {
 window.NPC_CARDS = [
   {
     "id": "NPC-01",
-    "name": "Goblin",
-    "source": "Goblin",
-    "creatureType": "Goblinoid",
+    "name": "Skeleton Warrior",
+    "source": "Skeleton Warrior",
+    "creatureType": "Undead",
     "level": 1,
     "attackName": "Rusty Blade",
     "attackType": "Melee",
@@ -971,21 +971,10 @@ window.NPC_CARDS = [
     "role": "L1",
     "uses": "",
     "legendary": "",
-    "text": "Rusty Blade (melee) or Short Bow (Range 5).",
-    "flavor": "Small, mean and never alone. Where there's one, there are three more behind the rocks.",
-    "open": "v1.18.0: locked by the user in the NPC card review (cards/review/NPC_L*_REVIEW_NOTES.md). Abilities marked \"by hand\" are not automated.",
-    "status": "LOCKED IN (user 2026-12-06..09)",
-    "attack2": {
-      "name": "Short Bow",
-      "type": "Ranged",
-      "kind": "ranged",
-      "melee": false,
-      "spell": false,
-      "range": 5,
-      "atk": 0,
-      "area": false,
-      "dmg": 1
-    },
+    "text": "Rusty Blade (melee). Deal 1 damage on a hit.",
+    "flavor": "",
+    "open": "",
+    "status": "Studio v23",
     "ep": 1,
     "qty": 4,
     "life": 2,
@@ -994,21 +983,21 @@ window.NPC_CARDS = [
     "atk": 2,
     "res": 0,
     "skill": 0,
-    "img": "img/cards/NPC-01.jpg?v=1.21.0",
-    "imgFull": "img/cards/NPC-01_full.jpg?v=1.21.0",
+    "img": "img/studio-v23/NPC-01.webp",
+    "imgFull": "img/studio-v23/NPC-01.webp",
     "size": "Small",
     "atk0": 0
   },
   {
     "id": "NPC-02",
-    "name": "Hob-Goblin",
-    "source": "Hob-Goblin",
-    "creatureType": "Goblinoid",
+    "name": "Skeleton Archer",
+    "source": "Skeleton Archer",
+    "creatureType": "Undead",
     "level": 1,
-    "attackName": "Spiked Club",
-    "attackType": "Melee",
-    "attackKind": "melee",
-    "range": 1,
+    "attackName": "Short Bow",
+    "attackType": "Ranged",
+    "attackKind": "ranged",
+    "range": 5,
     "attackDamage": 1,
     "abilities": [],
     "abilityText": "",
@@ -1016,21 +1005,10 @@ window.NPC_CARDS = [
     "role": "L1",
     "uses": "",
     "legendary": "",
-    "text": "Spiked Club (melee) or Javelins (Range 5).",
-    "flavor": "Bigger than a goblin, meaner than a goblin, and it knows it.",
-    "open": "v1.18.0: locked by the user in the NPC card review (cards/review/NPC_L*_REVIEW_NOTES.md). Abilities marked \"by hand\" are not automated.",
-    "status": "LOCKED IN (user 2026-12-06..09)",
-    "attack2": {
-      "name": "Javelins",
-      "type": "Ranged",
-      "kind": "ranged",
-      "melee": false,
-      "spell": false,
-      "range": 5,
-      "atk": 0,
-      "area": false,
-      "dmg": 1
-    },
+    "text": "Short Bow (range 5). Deal 1 damage on a hit.",
+    "flavor": "",
+    "open": "",
+    "status": "Studio v23",
     "ep": 2,
     "qty": 3,
     "life": 3,
@@ -1039,16 +1017,16 @@ window.NPC_CARDS = [
     "atk": 3,
     "res": 1,
     "skill": 1,
-    "img": "img/cards/NPC-02.jpg?v=1.21.0",
-    "imgFull": "img/cards/NPC-02_full.jpg?v=1.21.0",
+    "img": "img/studio-v23/NPC-02.webp",
+    "imgFull": "img/studio-v23/NPC-02.webp",
     "size": "Medium",
     "atk0": 0
   },
   {
     "id": "NPC-03",
-    "name": "Goblin Mage",
-    "source": "Goblin Mage",
-    "creatureType": "Goblinoid (caster)",
+    "name": "Skeleton Mage",
+    "source": "Skeleton Mage",
+    "creatureType": "Undead",
     "level": 1,
     "attackName": "Firebolt",
     "attackType": "Spell Attack",
@@ -1062,9 +1040,9 @@ window.NPC_CARDS = [
     "uses": "",
     "legendary": "",
     "text": "Firebolt (Spell Attack, Range 5) or Flame Thrower (Spell Attack, Range 3): 3 Space Radius area of flame, on failed Resilience Check Creatures within the area take 1 Damage.",
-    "flavor": "It learned one spell. It casts it at everything.",
-    "open": "v1.18.0: locked by the user in the NPC card review (cards/review/NPC_L*_REVIEW_NOTES.md). Abilities marked \"by hand\" are not automated.",
-    "status": "LOCKED IN (user 2026-12-06..09)",
+    "flavor": "",
+    "open": "",
+    "status": "Studio v23",
     "attack2": {
       "name": "Flame Thrower",
       "type": "Spell Attack",
@@ -1085,8 +1063,8 @@ window.NPC_CARDS = [
     "atk": 2,
     "res": 3,
     "skill": 1,
-    "img": "img/cards/NPC-03.jpg?v=1.21.0",
-    "imgFull": "img/cards/NPC-03_full.jpg?v=1.21.0",
+    "img": "img/studio-v23/NPC-03.webp",
+    "imgFull": "img/studio-v23/NPC-03.webp",
     "size": "Small",
     "atk0": 0
   },
@@ -1420,10 +1398,10 @@ window.NPC_CARDS = [
   },
   {
     "id": "NPC-12",
-    "name": "Goblin Warchief",
-    "source": "Goblin Warchief",
-    "creatureType": "Goblinoid",
-    "level": 2,
+    "name": "Skeleton Champion",
+    "source": "Skeleton Champion",
+    "creatureType": "Undead",
+    "level": 1,
     "attackName": "Cleaver",
     "attackType": "Melee",
     "attackKind": "melee",
@@ -1431,17 +1409,17 @@ window.NPC_CARDS = [
     "attackDamage": 2,
     "abilities": [
       "Multiattack 2",
-      "Warchief"
+      "Champion"
     ],
-    "abilityText": "Multiattack 2; Warchief",
+    "abilityText": "Multiattack 2; Champion",
     "tactic": "Charger",
-    "role": "Heavy",
+    "role": "L1",
     "uses": "",
     "legendary": "",
-    "text": "Cleaver (melee, 2 Damage) or Javelins (Range 5). Multi-attack 2. Warchief: other Goblins within 3 spaces get +1 to Attack.",
-    "flavor": "The biggest goblin, the loudest goblin, and the only one with a plan.",
-    "open": "v1.18.0: locked by the user in the NPC card review (cards/review/NPC_L*_REVIEW_NOTES.md). Abilities marked \"by hand\" are not automated.",
-    "status": "LOCKED IN (user 2026-12-06..09)",
+    "text": "Cleaver (melee, 2 damage) or Javelins (range 5). Multiattack 2. Other Skeleton Warriors, Archers and Mages within 3 gain +1 Attack.",
+    "flavor": "",
+    "open": "",
+    "status": "Studio v23",
     "attack2": {
       "name": "Javelins",
       "type": "Ranged",
@@ -1461,8 +1439,8 @@ window.NPC_CARDS = [
     "atk": 4,
     "res": 2,
     "skill": 2,
-    "img": "img/cards/NPC-12.jpg?v=1.21.0",
-    "imgFull": "img/cards/NPC-12_full.jpg?v=1.21.0",
+    "img": "img/studio-v23/NPC-12.webp",
+    "imgFull": "img/studio-v23/NPC-12.webp",
     "size": "Medium",
     "atk0": 0
   },
@@ -2448,19 +2426,19 @@ window.NPC_ABILITIES = {
     "forestBorn": true,
     "note": "Moves into Overgrowth and Thorns at normal cost and takes no Thorns Damage."
   },
-  "Warchief": {
+  "Champion": {
     "auto": true,
-    "badge": "Warchief (Aura 3)",
+    "badge": "Champion (Aura 3)",
     "aura": {
       "radius": 3,
       "atk": 1,
       "kinds": [
-        "Goblin",
-        "Hob-Goblin",
-        "Goblin Mage"
+        "Skeleton Warrior",
+        "Skeleton Archer",
+        "Skeleton Mage"
       ]
     },
-    "note": "Aura 3: other Goblins within 3 spaces get +1 Attack."
+    "note": "Aura 3: other Skeleton Warriors, Archers and Mages within 3 spaces get +1 Attack."
   },
   "Cheap Shot": {
     "auto": true,

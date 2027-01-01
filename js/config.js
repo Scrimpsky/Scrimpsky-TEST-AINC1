@@ -64,7 +64,7 @@ window.CONFIG = {
   },
 
   // Combat (LOCKED): 1d6 + Attack, hit if >= Toughness. A hit deals 1 Damage (+ bonuses).
-  // USER-APPROVED (2026-10-18): a Critical hit does +1 extra Damage, for heroes AND NPCs (e.g. a Goblin's 1 Damage becomes 2).
+  // USER-APPROVED (2026-10-18): a Critical hit does +1 extra Damage, for heroes AND NPCs (e.g. a Skeleton Warrior's 1 Damage becomes 2).
   // It stacks with card bonuses that also trigger on a Critical (hero: Steady Aim, Barbed Arrows, Twin Daggers, Deep Cut, Potent Spells;
   // NPC: Brutal - see npc.brutalStacksWithCrit). Not added to fixed-Damage or no-Damage attacks (Assassinate, Brew Flask, Wing Buffet).
   combat: { die: 6, baseDamage: 1, critBonusDamage: 1, critBonusUserApproved: true },
@@ -132,7 +132,7 @@ window.CONFIG = {
   // v1.8: every Basic map from maps/maps_catalog.csv is loaded from js/maps.js (tools/build_maps.py), grouped by environment.
   // These 3 are the fallback if js/maps.js is missing (they are the same pictures as MAP-CAVE-03 / MAP-CAVE-01 / MAP-RIVR-01).
   maps: [
-    { id: 'goblin-lair', name: 'Goblin Lair', img: 'img/maps/goblin-lair.jpg' },
+    { id: 'goblin-lair', name: 'Skeleton Crypt', img: 'img/maps/goblin-lair.jpg' },
     { id: 'mushroom-cavern', name: 'Mushroom Cavern', img: 'img/maps/mushroom-cavern.jpg' },
     { id: 'forest-river', name: 'Forest River Crossing', img: 'img/maps/forest-river.jpg' },
   ],
@@ -145,8 +145,8 @@ window.CONFIG = {
   npcPricing: { levelGapEp: 1, soloBuysLowerOnly: true, encounterLevelRule: true, overLevelAllowed: true },
   // Monster groups for auto-built encounters ('level' = any creature up to the party's level, priced).
   encounterPools: {
-    'Goblins (Goblin, Hob-Goblin, Goblin Mage)': ['Goblin', 'Hob-Goblin', 'Goblin Mage'],
-    'Basic Goblins only': ['Goblin'],
+    'Skeletons': ['Skeleton Warrior', 'Skeleton Archer', 'Skeleton Mage', 'Skeleton Champion'],
+    'Skeleton Warriors only': ['Skeleton Warrior'],
     'Any Level 1 creature': 1,           // a number = only NPCs of that Level
     'Any Level 2 creature': 2,
     'Any Level 3 creature': 3,
@@ -155,18 +155,18 @@ window.CONFIG = {
 
   // ---- DM setup: creature tokens (keyed by the sheet name; unknown creatures get initials + a generated colour) ----
   creatureTokens: {
-    'Goblin': { tag: 'GB', color: '#5f7d2a' }, 'Hob-Goblin': { tag: 'HG', color: '#8a4b1c' }, 'Goblin Mage': { tag: 'GM', color: '#5a3d8a' },
+    'Skeleton Warrior': { tag: 'SK', color: '#5f7d2a' }, 'Skeleton Archer': { tag: 'SA', color: '#8a4b1c' }, 'Skeleton Mage': { tag: 'SGM', color: '#5a3d8a' },
     'Woodlan Creature': { tag: 'WC', color: '#2f6b4a' }, 'Beast': { tag: 'BE', color: '#7a5a2e' }, 'Bandit': { tag: 'BA', color: '#4a4a52' },
     'Soldier/Mecernary': { tag: 'SM', color: '#6b2a2a' }, 'Mage': { tag: 'MG', color: '#2e4f8a' }, 'Elemental Spirit': { tag: 'ES', color: '#1f7f8a' },
     'Troll': { tag: 'TR', color: '#4e6b3a' }, 'Birds of Prey': { tag: 'BP', color: '#8a6d1f' },
     // v1.8 Level 2 / 3
-    'Goblin Warchief': { tag: 'GW', color: '#3f5a1a' }, 'Bandit Captain': { tag: 'BC', color: '#2f2f3a' }, 'Dire Wolf': { tag: 'DW', color: '#5b5b5b' },
+    'Skeleton Champion': { tag: 'SC', color: '#3f5a1a' }, 'Bandit Captain': { tag: 'BC', color: '#2f2f3a' }, 'Dire Wolf': { tag: 'DW', color: '#5b5b5b' },
     'Thornwood Stalker': { tag: 'TS', color: '#3b5e2b' }, 'Battle Mage': { tag: 'BM', color: '#29468a' }, 'Greater Elemental': { tag: 'GE', color: '#16707a' },
     'Troll Brute': { tag: 'TB', color: '#3e5a2c' }, 'Swamp Witch': { tag: 'SW', color: '#4b6b2e' }, 'Dragon Wyrmling': { tag: 'DY', color: '#9a3418' },
     'Dark Knight': { tag: 'DK', color: '#26262e' }, 'Young Dragon': { tag: 'YD', color: '#b02a12' }, 'Stone Giant': { tag: 'SG', color: '#6d6a60' },
-    'Lich': { tag: 'LI', color: '#4a2f6b' }, 'Archmage': { tag: 'AM', color: '#22408f' }, 'Crime Boss': { tag: 'CB', color: '#3a2a2a' },
+    'Lich': { tag: 'LI', color: '#4a2f6b' }, 'Archmage': { tag: 'AM', color: '#22408f' }, 'Crime Boss': { tag: 'SB', color: '#3a2a2a' },
     'Ash Demon': { tag: 'AD', color: '#7a1f12' }, 'Troll Chieftain': { tag: 'TC', color: '#35502a' }, 'Roc': { tag: 'RC', color: '#8a6a2a' },
-    'Elder Treant': { tag: 'ET', color: '#2e5a28' }, 'Storm Lord': { tag: 'SL', color: '#2b5f9a' },
+    'Elder Treant': { tag: 'WA', color: '#1f5a5a' }, 'Storm Lord': { tag: 'SL', color: '#2b5f9a' },
   },
   // Where the DM's creatures start on the map (hex columns/rows); the DM can drag them anywhere before Start Battle.
   monsterAreas: {
@@ -189,7 +189,7 @@ window.CONFIG = {
     rangedCloseQuarters: -1,        // NPC weapon ranged attack (bow, sling, thrown) while Engaged: Close Quarters -1 (David v0.1.3)
     // NPC thrown weapons need no pickup (David v0.1.3).
     meleeOnlyReactions: ['Dodge', 'Riposte', 'Tumble'],
-    brutalStacksWithCrit: true,     // OPEN (v1.8 overlap): Brutal "+1 Damage on a Critical" stacks with the user's general Critical +1 -> Hob-Goblin/Dark Knight Critical = base + 2
+    brutalStacksWithCrit: true,     // OPEN (v1.8 overlap): Brutal "+1 Damage on a Critical" stacks with the user's general Critical +1 -> Dark Knight Critical = base + 2
     // USER RULE (2026-10-18): NPCs Dash too. When no hero is in range of any of its attacks (after moving), an NPC Dashes
     // (moves up to 2 x Speed) instead of attacking. Auto DM does it; Human DM has a Dash button.
     dash: { enabled: true, multiplier: 2, userApproved: true },
@@ -311,8 +311,6 @@ window.CONFIG = {
   // v1.7 NPC second attack (OPEN placeholder): used ONLY when npc_deck.xlsx has no "Ranged Attack ..." columns. David's sheet wins.
   // Casters keep their Spell Attacks. Beast, Woodland Creature, Troll and Birds of Prey get none here (the sheet may say otherwise).
   npcRangedDraft: {
-    'Goblin':            { name: 'Short Bow', type: 'Ranged (bow)', range: 3 },
-    'Hob-Goblin':        { name: 'Crossbow', type: 'Ranged (crossbow)', range: 3 },
     'Bandit':            { name: 'Throwing Knives', type: 'Ranged (thrown, no pickup)', range: 3 },
     'Soldier/Mecernary': { name: 'Crossbow', type: 'Ranged (crossbow)', range: 3 },
     'Soldier/Mercenary': { name: 'Crossbow', type: 'Ranged (crossbow)', range: 3 },
@@ -323,7 +321,6 @@ window.CONFIG = {
 Object.assign(window.CONFIG,{
   "styles": {"Fighter":["Warrior","Archer","Assassin","Barbarian"],"Caster":["Wizard","Druid","Bard"],"Hybrid":["Paladin","Ranger","Cleric"]},
   "picks": {"Fighter":{"1":{"equipment":2,"abilities":2,"spells":0,"deck":10,"slots":3,"draw":2,"play":2},"2":{"equipment":3,"abilities":4,"spells":0,"deck":10,"slots":4,"draw":3,"play":3},"3":{"equipment":4,"abilities":5,"spells":0,"deck":10,"slots":5,"draw":4,"play":4}},"Caster":{"1":{"equipment":2,"abilities":2,"spells":3,"deck":10,"slots":2,"draw":1,"play":1},"2":{"equipment":3,"abilities":3,"spells":4,"deck":10,"slots":3,"draw":2,"play":2},"3":{"equipment":4,"abilities":4,"spells":5,"deck":10,"slots":4,"draw":3,"play":3}},"Hybrid":{"1":{"equipment":2,"abilities":2,"spells":2,"deck":10,"slots":2,"draw":1,"play":1},"2":{"equipment":3,"abilities":3,"spells":3,"deck":10,"slots":3,"draw":2,"play":2},"3":{"equipment":4,"abilities":4,"spells":4,"deck":10,"slots":4,"draw":3,"play":3}}},
-  "creatureTokens": {"Goblin":{"tag":"GB","color":"#5f7d2a"},"Hob-Goblin":{"tag":"HG","color":"#8a4b1c"},"Goblin Mage":{"tag":"GM","color":"#5a3d8a"},"Woodlan Creature":{"tag":"WC","color":"#2f6b4a"},"Beast":{"tag":"BE","color":"#7a5a2e"},"Bandit":{"tag":"BA","color":"#4a4a52"},"Soldier/Mecernary":{"tag":"SM","color":"#6b2a2a"},"Mage":{"tag":"MG","color":"#2e4f8a"},"Elemental Spirit":{"tag":"ES","color":"#1f7f8a"},"Troll":{"tag":"TR","color":"#4e6b3a"},"Birds of Prey":{"tag":"BP","color":"#8a6d1f"},"Goblin Warchief":{"tag":"GW","color":"#3f5a1a"},"Bandit Captain":{"tag":"BC","color":"#2f2f3a"},"Dire Wolf":{"tag":"DW","color":"#5b5b5b"},"Thornwood Stalker":{"tag":"TS","color":"#3b5e2b"},"Battle Mage":{"tag":"BM","color":"#29468a"},"Greater Elemental":{"tag":"GE","color":"#16707a"},"Troll Brute":{"tag":"TB","color":"#3e5a2c"},"Swamp Witch":{"tag":"SW","color":"#4b6b2e"},"Dragon Wyrmling":{"tag":"DY","color":"#9a3418"},"Dark Knight":{"tag":"DK","color":"#26262e"},"Young Dragon":{"tag":"YD","color":"#b02a12"},"Stone Giant":{"tag":"SG","color":"#6d6a60"},"Lich":{"tag":"LI","color":"#4a2f6b"},"Archmage":{"tag":"AM","color":"#22408f"},"Crime Boss":{"tag":"SB","color":"#3a2a2a"},"Ash Demon":{"tag":"AD","color":"#7a1f12"},"Troll Chieftain":{"tag":"TC","color":"#35502a"},"Roc":{"tag":"RC","color":"#8a6a2a"},"Elder Treant":{"tag":"WA","color":"#1f5a5a"},"Storm Lord":{"tag":"SL","color":"#2b5f9a"}},
   "viciousMockery": {"range":5,"applySpellDmg":false,"boostedBy":["WIZ-ABL-02"]},
   "styleStats": {"Barbarian":{"life":6,"speed":4,"tough":3,"atk":1,"res":1,"skill":1},"Bard":{"life":3,"speed":3,"tough":2,"atk":1,"res":1,"skill":1},"Cleric":{"life":5,"speed":3,"tough":3,"atk":1,"res":1,"skill":1},"Warrior":{"life":5,"speed":4,"tough":4,"atk":1,"res":1,"skill":1},"Archer":{"life":5,"speed":4,"tough":4,"atk":1,"res":1,"skill":1},"Assassin":{"life":5,"speed":5,"tough":4,"atk":1,"res":1,"skill":1},"Wizard":{"life":3,"speed":3,"tough":2,"atk":1,"res":1,"skill":1},"Druid":{"life":3,"speed":3,"tough":2,"atk":1,"res":1,"skill":1},"Paladin":{"life":4,"speed":4,"tough":3,"atk":1,"res":1,"skill":1},"Ranger":{"life":4,"speed":5,"tough":3,"atk":1,"res":1,"skill":1}},
   "maxLevel": 1,
