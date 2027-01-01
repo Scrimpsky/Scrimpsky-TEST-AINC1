@@ -20,6 +20,7 @@ with sync_playwright() as p:
     Object.assign(bard,{c:19,r:10,control:'npc'});
     Object.assign(w,{c:10,r:8,control:'npc',cards:{equipment:['ARC-EQP-01'],abilities:[]},quarry:m.id,
       life:4,maxLife:10,attacks:[{kind:'normal',uid:'norm'}],fx:[],spells:[id],acts:[],castThisTurn:false,studioRider:false});
+    if(id==='L1X-043') h.fx.push({speedZero:true,label:'Snared'});
     w.spellDown.clear();w.spellSpent.clear();
     const why=T.canCast(w,id);
     if(why)return why;
