@@ -271,7 +271,10 @@ async function asHero(h, fn) {
   if (h && h.side === 'pc' && h.control !== 'npc' && !AI_ACTOR) { const pa = ASK_FOR; ASK_FOR = h; try { return await fn(); } finally { ASK_FOR = pa; } }
   if (!h || h.control !== 'npc' || AI_ACTOR) return fn(); const prev = AI_ACTOR; AI_ACTOR = h; try { return await fn(); } finally { AI_ACTOR = prev; } }
 async function askAs(who, fn) { const pa = ASK_FOR; ASK_FOR = who; try { return await fn(); } finally { ASK_FOR = pa; } }
-function seatView(who) { return who === 'dm' ? { kind: 'dm' } : who && who.side === 'pc' ? { kind: 'hero', id: who.id } : null; }
+function seatView(who) {
+  // Companions share the controlling hero's hand, sheet and prompts.
+  if (who?.comp) who = compOwner(who);
+  return who === 'dm' ? { kind: 'dm' } : who && who.side === 'pc' ? { kind: 'hero', id: who.id } : null; }
 async function withView(v, fn) {   // show the screen from v while fn runs (only needed when the current view is a hero's)
   const cur = G ? viewer() : null; if (!v || !cur || cur.kind !== 'hero' || (v.kind === 'hero' && v.id === cur.id)) return fn();
   const prev = VIEW.temp; VIEW.temp = v; renderTable();
@@ -2038,8 +2041,9 @@ function expireEndOfTurn(u) {
 async function endTurn() {
   const u = current(); if (!u || G.busy) return;
   if(u.life>0 && compOf(u,'stag') && !G.over){
-    G.busy=true;
-    try {await asHero(u,()=>stagAction(u,3));}finally{G.busy=false;}
+    const game = G;
+    await asHero(u,()=>stagAction(u,3));
+    if (G !== game || current() !== u) return; // Undo or leave during the Stag step
     if(checkEnd())return;
   }
   G.acted.add(u.id);
@@ -2156,7 +2160,7 @@ function moveBlockReason(u) {
   return null;
 }
 function canDrag(u) {
-  if (PICK.react) return PICK.react.id === u.id;
+  if (PICK.react) return PICK.react.stag !== 'attack' && PICK.react.id === u.id;
   if (PICK.area || PICK.unit) return false;
   if (G.over) return false;
   if (G.phase === 'setup' || G.freeMove || !C.enforceMoveAndRange) return true;
@@ -2601,21 +2605,53 @@ function inspire(bard,t){
 function studioBuff(h,t,id,data,until='ownerNextTurn') {
   addFx(t,{...data,studio:id},until,h,CARD[id].name);
 }
-async function stagAction(h,n){
-  const pet=compOf(h,'stag');
-  if(!pet)return;
-  if(h.control==='npc'){
-    const dest=reactCells(pet,n,false).sort((a,b)=>nearMon(a)-nearMon(b))[0];
-    if(dest && nearMon(dest)<nearMon(pet)){const from={c:pet.c,r:pet.r};pet.c=dest.c;pet.r=dest.r;afterMove(pet,from);}
-  }else await studioMove(pet,n,'Move the Stag');
-  const target=await E.pickUnit('Stag • melee attack',nearbyFoes(pet),h);
-  if(!target)return;
-  const roll={kind:'melee'};
-  rollAttackDice(roll,target);
-  const hit=roll.d6+pet.stats.atk>=effTough(target);
-  animateAttack(pet,target,'melee');
-  log(pet.name+' rolls '+roll.d6+' + 1 against '+target.name+(hit?' and hits.':' and misses.'),hit?'hit':'miss');
-  if(hit)dmgNoRoll(target,1,'Stag');
+// Keep the Stag out of initiative. A local Undo restores the snapshot from
+// immediately before End Turn or Sic ’Em, including any movement already made.
+async function stagAction(h,n) {
+  const game=G, pet=compOf(h,'stag');
+  if (!pet) return;
+  const busy=game.busy;
+  game.busy=true;
+  try {
+    let target;
+    if (h.control==='npc') {
+      const dest=reactCells(pet,n,false).sort((a,b)=>nearMon(a)-nearMon(b))[0];
+      if(dest && nearMon(dest)<nearMon(pet)){const from={c:pet.c,r:pet.r};pet.c=dest.c;pet.r=dest.r;afterMove(pet,from);}
+      target=await E.pickUnit('Stag • melee attack',nearbyFoes(pet),h);
+    } else {
+      const pick=(stag,cells,label)=>pickHex('react',{stag,cells,label,n,id:pet.id,noAuto:true});
+      const cells=pet.fx.some(f=>f.speedZero || f.held || f.grabbedBy) ? [] : reactCells(pet,n,false);
+      const to=await pick('move',cells,'Move the Stag');
+      if (G!==game || !to || !pet.life) return;
+      if (!to.stay) {
+        const cell=cells.find(x=>x.c===to.c && x.r===to.r);
+        if (!cell) return;
+        const from={c:pet.c,r:pet.r};
+        pet.c=cell.c; pet.r=cell.r;
+        afterMove(pet,from);
+        log(pet.name+' moves '+cell.cost+' spaces.','play');
+      }
+      if (!pet.life || game.over) return;
+      const foes=nearbyFoes(pet);
+      if (!foes.length) {
+        toast('No enemy adjacent to the Stag.');
+        return;
+      }
+      const choice=await pick('attack',foes.map(t=>({c:t.c,r:t.r,target:t.id})),'Stag melee attack');
+      if (G!==game || !choice) return;
+      target=nearbyFoes(pet).find(t=>t.id===choice.target);
+    }
+    if (!target) return;
+    const roll={kind:'melee'};
+    rollAttackDice(roll,target);
+    const hit=roll.d6+pet.stats.atk>=effTough(target);
+    animateAttack(pet,target,'melee');
+    const b=`${pet.name} attacks ${target.name} and ${hit?'hits':'misses'}.`;
+    log(`${b} Die ${roll.d6} + ${pet.stats.atk} vs ${effTough(target)}.`,hit?'hit':'miss',{k:'play',b});
+    if(hit) dmgNoRoll(target,1,'Stag');
+  } finally {
+    game.busy=busy;
+  }
 }
 function stagNear(h,t=h){
   const stag=compOf(h,'stag');
@@ -3082,7 +3118,12 @@ async function playCard(h, id) {
     afterMove(h,from);
     log(c.name+' • '+h.name+' moves '+dist(from,h)+' spaces.','play');
   }
-  if(studioPowers.has(id))await studioPower(h,id,A,selected);
+  if(studioPowers.has(id)) {
+    const game=G;
+    await studioPower(h,id,A,selected);
+    if (G!==game) return;
+    if (id==='D2-DRU-PWR-04' && checkEnd()) return;
+  }
   else if (fx.when === 'onHit' || fx.when === 'onCrit') {
     A.played.push(c.name); A.locked = true;
     for (const op of fx.do || []) { if (['hitDmg', 'chooseOne', 'attackMode', 'thisAttack'].includes(op[0])) await KW.run(E, x, op); else A.onHitOps.push([c, op]); }
@@ -5184,12 +5225,13 @@ function pushUndo(label, force) {
 function undoBlock() {
   if (!G || G.phase !== 'battle') return 'Nothing to undo.';
   if (!UNDO.stack.length) return 'Nothing to undo (it never goes back past the start of the battle).';
-  if (G.busy || G.aiTurn) return 'Wait until the computer finishes acting.';
+  if ((G.busy && !PICK.react?.stag) || G.aiTurn) return 'Wait until the computer finishes acting.';
   if (document.querySelector('.modal-back')) return 'Close the open window first.';
   return null;
 }
 function doUndo() {
   const why = undoBlock(); if (why) { toast(why); return false; }
+  if (PICK.react?.stag) endPick('react',null);
   const { snap, label } = UNDO.stack.pop();
   G = snap; G.busy = false; G.aiTurn = null; syncLife();
   window.NARR?.stop(); HOLD.n = 0; HOLD.downs.length = 0; Object.keys(HURT).forEach(k => delete HURT[k]); document.getElementById('fxLayer')?.replaceChildren();
@@ -5526,7 +5568,7 @@ function cmdPanel(h) {
   return `<div class="sheet-actions">
     <div class="cmd-btns"><button id="attackBtn" class="primary ${st.off ? '' : 'ready'}" ${st.off ? 'disabled' : ''} title="${esc(st.why || 'Roll with the selected card')}">${esc(st.label)}</button>
     ${C.dash?.enabled && !h.dashed ? `<button id="dash" ${!own || dWhy ? `disabled title="${esc(dWhy || 'Not your turn.')}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>🏃‍♂️ Dash</button>` : h.dashed ? '<span class="muted small">🏃‍♂️ Dashing</span>' : ''}
-    <button id="endTurn" ${!own || (A && A.d6 != null) ? `disabled title="${!own ? 'Not your turn.' : 'Finish the current attack first'}"` : ''}>End turn ➜</button></div>
+    <button id="endTurn" ${!own || (A && A.d6 != null) ? `disabled title="${!own ? 'Not your turn.' : 'Finish the current attack first'}"` : ''}>${compOf(h,'stag') && own ? 'End turn · Stag next' : 'End turn'} ➜</button></div>
   </div>`;
 }
 const tyOf = id => ({ Equipment: 'equip', Ability: 'abil', Spell: 'spell', 'Power-up': 'pu', Class: 'cls' })[CARD[id]?.type] || 'other';
@@ -5587,7 +5629,23 @@ function logHtml() {
   return L.slice(0, 300).map(l => UI.fullLog ? `<div class="${l.cls} ${l.k === 'roll' ? 'roll' : ''}">${esc(l.msg)}</div>`
     : l.cls === 'round' ? `<div class="round">${esc(l.msg)}</div>` : `<div class="${l.k === 'roll' ? 'roll' : 'brief ' + (l.k || '')}">${esc(l.k === 'roll' ? l.msg : briefText(l))}</div>`).join('');
 }
+function stagPanel(R) {
+  const moving=R.stag==='move', pet=byId(R.id);
+  const buttons=moving
+    ? '<button id="stagStay">Stay here</button>'
+    : R.cells.map((p,i)=>`<button class="primary" data-stag-hit="${i}">Attack ${esc(byId(p.target)?.name)}</button>`).join('');
+  const instruction=moving
+    ? R.cells.length ? `Click a highlighted hex or drag the Stag up to ${R.n} hexes. Stay here to attack without moving.` : 'Movement blocked. Stay here to check for adjacent enemies.'
+    : 'Choose an adjacent enemy on the map or below. One melee attack, +1 to hit, 1 damage.';
+  return `<section class="sheet-actions stag-step" id="stagStep" aria-live="polite">
+    <img class="party-face" data-zoom="${STAG_CARD}" src="${IMGV('img/tokens/bestiary/stag.webp')}" alt="Stag">
+    <strong>${R.n===2?'Sic ’Em':'Stag turn'} · ${moving?'Move':'Attack'}</strong>
+    <div>♥ ${pet.life}/${pet.maxLife}</div><p>${instruction}</p>
+    ${buttons}<button id="stagSkip">${moving?'Skip Stag':'Skip attack'}</button>
+  </section>`;
+}
 function pickBar() {
+  if (PICK.react?.stag) return '';
   if (PICK.unit) { const P = PICK.unit;
     return `<div class="pickbar unit" id="unitBar">🎯 <b>${esc(P.title)}</b>: click ${P.max > 1 ? `up to ${P.max} highlighted enemies (${P.chosen.length}/${P.max} chosen)` : 'a highlighted enemy'} on the map. <button id="unitAuto" class="small">Pick for me</button>${P.max > 1 ? ` <button id="unitDone" class="small primary" ${P.chosen.length ? '' : 'disabled'}>Done</button>` : ''}</div>`; }
   if (PICK.react) { const R = PICK.react, h = byId(R.id);
@@ -5611,7 +5669,7 @@ function fineGridPath() {
 }
 function overlaySvg() {
   const u = current(); const polys = [fineGridPath()];
-  if (G.phase === 'battle' && !G.over && u && enforce()) {
+  if (G.phase === 'battle' && !G.over && u && enforce() && !PICK.react?.stag) {
     const hvw = heroViewOf();
     const mover = u.side === 'pc' ? (hvw && hvw !== u ? null : u) : G.dmMode === 'human' && !hvw ? u : null;
     if (mover && moveBudget(mover) > 0 && !G.busy) for (const [k, cost] of reachable(mover, moveBudget(mover))) { if (!cost) continue; const [c, r] = k.split(',').map(Number); polys.push(`<polygon class="mv" points="${hexPoly(c, r)}"><title>${cost}</title></polygon>`); }
@@ -5629,7 +5687,7 @@ function overlaySvg() {
   Object.entries(G.snares || {}).forEach(([hid, p]) => polys.push(`<polygon class="snare" points="${hexPoly(p.c, p.r)}"><title>Snare (${esc(byId(hid)?.name || '')})</title></polygon>`));
   if (G.phase === 'battle' && !G.over && u && u.side === 'pc' && u.control !== 'npc' && !G.busy) liveComps().filter(c => c.ownerId === u.id && c.moveLeft > 0).forEach(c => { for (const [k, cost] of reachable(c, c.moveLeft)) { if (!cost) continue; const [cc, r] = k.split(',').map(Number); polys.push(`<polygon class="mv comp" points="${hexPoly(cc, r)}"/>`); } });
   heroesThrown().forEach(({ h, w, pos }) => polys.push(`<polygon class="thrown" points="${hexPoly(pos.c, pos.r)}"><title>${esc(CARD[w].name)} (${esc(h.name)})</title></polygon>`));
-  if (PICK.react) PICK.react.cells.forEach(p => polys.push(`<polygon class="react" points="${hexPoly(p.c, p.r)}"><title>${p.cost} sp</title></polygon>`));
+  if (PICK.react && PICK.react.stag!=='attack') PICK.react.cells.forEach(p => polys.push(`<polygon class="react" points="${hexPoly(p.c, p.r)}"><title>${p.cost} sp</title></polygon>`));
   if (PICK.area) { const A = PICK.area, h = byId(A.h);
     if (A.shape.kind !== 'self') (A.shape.kind === 'chain' ? chainNext(h, A.shape, A.chain || []) : A.centres).forEach(p => polys.push(`<polygon class="area-c" points="${hexPoly(p.c, p.r)}"/>`));
     if (A.at && h) areaCellsAt(h, A.shape, A.at).forEach(p => polys.push(`<polygon class="area" points="${hexPoly(p.c, p.r)}"/>`)); }
@@ -5640,7 +5698,7 @@ function tokensHtml() {
   const W0 = HW / GR.imgW * 100, hv = heroViewOf();
   return units().filter(u => !u.dead && !(u.comp && u.life <= 0 && compOwner(u)?.dead)).map(u => { const p = hexPx(u.c, u.r);
     const W = W0 * (u.side !== 'npc' ? 1 : u.size === 'Giant' ? 2.9 : u.size === 'Large' ? 1.25 : 1), sz = u.side === 'npc' ? 'sz-' + (u.size || 'Medium').toLowerCase() : '';
-    return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${PICK.unit && PICK.unit.ids.includes(u.id) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
+    return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${(PICK.unit?.ids.includes(u.id) || PICK.react?.cells.some(p=>p.target===u.id)) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
      title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp === 'stag' ? `<span class="portrait stag" style="${portraitStyle(STAG_CARD)}"></span><span class="tcard ${p.x > GR.imgW * .6 ? 'left' : ''} ${p.y > GR.imgH * .5 ? 'up' : ''}"><img src="${CARD[STAG_CARD].img}" alt="Stag"></span>` : u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>` : `${u.card ? `<span class="portrait npcp" style="${portraitStyle(u.card)}"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
 }
 // Per-device view only. Reapply after table renders without changing G or the multiplayer snapshot.
@@ -5767,12 +5825,13 @@ function renderTable() {
   CMD.on = !!(trayH && cu0 === trayH);
   if (UI.dmPop && (!cu0 || cu0.id !== UI.dmPop)) UI.dmPop = null;
   const dmPopOk = !hv && !!UI.dmPop;
+  const stag = PICK.react?.stag && PICK.react;
 
   const cu = G.phase === 'battle' && !G.over ? current() : null;
-  const whose = !cu ? '' : cu.side === 'npc' ? `<span class="whose dm" id="whose">🐉 ${esc(cu.name)} · ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span>`
+  const whose = !cu ? '' : stag ? `<span class="whose me" id="whose">Stag · ${stag.stag==='move'?'Move':'Attack'}</span>` : cu.side === 'npc' ? `<span class="whose dm" id="whose">🐉 ${esc(cu.name)} · ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span>`
     : cu.control === 'npc' ? `<span class="whose npc" id="whose">🤖 ${esc(cu.name)} (NPC hero) is acting</span>` : `<span class="whose me" id="whose">🎮 ${esc(cu.name)}'s turn — your move</span>`;
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span class="round">${G.phase === 'battle' ? 'Round ' + G.round : 'Setup'}</span>${whose}${viewSelHtml(v)}<span class="tb-gap"></span>
-    <button id="undo" class="small" ${!UNDO.stack.length || G.busy || G.aiTurn || G.phase !== 'battle' ? 'disabled' : ''} title="Undo the last action (Ctrl+Z / Cmd+Z). ${UNDO.stack.length ? 'Last: ' + esc(UNDO.stack[UNDO.stack.length - 1].label) : 'Nothing to undo yet'}">↶ Undo${UNDO.stack.length ? ` (${UNDO.stack.length})` : ''}</button>
+    <button id="undo" class="small" ${!UNDO.stack.length || (G.busy && !PICK.react?.stag) || G.aiTurn || G.phase !== 'battle' ? 'disabled' : ''} title="Undo the last action (Ctrl+Z / Cmd+Z). ${UNDO.stack.length ? 'Last: ' + esc(UNDO.stack[UNDO.stack.length - 1].label) : 'Nothing to undo yet'}">↶ Undo${UNDO.stack.length ? ` (${UNDO.stack.length})` : ''}</button>
     <button id="settingsBtn" class="small" title="Table settings: action speed, narrator, voice, volume">Settings</button>
     <button id="freeMove" class="small ${G.freeMove ? 'on-warn' : ''}" title="Override: drag any token anywhere and ignore range limits">${G.freeMove ? '🔓 Free move ON' : 'Rules: move & range'}</button>
     <div class="toggle small" id="dmToggle"><button data-dm="auto" class="${G.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${G.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
@@ -5783,7 +5842,7 @@ function renderTable() {
         <img class="cardPreview" alt="" hidden>
       </aside>
       <aside class="side">
-        <div class="sheet-scroll">
+        <div class="sheet-scroll" ${stag ? 'inert' : ''}>
         ${trayH ? heroSheet(trayH, !!hv) : ''}
         ${pickBar()}
       <section class="dock parchment">${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>
@@ -5793,7 +5852,7 @@ function renderTable() {
 
       ${hv ? '' : `<aside class="dm parchment"><h3>DM area <span class="muted small">${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
       </div></div>
-      ${trayH ? cmdPanel(trayH) : ''}</aside>
+      ${stag ? stagPanel(stag) : trayH ? cmdPanel(trayH) : ''}</aside>
       <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${G.map.img})">${overlaySvg()}${tokensHtml()}</div>
         ${G.phase === 'battle' ? trackerHtml(v) : ''}
         <div class="mapTools" title="Right-drag the map to pan · Wheel to zoom">
@@ -5801,7 +5860,7 @@ function renderTable() {
           <button id="fitMap" aria-label="Fit map">◎</button>
           <button id="zoomOut" aria-label="Zoom out">−</button>
         </div></main>
-      <footer class="tray parchment">${trayH ? heroTray(trayH) : dmTray()}</footer>
+      <footer class="tray parchment" ${stag ? 'inert' : ''}>${trayH ? heroTray(trayH) : dmTray()}</footer>
     </div>${dmPopOk ? dmPopHtml() : ''}`;
   G.flash = null;
   wire();
@@ -5824,6 +5883,12 @@ function wire() {
     if (mp && !(PICK.react || PICK.area || PICK.unit)) mp.addEventListener('click', ev => clickMove(ev, mp));   // v1.10: click a green hex to move (heroes and Human-DM NPCs)
     if (mp && (PICK.react || PICK.area)) mp.addEventListener('click', ev => {
       const m2 = $('#map') || mp, r = m2.getBoundingClientRect(); if (!r.width) return; const hx = pxToHex((ev.clientX - r.left) / r.width * GR.imgW, (ev.clientY - r.top) / r.height * GR.imgH);
+      if (PICK.react?.stag==='attack') {
+        const id=ev.target.closest('[data-tok]')?.dataset.tok;
+        const target=PICK.react.cells.find(x=>x.target===id || footprint(byId(x.target)).some(p=>p.c===hx.c && p.r===hx.r));
+        if (target) endPick('react',target); else toast('Choose a highlighted enemy or skip the attack.');
+        return;
+      }
       if (PICK.react) { const p = PICK.react.cells.find(x => x.c === hx.c && x.r === hx.r); if (p) endPick('react', p); else toast(`${PICK.react.label}: pick a highlighted space.`); return; }
       if (PICK.area && PICK.area.shape.kind === 'chain') { const P = PICK.area, h = byId(P.h), ch = P.chain = P.chain || [];   // v1.10.2 Chain Lightning II: click the links one by one
         const m = liveMonsters().find(u => footprint(u).some(q => q.c === hx.c && q.r === hx.r));   // v1.11: any of a Giant's 7 hexes
@@ -5836,6 +5901,9 @@ function wire() {
   const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
   const U = (label, fn) => (...a) => { pushUndo(typeof label === 'function' ? label(...a) : label); return fn(...a); };   // snapshot, then act
   on('#undo', () => doUndo());
+  on('#stagStay', () => endPick('react',{stay:true}));
+  on('#stagSkip', () => endPick('react',null));
+  $$('[data-stag-hit]').forEach(b=>b.onclick=()=>endPick('react',PICK.react.cells[+b.dataset.stagHit]));
   // v1.11 tray + command panel
   on('#attackBtn', () => pressAttack(current()));
   on('#logFull', () => { UI.fullLog = !UI.fullLog; renderTable(); });
@@ -5868,7 +5936,7 @@ function wire() {
   { const dt = $('#dmTarget'); if (dt) dt.onchange = e => { UI.dmTarget = { m: current()?.id, h: e.target.value }; }; }
   $$('.hero-panel .hp-head').forEach(el => el.addEventListener('click', e => { if (e.target.closest('button, [data-zoom]')) return;
     const id = el.closest('.hero-panel').dataset.unit; if (current()?.id === id) return; UI.open.has(id) ? UI.open.delete(id) : UI.open.add(id); renderTable(); }));
-  on('#leave', async () => { if (G.phase === 'setup' || G.over || await ask('Leave the table?', 'This battle will be lost.', [{ label: 'Leave', value: true, cls: 'danger' }, { label: 'Stay', value: false }])) { G = null; showLobby(); } });
+  on('#leave', async () => { if (G.phase === 'setup' || G.over || await ask('Leave the table?', 'This battle will be lost.', [{ label: 'Leave', value: true, cls: 'danger' }, { label: 'Stay', value: false }])) { if (PICK.react?.stag) endPick('react',null); G = null; showLobby(); } });
   on('#freeMove', () => { G.freeMove = !G.freeMove; log(G.freeMove ? 'Free move ON: any token can be dragged anywhere and range is not enforced.' : 'Free move OFF: movement and range rules enforced.', 'sys'); renderTable(); });
   $$('#dmToggle [data-dm]').forEach(b => b.onclick = async () => {
     G.dmMode = store.dmMode = b.dataset.dm; save(); log(`DM mode: ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}.`, 'sys'); renderTable();

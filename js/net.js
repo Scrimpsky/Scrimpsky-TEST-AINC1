@@ -313,6 +313,7 @@ MP.routePick = (kind, data) => {
 const same = (a, b) => a && b && a.c === b.c && a.r === b.r;
 function checkPick(q, v) {   // the DM checks the player's answer against the offered spaces
   const d = q.data;
+  if (q.kind === 'react' && d.stag==='move' && v?.stay) return {stay:true};
   if (q.kind === 'react') return (v && d.cells.find(x => same(x, v))) || d.auto || null;
   if (!v) return null;   // Cancel
   if (d.shape && d.shape.kind === 'self') return d.at;

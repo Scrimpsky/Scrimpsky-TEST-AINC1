@@ -1084,3 +1084,8 @@ body.tavern{background:#130e09}
 .token.comp:has(.stag):hover{z-index:20}
 .token.comp:hover .tcard{display:block}
 #initTracker .init-score{cursor:help;font-size:12px;padding:1px 4px;border-radius:4px;background:#120d09;color:#ffe39d}
+.v111 .stag-step{flex:none;max-height:70%;overflow:auto;color:#ffebc4;background:linear-gradient(#3c281a,#170e09)}
+.stag-step .party-face{width:46px;height:46px;border-radius:50%;border:2px solid #d3a656;float:left;margin-right:10px;cursor:zoom-in}
+.stag-step strong{display:block;font-size:18px;margin:4px 0;color:#ffda88}
+.stag-step p{clear:both;padding-top:9px;line-height:1.4;margin:0 0 8px}
+.stag-step button{display:block;width:100%;margin:6px 0}
