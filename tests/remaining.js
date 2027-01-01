@@ -1044,14 +1044,20 @@ scenario(8,'D2-WIZ-PWR-05',async ({h,eq,play})=>{
   eq(spellRangeOf(h,'WIZ-SPL-02'),7)
 });
 // Nature's Blessing
-scenario(8,'DRU-PWR-05',async ({h,a,b,pos,eq,play})=>{
+scenario(8,'DRU-PWR-05',async ({h,a,b,pos,eq,play,pet,option,ok})=>{
+  const stag=pet(12,8);
+  const far=pet(13,8), fallen=pet(10,7);
+  far.life=1;fallen.life=0;
+  ok(option().disabled,'no wounds in range');
+  stag.life=1;
+  ok(!option().disabled,'Stag is the only wounded ally in range');
   h.life=a.life=b.life=1;
   pos(a,8);
   pos(b,7);
   await play();
   eq(h.life,2);
   eq(a.life,2);
-  eq(b.life,1)
+  eq(b.life,1);eq(stag.life,2);eq(far.life,1);eq(fallen.life,0)
 });
 // Ironbark
 scenario(8,'DRU-PWR-08',async ({h,a,pos,ok,eq,incoming})=>{

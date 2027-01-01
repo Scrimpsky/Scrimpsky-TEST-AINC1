@@ -115,7 +115,7 @@ window.CARD_FX = {
   "DRU-ABL-08": {"auto":true},
   "DRU-EQP-02": {"auto":true},
   "DRU-EQP-05": {"auto":true,"stats":{"speed":2},"flying":true},
-  "DRU-PWR-05": {"when":"turn","auto":true,"do":[["heroesWithin",2,[["healT",1]]]]},
+  "DRU-PWR-05": {"when":"turn","auto":true},
   "DRU-PWR-08": {"when":"reactAllyHit","usesReaction":true,"range":3,"do":[["reduceDmg",2]],"auto":true},
   "DRU-PWR-14": {"when":"turn","auto":true,"do":[]},
   "DRU-SPL-01": {"auto":true,"spell":{"kind":"attack","range":6,"noDamage":true,"ownRange":true,"flip":0}},

@@ -52,7 +52,7 @@ function onMsg(m) {
     case 'presence': if (MP.role === 'dm') { if (m.online) handBack(m.nick); checkOffline(); } break;
     case 'state': if (MP.remote) applyState(m.snap); break;
     case 'act': if (MP.role === 'dm') runAct(m); break;
-    case 'answer': if (MP.role === 'dm') { const q = asks[m.pid]; if (q && q.pick) { delete asks[m.pid]; waitChip(); q.res(checkPick(q, m.v)); break; } if (q) { delete asks[m.pid]; waitChip(); q.res(q.buttons[m.i] ? q.buttons[m.i].value : q.buttons[0].value); } } break;
+    case 'answer': if (MP.role === 'dm') { if(M().paused()){const q=asks[m.pid];if(q)q.pendingAnswer=m;break;} const q = asks[m.pid]; if (q && q.pick) { delete asks[m.pid]; waitChip(); q.res(checkPick(q, m.v)); break; } if (q) { delete asks[m.pid]; waitChip(); q.res(q.buttons[m.i] ? q.buttons[m.i].value : q.buttons[0].value); } } break;
     case 'prompt': if (MP.remote) { if (m.pick) showPick(m); else showPrompt(m); } break;
     case 'unprompt': $(`.modal-back[data-pid="${m.pid}"]`)?.remove(); { const P = M().PICK; ['react', 'area'].forEach(k => { if (P[k] && P[k].pid === m.pid) { P[k] = null; M().renderTable(); } }); } break;
     case 'fx': if (MP.remote) playFx(m.fx); break;
@@ -181,6 +181,7 @@ const ownerOf = u => u ? (u.comp ? M().byId(u.ownerId)?.owner : u.owner) : null;
 async function runAct(m) {
   const g = G(), from = m.from, deny = msg => sendRaw({ t: 'toast', to: from, msg });
   if (!g) return deny('No battle is running.');
+  if (M().paused()) return deny('The DM paused the battle.');
   const fn = M().MP_ACTIONS[m.name]; if (!fn) return deny('Unknown action.');
   const args = (m.args || []).map(a => a && typeof a === 'object' && a.u ? M().byId(a.u) : a);
   const cu = M().current();
@@ -211,7 +212,7 @@ MP.send = (name, args) => {
 };
 let lastSnapMp = null, lastTurnKey = null;
 function applyState(snap) {
-  if (!snap) { if (G()) { M().setG(null); M().showLobby(); } return; }
+  if (!snap) { pending=null; window.NARR?.stop(); if (G()) { M().setG(null); M().showLobby(); } return; }
   if (holdState && holdState(snap)) return;   // M3: let the walk / attack animation finish first
   const wasTable = !!G();
   try { M().restoreGame(snap); } catch (e) { M().toast(e.message); return; }
@@ -245,6 +246,21 @@ MP.routeAsk = (who, title, body, buttons) => {
     sendRaw({ t: 'prompt', to: h.owner, pid: id, title, body, buttons: buttons.map(b => ({ label: b.label, cls: b.cls || '' })) });
     waitChip();
   });
+};
+MP.clearBattlePrompts=()=>{
+  for(const id of Object.keys(asks)){
+    sendRaw({t:'unprompt',to:asks[id].nick,pid:+id});
+    delete asks[id];
+  }
+  waitChip();
+};
+MP.resumeAnswer=()=>{
+  for(const [id,q] of Object.entries(asks)){
+    const m=q.pendingAnswer;
+    if(!m) continue;
+    delete asks[id];waitChip();
+    q.res(q.pick ? checkPick(q,m.v) : (q.buttons[m.i] || q.buttons[0]).value);
+  }
 };
 function waitChip() {
   $('#mpWait')?.remove(); const open = Object.entries(asks); if (!open.length) return;
