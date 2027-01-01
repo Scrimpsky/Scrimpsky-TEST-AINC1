@@ -47,6 +47,7 @@ function stopBattle(leave=true) {
   UNDO.stack=[]; UI.dmPop=UI.dmTarget=null;
   pausedBattle=null;
   if (!leave) {
+    delete G.aiPlay;
     G.busy=false; G.aiTurn=null; G.atk=null; G.over='stopped';
     log('Encounter stopped by the DM.', 'sys', {b:'Encounter stopped by the DM.'});
     renderTable();
@@ -59,7 +60,7 @@ function pauseBattle(action='pause') {
   if (!G || MP.remote || pausedBattle || G.over || G.phase!=='battle') return;
   pausedBattle=G;
   window.NARR?.stop();
-  const running=document.getAnimations().filter(a=>a.playState==='running' && a.effect?.target?.closest?.('#map,#fxLayer'));
+  const running=document.getAnimations().filter(a=>a.playState==='running' && a.effect?.target?.closest?.('#map,#fxLayer,.tray,#aiPlay'));
   running.forEach(a=>a.pause());
   const dialog=document.createElement('dialog');
   dialog.id='battlePause';
@@ -1582,7 +1583,7 @@ async function offerLifeward(t, dealt, opts = {}) {
       yes = await askAs(wielder, () => ask('Lifeward Pendant', `${cardImg('WIZ-EQP-08', 'small')}<p>${body}</p>`, [{ label: 'Use Lifeward Pendant', value: true, cls: 'primary' }, { label: 'No', value: false }]));
     }
     if (!yes) continue;
-    spendReaction(wielder, 'Lifeward Pendant');
+    await previewPlay(wielder,'WIZ-EQP-08','',t); spendReaction(wielder, 'Lifeward Pendant');
     log(`${wielder.name} uses Lifeward Pendant: ${t.name} heals ${healN}.`, 'play');
     if (G) G._lifewardQuiet = true;
     try { healBy(wielder, t, healN, `Lifeward Pendant (${wielder.name})`); }
@@ -1923,6 +1924,7 @@ async function fireTriggers(h, on, x = {}) {
   for (const t of triggersOf(h, on, x)) {
     if (!t.do) continue;
     if (t.ask && !(await ask(CARD[t.id].name, t.ask, [{ label: 'Yes', value: true, cls: 'primary' }, { label: 'Not now', value: false }]))) continue;
+    if (t.ask) await previewPlay(h,t.id,'',x.t);
     if (t.per) markUsed(h, t.key, t.per);
     log(`${CARD[t.id].name} triggers.`, 'muted');
     for (const op of t.do) await KW.run(E, { h, t: x.t, A: x.A, card: CARD[t.id] }, op);
@@ -1969,6 +1971,7 @@ async function startBattle() {
   // pause: "Play when initiative is rolled" power-ups (Quick Reflexes) before the order is fixed
   for (const h of G.heroes.filter(x => x.control === 'npc')) {
     for (const id of h.hand.filter(id => FX[id]?.when === 'initiative')) { if (h.preplays >= h.picks.play) break;
+      await previewPlay(h,id);
       h.hand.splice(h.hand.indexOf(id), 1); h.discard.push(id); h.preplays++; log(`${h.name} (NPC hero) plays ${CARD[id].name}.`, 'play');
       await asHero(h, async () => { for (const op of FX[id].do) await KW.run(E, { h, card: CARD[id] }, op); }); }
   }
@@ -2011,6 +2014,7 @@ function refillPU(h) {
   const need = Math.max(0, h.picks.slots - Number(has(h,'L1X-001')) - h.hand.length); if (!need) return 0;
   const n = Math.min(need, h.deck.length);
   for (let i = 0; i < n; i++) h.hand.push(h.deck.shift());
+  h.drawCount=(h.drawCount||0)+n;
   if (n) log(`${h.name} draws ${n} power-up${n > 1 ? 's' : ''} at the start of the turn (${h.hand.length}/${h.picks.slots} in play; deck ${h.deck.length}).`, 'muted');
   if (n < need) log(`${h.name}'s power-up deck is empty: ${need - n === need ? 'no power-up drawn' : `${need - n} short`} (${h.hand.length}/${h.picks.slots} in play; ${h.discard.length} in the discard pile).`, 'muted');
   return n;
@@ -2021,11 +2025,13 @@ function draw(h, n, first) {
     if (!h.deck.length) { if (C.reshuffleDiscard && h.discard.length) { h.deck = shuffle(h.discard); h.discard = []; } else { log(`${h.name}'s power-up deck is empty (no reshuffle during a battle — OPEN).`, 'muted'); break; } }
     h.hand.push(h.deck.shift()); drew++;
   }
+  if (!first && drew) h.drawCount=(h.drawCount||0)+drew;
   if (drew) log(`${h.name} draws ${drew} power-up${drew > 1 ? 's' : ''}${first ? ' (fill slots)' : ''}.`, 'muted');
 }
 
 // ---- turns ----
 async function nextTurn() {
+  delete G.aiPlay;
   if (checkEnd()) return;
   for (let guard = 0; guard < 60; guard++) {
     G.turn++;
@@ -2065,11 +2071,11 @@ async function nextTurn() {
   if (u.side === 'pc') {
     if(u.style==='Bard'){
       const pick=await asHero(u,()=>E.pickUnit('Inspiration',nearbyAllies(u,has(u,'D2-BRD-EQP-02')?5:3),u));
-      if(pick)inspire(u,pick);
+      if(pick){await previewPlay(u,u.classCard,'Inspiration',pick);inspire(u,pick);}
     }
     if(has(u,'PAL-ABL-05')){
       const x=await asHero(u,()=>E.pickUnit('Aura of Vitality',nearbyAllies(u).filter(x=>x.life===1),u));
-      if(x)heal(x,1,'Aura of Vitality');
+      if(x){await previewPlay(u,'PAL-ABL-05','',x);heal(x,1,'Aura of Vitality');}
     }
     if (u.drawStarted) refillPU(u); else u.drawStarted = true;   // v1.13 note 9: the opening hand is already full on the first turn
     u.playsUsed = u.preplays || 0; u.preplays = 0; u.attackedThisTurn = false; u.cleaveUsed = false; u.twiceUsed = false;
@@ -2091,6 +2097,7 @@ async function looseIt(u) {
   const yes = u.control === 'npc' ? liveMonsters().some(m => dist(m, u) <= effSpeed(u) + 1)
     : await ask(`${esc(u.name)}: Loose It?`, '<p>Your melee attacks get <b>+1 Attack</b> this turn, and enemy melee attacks against you get <b>+1 Attack</b> until the start of your next turn.</p>', [{ label: 'Loose It!', value: true, cls: 'primary' }, { label: 'Not this turn', value: false }]);
   if (!yes) return;
+  await previewPlay(u,cardsOf(u).find(id=>FX[id]?.looseIt) || u.classCard,'Loose It');
   addFx(u, { meleeAtkBonus: 1 }, 'endTurn', u, 'Loose It'); addFx(u, { looseVsMe: 1 }, 'ownerNextTurn', u, 'Loose It (open to melee)');
   log(`${u.name} Looses It: +1 Attack on melee attacks this turn; enemy melee attacks get +1 Attack against ${u.name} until the start of their next turn.`, 'play');
 }
@@ -2759,6 +2766,7 @@ async function stagAction(h,n) {
       target=nearbyFoes(pet).find(t=>t.id===choice.target);
     }
     if (!target) return;
+    await previewPlay(h,STAG_CARD,'Stag attack',target);
     const roll={kind:'melee'};
     rollAttackDice(roll,target);
     const hit=roll.d6+pet.stats.atk>=effTough(target);
@@ -3235,6 +3243,7 @@ async function playCard(h, id) {
   const dest = moving && await pickPowerCell(h,id,selected);
   if (moving && !dest) return;
   if(id==='D2-UNI-PWR-12' && !await askAs(selected,()=>ask(c.name,'Trade places with '+esc(h.name)+'?',[{label:'Swap',value:true},{label:'Decline',value:false}])))return;
+  if (h.hand.includes(id)) await previewPlay(h,id,'',selected || (G.atk?.target ? byId(G.atk.target) : null));
   if (!discardPowerUp(h, id)) { log(`${h.name} can't play ${c?.name || id}: it is not in hand.`, 'muted'); return; }
   h.playsUsed++;
   log(`${h.name} plays ${c.name}.`, 'play');
@@ -3338,8 +3347,10 @@ async function useActivation(h, id) {
     if(id==='D2-BRD-ABL-03'){
       const x=await E.pickUnit('Dance Partner',nearbyAllies(h),h);
       if(!x)return;
+      await previewPlay(h,id,'',x);
       h.danceUsed=true;await studioMove(x,1,'Dance Partner');
     }else{
+      await previewPlay(h,id);
       standFree(h);h.usedFight.add(id+':act');
     }
     renderTable();return;
@@ -3351,9 +3362,11 @@ async function useActivation(h, id) {
     const patients=flaskPatients(h).filter(t=>id!=='L1X-007'||t!==h);
     const t=await E.pickUnit(CARD[id].name,patients,h);
     if(!t){toast('No wounded hero in reach.');return;}
+    await previewPlay(h,id,'',t);
     await studioHeal(h,t,id==='L1X-007'?2:1,id,false);
   }
   if (a.usesReaction && !canUseReaction(h)) { toast('Reaction already used.'); return; }
+  if (!['L1X-007','D2-UNI-EQP-12'].includes(id)) await previewPlay(h,id);
   markUsed(h, id + ':act', a.per);
   if (a.usesAction) { useOneAction(h); h.castThisTurn = true; G.atk = null; }
   if (a.usesReaction) spendReaction(h, CARD[id].name);
@@ -3708,6 +3721,7 @@ async function castSpell(h, id, opts = {}) {
   let area = null;
   if (isAreaSave(id)) { area = await chooseArea(h, id); if (!area) { renderTable(); return false; } }
   if (sp.kind === 'entangle') { area = await pickEntangle(h, id, opts); if (!area) { renderTable(); return false; } }
+  await previewPlay(h,id);
   spendCast(h, opts, id); if (!opts.scroll) flipDown(h, id);
   unconceal(h, 'cast a spell');
   h.casts = (h.casts || 0) + 1;
@@ -3971,6 +3985,7 @@ function smiteOptions(h, A) {
 }
 async function castSmite(h, id) {
   const A = G.atk, sp = FX[id].spell, c = CARD[id], t = byId(A.target);
+  await previewPlay(h,id,'',t);
   flipDown(h, id); A.smites = (A.smites || 0) + 1; A.played.push(c.name);
   log(`${h.name} casts ${c.name} on the hit${isOnce(id) ? ' (once per fight)' : ''}.`, 'play');
   const x = { h, A, t, card: c };
@@ -3982,6 +3997,7 @@ async function castSmite(h, id) {
 async function layOnHands(h) {
   if (!(h.lohLeft > 0)) return;
   const t = await pickAlly(h, 'adj', 'Lay on Hands: heal which hero?'); if (!t) return;
+  await previewPlay(h,h.classCard,'Lay on Hands',t);
   h.lohLeft--; log(`${h.name} uses Lay on Hands (${h.lohLeft} left this fight).`, 'play'); healBy(h, t, 2, `Lay on Hands (${h.name})`); renderTable();
 }
 
@@ -4072,6 +4088,7 @@ async function offerReaction(h, when, title, body, ctx = {}) {
       if (!canPlay(h)) break;
       const yes = await askAs(h, () => ask(title, `${cardImg(id, 'small')}<p>${body} Play <b>${esc(CARD[id].name)}</b>?</p>`, [{ label: `Play ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]));
       if (yes) {
+        await previewPlay(h,id);
         discardPowerUp(h, id); h.playsUsed++;
         spendReaction(h, CARD[id].name);
         log(`${h.name} plays ${CARD[id].name}.`, 'play');
@@ -4081,7 +4098,7 @@ async function offerReaction(h, when, title, body, ctx = {}) {
   }
   for (const id of gearIds) {
     const yes = await askAs(h, () => ask(title, `${cardImg(id, 'small')}<p>${body} Use <b>${esc(CARD[id].name)}</b>?</p>`, [{ label: `Use ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]));
-    if (yes) { spendReaction(h, CARD[id].name); return id; }
+    if (yes) { await previewPlay(h,id); spendReaction(h, CARD[id].name); return id; }
   }
   return null;
 }
@@ -4161,7 +4178,7 @@ async function resolveMoveReactions(m, prev) {
       const enteredAdj = adjacent(h, to) && hexDist(h, from) > 1;
       if(enteredAdj && h.style==='Warrior' && canUseReaction(h) &&
         await asHero(h,()=>ask('Hold the Line','Stop '+esc(m.name)+' here?',[{label:'Stop',value:true},{label:'Pass',value:false}]))){
-        spendReaction(h,'Hold the Line');stoppedAt=i;break;
+        await previewPlay(h,h.classCard,'Hold the Line',m); spendReaction(h,'Hold the Line');stoppedAt=i;break;
       }
       if (enteredAdj && canUseReaction(h) && (h.hand || []).includes('FTR-PWR-11') && canPlay(h)) {
         const id = await offerReaction(h, 'reactEnterAdjacent', `${esc(m.name)} moves next to ${esc(h.name)}.`, 'Hold the Line:');
@@ -4194,7 +4211,7 @@ async function monsterMoved(m, prev) {
         const sp = FX[id].spell;
         if (sp.usesReaction !== false && !canUseReaction(h)) continue;
         if (await ask(`${esc(m.name)} moves next to ${esc(h.name)}`, `${cardImg(id, 'small')}<p>Cast <b>${esc(CARD[id].name)}</b> (reaction, ${sp.teleport ? 'Teleport' : 'move'} ${sp.move})?</p>`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }])) {
-          flipDown(h, id); if (sp.usesReaction !== false) spendReaction(h, CARD[id].name); log(`${h.name} casts ${CARD[id].name} (reaction).`, 'play'); await reactMove(h, sp.move, sp.teleport, CARD[id].name); return;
+          await previewPlay(h,id); flipDown(h, id); if (sp.usesReaction !== false) spendReaction(h, CARD[id].name); log(`${h.name} casts ${CARD[id].name} (reaction).`, 'play'); await reactMove(h, sp.move, sp.teleport, CARD[id].name); return;
         }
       }
       // ability (Blink Reflex)
@@ -4516,6 +4533,7 @@ async function laHumanChoice(m, plan, own, hero) {
 }
 async function doLegendary(m, plan, t) {
   const la = m.la, own = !!npcAbil(m, 'ownPool');
+  await previewPlay(m,m.card,la.name,t);
   if (own) { m.laLeft = (m.laLeft ?? npcAbil(m, 'ownPool')) - 1; m.laTick = G.tick; }
   else { G.laPool--; if (la.damaging) G.laDamaging = (G.laDamaging || 0) + 1; }
   (G.laUsed = G.laUsed || []).push({ round: G.round, who: m.name, name: la.name, mode: G.dmMode });
@@ -4585,7 +4603,7 @@ async function offerAllyReaction(target, when, title, body, extra = {}) {
     const id = await asHero(x, async () => {
       for (const id of ids) {
         const yes = await ask(title, `${cardImg(id, 'small')}<p>${body} ${esc(x.name)}: play <b>${esc(CARD[id].name)}</b>${x !== target ? ` for ${esc(target.name)}` : ''}?</p>`, [{ label: `Play ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]);
-        if (yes) { discardPowerUp(x, id); x.playsUsed++; spendReaction(x, CARD[id].name); log(`${x.name} plays ${CARD[id].name}.`, 'play'); return id; }
+        if (yes) { await previewPlay(x,id,'',target); discardPowerUp(x, id); x.playsUsed++; spendReaction(x, CARD[id].name); log(`${x.name} plays ${CARD[id].name}.`, 'play'); return id; }
       }
       return null;
     });
@@ -4715,7 +4733,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   // Shield (Wizard reaction spell): +2 Toughness against this attack
   if (R.hit && !h.comp && canUseReaction(h)) for (const id of h.spells.filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'hit' && !h.spellDown.has(id))) {
     if (await asHero(h, () => ask(`${esc(h.name)} is hit!`, `${cardImg(id, 'small')}<p>Cast <b>${esc(CARD[id].name)}</b> (+${FX[id].spell.tough} Toughness against this attack)?</p>`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
-      flipDown(h, id); spendReaction(h, CARD[id].name); tough += FX[id].spell.tough; R.hit = tot() >= tough;
+      await previewPlay(h,id); flipDown(h, id); spendReaction(h, CARD[id].name); tough += FX[id].spell.tough; R.hit = tot() >= tough;
       log(`${h.name} casts ${CARD[id].name}: Toughness ${tough} → ${R.hit ? 'still a HIT' : 'the attack MISSES'}.`, 'play'); break; }
   }
   if (R.hit) { const ev = await offerReaction(h, 'reactHit', `${esc(h.name)} is hit!`, 'The attack hits.');
@@ -4762,14 +4780,14 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       if(!guardian&&p.style!=='Paladin')continue;
       const name=guardian?'Guardian':'Intercede';
       if(await asHero(p,()=>ask(name,'Protect '+esc(h.name)+'? Take '+(guardian?dmg:1)+' damage.',[{label:'Protect',value:true},{label:'Pass',value:false}]))){
-        spendReaction(p,name);damage(p,guardian?dmg:1,{why:name});dmg=guardian?0:dmg-1;break;
+        await previewPlay(p,guardian?'WAR-ABL-04':p.classCard,name,h); spendReaction(p,name);damage(p,guardian?dmg:1,{why:name});dmg=guardian?0:dmg-1;break;
       }
     }
     if(dmg>0)for(const p of nearbyAllies(h)){
       const id='L1X-035';
       if(!p.spells.includes(id)||p.spellDown.has(id)||!canUseReaction(p))continue;
       if(await askAs(p,()=>ask('Sunward Guard','Take '+Math.max(0,dmg-1)+' damage in place of '+esc(h.name)+'?',[{label:'Guard',value:true},{label:'Pass',value:false}]))){
-        spendReaction(p,CARD[id].name);flipDown(p,id);damage(p,Math.max(0,dmg-1),{why:'Sunward Guard'});dmg=0;break;
+        await previewPlay(p,id,'',h); spendReaction(p,CARD[id].name);flipDown(p,id);damage(p,Math.max(0,dmg-1),{why:'Sunward Guard'});dmg=0;break;
       }
     }
     if (dmg > 0 && h.side==='pc') dmg=protectHero(h,dmg,crit,dmgMit);
@@ -4786,7 +4804,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       await flushAfterDamage();
       // Healing Word (Druid reaction spell): a hero within 3 heals 1 afterwards
       if (h.life > 0 && !h.comp) for (const x of liveHeroes()) { const id = (x.spells || []).find(id => FX[id]?.spell?.on === 'allyDamaged' && !x.spellDown.has(id) && dist(x, h) <= FX[id].spell.range);
-        if (id && canUseReaction(x) && await asHero(x, () => ask('Healing Word?', `${esc(h.name)} took Damage. ${esc(x.name)}: cast <b>${esc(CARD[id].name)}</b> (heal ${FX[id].spell.heal})?`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) { flipDown(x, id); spendReaction(x, CARD[id].name); log(`${x.name} casts ${CARD[id].name} (reaction).`, 'play'); healBy(x, h, FX[id].spell.heal, `${CARD[id].name} (${x.name})`); break; } }
+        if (id && canUseReaction(x) && await asHero(x, () => ask('Healing Word?', `${esc(h.name)} took Damage. ${esc(x.name)}: cast <b>${esc(CARD[id].name)}</b> (heal ${FX[id].spell.heal})?`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) { await previewPlay(x,id,'',h); flipDown(x, id); spendReaction(x, CARD[id].name); log(`${x.name} casts ${CARD[id].name} (reaction).`, 'play'); healBy(x, h, FX[id].spell.heal, `${CARD[id].name} (${x.name})`); break; } }
       if (mode.drain && m.life > 0) gainLife(m, mode.drain, `Drain (${m.name}'s ${mode.name} hit)`);
     }
     if (h.life > 0) {
@@ -4846,6 +4864,7 @@ async function monsterAttack(m, h, key) {
     if (key) toast('Attack unavailable. Check the target, range and cooldown.');
     return false;
   }
+  if (!m.skipNextAttack && !m.stunned) await previewPlay(m,m.card,mode.name,mode.area?null:h);
   if (!m.attacked && !(m.attacksLeft > 0)) m.attacksLeft = 1;
   m.attacksLeft = Math.max(0, m.attacksLeft - 1); m.attacked = m.attacksLeft <= 0; m.attacksMade = (m.attacksMade || 0) + 1;
   if(m.skipNextAttack){delete m.skipNextAttack;log('Daze • '+m.name+' loses an attack.','play');return;}
@@ -5023,6 +5042,7 @@ async function autoHeroTurn(h) {
       if (!legal.length) { G.atk = null; break; }
       A.target = legal.sort((a, b) => (a.life <= 1 ? -1 : 0) - (b.life <= 1 ? -1 : 0) || a.life - b.life || (offGuard(b, h) ? 1 : 0) - (offGuard(a, h) ? 1 : 0) || dist(h, a) - dist(h, b))[0].id;
       for (const id of [...h.hand]) if (FX[id]?.when === 'beforeRoll' && canPlay(h) && !playOptions(h, id)[0]?.disabled) await playCard(h, id);
+      if (A.weapon && !A.spell) await previewPlay(h,A.weapon.split('|')[0],'',byId(A.target));
       await rollHeroDice(); if (A.d6 == null) { G.atk = null; break; } await pause();
       if (!A.hit) {
         const act = activations(h, 'afterRoll')[0]; if (act && !A.locked) { await useActivation(h, act); evalAttack(); }
@@ -5151,7 +5171,7 @@ async function autoMonsterTurn(m) {
   if (canBlink(m)) {
     const h0 = pickTarget(m) || liveHeroes()[0];
     const spot = h0 && rangedSpot(m, h0, blinkHexes(m).map(p => ({ ...p, cost: 0 })));
-    if (spot && Math.min(...liveHeroes().map(x => hexDist(spot, x))) > 1) { blinkTo(m, spot); renderTable(); await beat(); }
+    if (spot && Math.min(...liveHeroes().map(x => hexDist(spot, x))) > 1) { await previewPlay(m,m.card,'Blink'); blinkTo(m, spot); renderTable(); await beat(); }
   }
   let h = pickTarget(m);
   if (!h) log(`${m.name} has no target — every hero is Hidden (it makes no attack — OPEN).`, 'muted');
@@ -5184,7 +5204,7 @@ async function autoMonsterTurn(m) {
         if (G !== g0) return;
       }
     }
-    if (m.life > 0 && fogWanted(m)) useFogCloud(m);
+    if (m.life > 0 && fogWanted(m)) { await previewPlay(m,m.card,'Fog Cloud'); useFogCloud(m); }
   }
   await beat(0.5);
   if (G !== g0) return;
@@ -5764,18 +5784,25 @@ function heroTray(h) {
 }
 function dmTray() {
   const cu = current(), human = G.dmMode === 'human';
+  const enemies=G.monsters.filter(m=>!m.dead);
   return `<div class="tray-in dmtray"><div class="plbl dmlbl">🐉 DM · NPCs <span>${liveMonsters().length} standing · ${human ? 'Human DM: click the glowing NPC to act' : 'Auto DM'}</span></div>
-    <div class="npcfan" style="${G.monsters.filter(m => !m.dead).length <= 7 ? '--ov:8px' : fanStyle(G.monsters.filter(m => !m.dead).length - 4)}">${G.monsters.filter(m => !m.dead).map(m => `<div class="npccard ${cu === m ? 'now' : ''} ${m.life <= 0 ? 'down' : ''}" data-npc="${m.id}" title="${esc(m.name)} · ${cu === m && human ? 'click to Attack / cast / use an ability' : 'click for its stat block'}">
-      ${m.card && CARD[m.card] ? `<img class="cardimg fcard" src="${CARD[m.card].img}" alt="">` : `<div class="fcard nocard">${esc(m.name)}</div>`}
-      <div class="nc-cap"><span class="mbadge">${m.num ?? ''}</span>${esc(m.name)} <b>❤ ${m.life}/${m.maxLife}</b></div></div>`).join('')}</div></div>`;
+    <div class="npcfan">${enemies.map(m => `<div class="npccard ${cu === m ? 'now' : ''} ${m.life <= 0 ? 'down' : ''}" data-npc="${m.id}" title="${esc(m.name)} · ${cu === m && human ? 'click to Attack / cast / use an ability' : 'click for its stat block'}">
+      ${m.card && CARD[m.card] ? `<img class="cardimg fcard" src="${CARD[m.card].img}" alt="${esc(m.name)}">` : `<div class="fcard nocard">${esc(m.name)}</div>`}
+      <div class="nc-cap"><span>${esc(m.name===m.kindLabel+' '+m.num ? m.tag : m.name)}</span><b>♥ ${m.life}/${m.maxLife}</b></div></div>`).join('')}</div></div>`;
 }
 function dmPopHtml() {
   const m = byId(UI.dmPop); if (!m || current() !== m || G.dmMode !== 'human' || G.phase !== 'battle' || G.over) { UI.dmPop = null; return ''; }
-  return `<div class="dmpop parchment" id="dmPop"><div class="dmpop-head">${m.card && CARD[m.card] ? `<img class="cardimg" src="${CARD[m.card].img}" alt="">` : ''}<div><h3>${esc(m.name)}'s turn</h3><div class="muted small">❤ ${m.life}/${m.maxLife} · move ${moveBudget(m)} left — drag the token or click a green hex</div></div><button id="dmPopClose" class="small">✕</button></div>${monsterRow(m, 'pop')}</div>`;
+  return `<div class="dmpop parchment" id="dmPop"><div class="dmpop-head">${m.card && CARD[m.card] ? `<img class="cardimg" src="${CARD[m.card].img}" alt="${esc(m.name)}">` : ''}<div><h3>${esc(m.name)}'s turn</h3><div class="muted small">❤ ${m.life}/${m.maxLife} · move ${moveBudget(m)} left — drag the token or click a green hex</div></div><button id="dmPopClose" class="small">✕</button></div>${monsterRow(m, 'pop')}</div>`;
 }
 // shrink the tray cards a little when everything doesn't fit across the screen (piles keep their spread rule)
 function fitTray() {
   const tr = $('.table-grid.v111>.tray'); if (!tr) return; tr.style.removeProperty('--ch'); tr.style.removeProperty('--cw');
+  const row=tr.querySelector('.npcfan');
+  if (row) {
+    const active=row.querySelector('.now');
+    if (active && row.scrollWidth>row.clientWidth) row.scrollLeft=active.offsetLeft-(row.clientWidth-active.offsetWidth)/2;
+    return;
+  }
   for (let i = 0; i < 8; i++) { const over = (tr.scrollWidth + 14) / Math.max(1, tr.clientWidth); if (tr.scrollWidth <= tr.clientWidth + 1) break;
     const c = tr.querySelector('.fcard, .pdeck'); if (!c) break; const h = c.getBoundingClientRect().height, nh = Math.max(96, h / over - 3);
     if (nh >= h - 0.5) break; tr.style.setProperty('--ch', nh + 'px'); tr.style.setProperty('--cw', nh * 0.714 + 'px'); }
@@ -5968,6 +5995,7 @@ function wireCamera() {
   const preview = $('.journal .cardPreview');
   $$('.tray img.fcard, .sheet img.fcard').forEach(card => {
     card.onmouseenter = () => {
+      if (G.aiPlay?.pending) return;
       preview.src = card.src;
       preview.hidden = false;
     };
@@ -5975,6 +6003,62 @@ function wireCamera() {
   });
 }
 
+// Only the chosen card is public. The room's normal snapshots still mask hands and decks.
+async function previewPlay(actor,id,label='',target=null) {
+  if (!G || G.phase!=='battle' || G.over || !CARD[id] || MP.remote) return;
+  if (actor.side==='npc' ? G.dmMode!=='auto' : actor.control!=='npc') return;
+  const play={actor:actor.id,id,label,target:target?.id || null,pending:true};
+  G.aiPlay=play;
+  paintPlay();
+  MP.onRender?.();
+  // Use battle waits so pause, stop and leaving work even before a card is spent.
+  const delay=paceKey()==='test' ? paceMs() : Math.max(950,Math.round(paceMs()*1.45));
+  await sleep(delay);
+  if (G?.aiPlay===play) {
+    play.pending=false;
+    paintPlay();
+    MP.onRender?.();
+  }
+}
+function paintPlay() {
+  const slot=$('#aiPlay');
+  if (!slot) return;
+  const play=G.aiPlay, actor=play && byId(play.actor), card=play && CARD[play.id];
+  slot.hidden=!actor || !card || !!G.over;
+  if (slot.hidden) { slot.replaceChildren(); return; }
+  const target=play.target && byId(play.target);
+  const title=play.label || card.name;
+  const hover=$('.journal .cardPreview');
+  if (hover) hover.hidden=true;
+  slot.dataset.pending=String(play.pending);
+  slot.dataset.kind=actor.side==='npc'?'enemy':tyOf(play.id);
+  slot.innerHTML=`<div class="play-state">${play.pending?'Up next':'Last played'} · ${esc(actor.name)}</div>
+    <img class="play-face" alt="${esc(card.name)}" src="${esc(cardSrc(play.id,actor))}" tabindex="0" role="button" title="Enlarge ${esc(card.name)}">
+    <strong>${esc(title)}</strong>${target ? `<small>Target · ${esc(target.name)}</small>` : ''}`;
+  const face=$('.play-face',slot);
+  face.onclick=()=>zoomCard(play.id);
+  face.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();face.click();}};
+}
+
+// Counters survive network snapshots without revealing the identities of drawn cards.
+const seenDraws=new Map();
+function animateDraws(owner) {
+  if (G.phase==='setup') seenDraws.clear();
+  const previous=owner && seenDraws.get(owner.id);
+  for (const hero of G.heroes) seenDraws.set(hero.id,hero.drawCount||0);
+  if (previous==null || G.over) return;
+  const n=(owner.drawCount||0)-previous;
+  if (n<=0 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const deck=$('.tray .pdeck')?.getBoundingClientRect();
+  if (!deck) return;
+  $$('.tray .hand-card').slice(-n).forEach((card,i)=>{
+    const box=card.getBoundingClientRect();
+    card.animate([
+      {transform:`translate(${deck.left-box.left}px,${deck.top-box.top}px) scale(.92) rotate(-6deg)`,opacity:.3},
+      {transform:'none',opacity:1}
+    ],{duration:380,delay:i*80,fill:'backwards',easing:'ease-out'});
+  });
+}
 function renderTable() {
   if (!G) return;
   if (MP.onRender) queueMicrotask(() => MP.onRender());   // M2: the DM's device sends the new state to the room
@@ -6006,6 +6090,7 @@ function renderTable() {
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
       <aside class="journal">
       <section class="log parchment"><h3>Battle Log <button id="foldLog" aria-label="Toggle battle log" class="small"></button><button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
+        <section id="aiPlay" aria-live="polite" aria-atomic="true" hidden></section>
         <img class="cardPreview" alt="" hidden>
       </aside>
       <aside class="side" data-actor="${cu?.id || G.phase}">
@@ -6048,6 +6133,8 @@ function renderTable() {
   const prompt=info.querySelector('#stagStep,.pickbar,.areabar,#smiteRow,.result,.aim');
   if (prompt) info.scrollTop+=prompt.getBoundingClientRect().top-info.getBoundingClientRect().top;
   fitTray();
+  paintPlay();
+  animateDraws(trayH);
 }
 function wire() {
   wireZoom(app);
