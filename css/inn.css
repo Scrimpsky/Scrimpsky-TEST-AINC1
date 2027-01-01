@@ -181,3 +181,46 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
  .tavern #staging .stg button.unstage{grid-row:4;white-space:normal}
  .tavern #staging .stg .ctl button{min-width:0;padding:5px 2px;font-size:12px}
 }
+
+/* Character creation: keep the faces readable while giving each pick a direct control. */
+.creator2 .deck-filters button{padding:6px 10px}
+.creator2 .pc img[draggable=true]{cursor:grab;-webkit-user-drag:element}
+.creator2 .pc img[draggable=true]:active{cursor:grabbing}
+.creator2 .pick-tools{position:absolute;left:2px;bottom:3px;display:flex;gap:2px}
+.creator2 .pick-tools .quick{padding:0;width:23px;height:23px;line-height:1;font-size:18px}
+@media(hover:hover) and (pointer:fine){
+ .creator2 .pc:not(:hover,:focus-within) .pick-tools{opacity:0;pointer-events:none}
+}
+.creator2 .cr2 .pool-help{text-align:center;line-height:1.4;color:#e7cfa8;font-size:13px;padding:3px;background:#21140e}
+@media(max-height:650px){.creator2 .cr2 .pool-help{display:none}}
+.creator2 .cr2 .chosen.accepts{outline:2px dashed #e3b967;outline-offset:-4px}
+.creator2 .cr2 .chosen.over{outline-style:solid;background:#49341b;box-shadow:inset 0 0 24px #edb55755}
+.creator2 .empty-filter{margin:auto;text-align:center;color:#dac098;font-style:italic}
+.creator2 .pgrp:has(.empty-filter) .pfan{display:none}
+.cz.hero-preview #czExit{position:fixed;top:12px;right:16px;width:36px;height:36px;padding:0;font-size:26px;line-height:1;z-index:2}
+.creator2 .needs{position:absolute;top:2px;left:2px;display:grid;place-items:center;background:#ffcb6b;color:#321a09;font:bold 15px Georgia;border-radius:50%;width:18px;height:18px;box-shadow:0 1px 4px #160b04;cursor:help}
+.creator2 .pc:has(.needs) .copies{left:23px}
+.creator2 .deck-check{position:relative;z-index:12}
+.creator2 .deck-check summary{cursor:pointer;color:#ffcf7f;font:bold 14px Georgia;list-style:none;padding:5px}
+.creator2 .deck-check ul{position:absolute;top:100%;left:50%;transform:translateX(-50%);width:min(350px,56vw);max-height:45vh;overflow:auto;padding:9px 14px 9px 28px;margin:4px 0;border:1px solid #c18d54;background:#291b13;color:#ffeac3;border-radius:8px;box-shadow:0 6px 20px #000b}
+.creator2 .deck-check li{margin:6px 0;line-height:1.4}
+.cz.hero-preview p.deck-warning{font-size:15px;color:#ffcb6b;margin-top:12px}
+.deck-swap{box-sizing:border-box;width:fit-content;max-width:94vw;max-height:88dvh;overflow:auto;background:linear-gradient(130deg,#38251a,#180e09);color:#fff0cf;border:4px double #d3a35d;border-radius:14px;text-align:center;padding:22px;box-shadow:0 18px 70px #000a}
+.deck-swap::backdrop{background:#080401c9}
+.deck-swap h2{color:#ffd78b;font-size:24px;margin:0}
+.deck-swap p{margin:8px 0 18px}
+.swap-choices{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;max-width:790px;margin:auto}
+.swap-choices button{display:flex;flex-direction:column;align-items:center;width:clamp(108px,14vw,146px);padding:7px;white-space:normal;gap:7px;font-size:14px}
+.swap-choices img{width:100%;aspect-ratio:5/7;object-fit:contain;border-radius:5px}
+.swap-actions{display:flex;gap:10px;margin-top:18px;justify-content:center}
+.swap-actions button{min-width:120px}
+@media(max-width:1200px){
+ .creator2 .cr2-head{padding:7px 10px;gap:6px}
+ .creator2 .cr2-head button{font-size:13px;padding:5px 7px}
+ .creator2 .deck-check ul{position:fixed;top:13vh;left:50%}
+}
+
+.creator2 .cr2 .cslot .rm{right:5px}
+.creator2 .cr2 .pc .quick:focus-visible{outline-offset:-2px}
+.creator2 .pc:has(.quick:nth-child(2)) .pick-tools{flex-direction:column}
+.creator2 .pc .needs{z-index:1}

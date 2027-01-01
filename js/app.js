@@ -829,7 +829,8 @@ function openCreator(edit) {
   const PK = L => CPOOL.picks[d.type][L], DROP = (L, g) => CPOOL.mustDrop?.[d.type]?.[L]?.[g] || 0, MAXC = CPOOL.maxCopies || 2, DECK = CPOOL.deckSize || 10;
   const hasSpells = () => !!(d.type && PK(1).spells);
   const universalIds = new Set(window.STUDIO_CARDS.filter(row => row[4] === 'Universal').map(row => row[1]));
-  let universalOnly = false;
+  const access=new Map(window.STUDIO_CARDS.map(row=>[row[1],row[4].split(' / ')]));
+  let activeFilter='all';
   const take = (arr, rm) => { const a = [...arr]; for (const x of rm) { const i = a.indexOf(x); if (i >= 0) a.splice(i, 1); } return a; };
   const held = (L, g) => { let a = []; for (let l = 1; l <= L; l++) a = [...take(a, d.drop[l][g]), ...d.add[l][g]]; return a; };
   // Eligibility belongs to the deck row. A card can be shared in one deck
@@ -870,20 +871,127 @@ function openCreator(edit) {
     else d.add[L][g] = d.add[L][g].filter((id, i, a) => held(L - 1, g).filter(x => x === id).length - d.drop[L][g].filter(x => x === id).length + a.slice(0, i + 1).filter(x => x === id).length <= MAXC);
   } }
   const copies = (L, id) => held(L, 'powerups').filter(x => x === id).length;
-  function pick(id, g, on) {   // on: true add / false remove one / undefined toggle
-    const L = d.level, a = d.add[L][g], has = a.includes(id);
-    if (on !== false && !pool(L, g, true).includes(id)) return false;
-    if (g === 'powerups') {
-      if (on === false) { const i = a.lastIndexOf(id); if (i >= 0) a.splice(i, 1); return true; }
-      if (copies(L, id) >= MAXC) { toast(`At most ${MAXC} copies of one Power-Up.`); return false; }
-      if (a.length >= need(L, g)) { toast(L === 1 ? `Your Power-Up deck is full (${DECK}). Remove one first.` : `Level ${L}: swap up to ${need(L, g)} Power-Ups. Remove one first.`); return false; }
-      a.push(id); return true;
+  const countOf = (g,id) => d.add[d.level][g].filter(x=>x===id).length;
+  // One transaction for previews, quick controls and drag/drop. Cancel never spends a slot.
+  function changeCount(g,id,count) {
+    const L=d.level, selected=d.add[L][g], current=countOf(g,id);
+    if (count===current || count<0 || !pool(L,g,true).includes(id)) return;
+    if (g==='powerups' ? copies(L,id)+count-current>MAXC : count>1) return;
+    if (count>current && g!=='powerups' && held(L-1,g).includes(id)) return;
+    const extra=count-current;
+    const commit=indices=>{
+      const next=selected.slice();
+      if (extra<0) {
+        for (let i=0;i< -extra;i++) next.splice(next.lastIndexOf(id),1);
+      } else {
+        for (const i of indices) next[i]=id;
+        for (let i=indices.length;i<extra;i++) next.push(id);
+      }
+      d.add[L][g]=next;
+      render();
+      if (Z) drawZoom();
+    };
+    const slots=selected.length+extra-need(L,g);
+    if (slots<=0) return commit([]);
+    const dialog=document.createElement('dialog');
+    dialog.className='deck-swap';
+    const choices=selected.map((old,i)=>old===id?'':`<button data-out="${i}" aria-pressed="false">
+      <img draggable="false" src="${esc(CARD[old].img)}" alt=""><span>${esc(CARD[old].name)}</span></button>`).join('');
+    dialog.innerHTML=`<h2 id="swapTitle">Replace ${slots===1?'a card':slots+' cards'}</h2>
+      <p>Your ${CGLBL[g].toLowerCase()} slots are full. Choose ${slots===1?'which card':slots+' cards'} to replace with <b>${esc(CARD[id].name)}</b>.</p>
+      <div class="swap-choices">${choices}</div>
+      <div class="swap-actions"><button id="swapCancel">Cancel</button>
+      ${slots>1?'<button id="swapApply" class="primary" disabled>Replace selected</button>':''}</div>`;
+    dialog.setAttribute('aria-labelledby','swapTitle');
+    m.append(dialog);
+    const chosen=new Set(), apply=$('#swapApply',dialog);
+    const finish=()=>{dialog.close();commit([...chosen]);};
+    $$('[data-out]',dialog).forEach(bt=>bt.onclick=()=>{
+      const i=Number(bt.dataset.out);
+      if (chosen.has(i)) chosen.delete(i);
+      else if (chosen.size<slots) chosen.add(i);
+      if (slots===1) return finish();
+      bt.setAttribute('aria-pressed',String(chosen.has(i)));
+      apply.disabled=chosen.size!==slots;
+    });
+    if (apply) apply.onclick=finish;
+    $('#swapCancel',dialog).onclick=()=>dialog.close();
+    dialog.onclick=e=>{
+      if(e.target!==dialog)return;
+      const r=dialog.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+    };
+    dialog.onclose=()=>dialog.remove();
+    dialog.showModal();
+  }
+  function wirePicks() {
+    $$('[data-quick]',root).forEach(bt=>bt.onclick=()=>{
+      const [g,id,delta]=bt.dataset.quick.split('|');
+      changeCount(g,id,countOf(g,id)+Number(delta));
+    });
+    let dragging;
+    const reset=()=>{
+      dragging=null;
+      $$('[data-cg]',root).forEach(b=>b.classList.remove('accepts','over'));
+    };
+    $$('[data-pz]',root).forEach(el=>{
+      el.draggable=true;
+      el.ondragstart=e=>{
+        const [g,id]=el.dataset.pz.split('|');
+        if(countOf(g,id)>=(g==='powerups'?MAXC:1)){e.preventDefault();return;}
+        dragging={g,id};
+        e.dataTransfer.effectAllowed='copy';
+        e.dataTransfer.setData('text/plain',CARD[id].name);
+        $(`[data-cg="${g}"]`,root).classList.add('accepts');
+      };
+      el.ondragend=reset;
+    });
+    $$('[data-cg]',root).forEach(box=>{
+      box.ondragover=e=>{
+        if(dragging?.g!==box.dataset.cg)return;
+        e.preventDefault();e.dataTransfer.dropEffect='copy';box.classList.add('over');
+      };
+      box.ondragleave=e=>{if(!box.contains(e.relatedTarget))box.classList.remove('over');};
+      box.ondrop=e=>{
+        if(dragging?.g!==box.dataset.cg)return;
+        e.preventDefault();
+        const {g,id}=dragging;
+        reset();
+        changeCount(g,id,countOf(g,id)+1);
+      };
+    });
+  }
+  // Only check persistent loadout requirements. Combat timing and targets vary by turn.
+  function deckAdvice() {
+    const gear=held(d.level,'equipment'), spells=held(d.level,'spells');
+    const weapons=gear.map(weaponOf).filter(Boolean);
+    const ranged=weapons.some(w=>w.kind==='ranged'), thrown=weapons.some(w=>w.throwRange);
+    const melee=weapons.some(w=>w.kind==='melee'), shield=gear.some(id=>FX[id]?.shield);
+    const attacks=spells.map(id=>FX[id]?.spell).filter(sp=>sp?.kind==='attack'&&!sp.weaponAttack);
+    const damaging=attacks.filter(sp=>!sp.noDamage);
+    function warning(id) {
+      const fx=FX[id]||{}, req=fx.req||[];
+      if(req.includes('hasShield')&&!shield)return 'Equip a shield to use this card.';
+      if((fx.spell?.weaponAttack || id==='ARC-PWR-01') && !weapons.some(w=>w.kind==='ranged'&&!w.slow))
+        return 'Equip a ranged weapon without Slow.';
+      if(!ranged && (fx.spell?.kind==='archerStep' || id==='D2-RNG-PWR-04'))
+        return 'Equip a ranged weapon such as a bow.';
+      if(!ranged && !thrown && (req.includes('ranged') || ['ARC-ABL-03','D2-ARC-ABL-03','D2-ARC-PWR-03','D2-ARC-PWR-04','WAR-EQP-15','D2-RNG-SPL-04'].includes(id)))
+        return 'Equip a weapon that can make ranged attacks.';
+      if(!melee && ['WAR-ABL-02','WAR-PWR-15'].includes(id))return 'Equip a melee weapon.';
+      if(!weapons.length && ['L1X-011','L1X-013','L1X-022','RNG-SPL-01','D2-RNG-PWR-05'].includes(id))return 'Equip a weapon for this effect.';
+      if(id==='L1X-015'&&!weapons.length&&!attacks.length)return 'Choose a weapon or a Spell Attack.';
+      if(req.includes('spell')&&!damaging.length)return 'Choose a damaging Spell Attack.';
+      if(id==='L1X-024'&&!damaging.some(sp=>!sp.area&&!sp.line&&!(sp.count>1)))return 'Choose a damaging single-target Spell Attack.';
+      return '';
     }
-    if (has && on !== true) { a.splice(a.indexOf(id), 1); return true; }
-    if (has) return true; if (on === false) return false;
-    if (held(L - 1, g).includes(id)) { toast(d.drop[L][g].includes(id) ? 'That card is being replaced: pick a different one.' : 'You already have that card.'); return false; }
-    if (a.length + 1 > need(L,g)) { toast(`${CGLBL[g]}: ${need(L, g)} pick${need(L, g) > 1 ? 's' : ''} at Level ${L}. Remove one first.`); return false; }
-    a.push(id); return true;
+    const issues=[];
+    if(!weapons.length)issues.push(d.type==='Caster'?'No weapon equipped. Casters have no basic attack.':'No weapon equipped. You can still make a basic melee attack.');
+    for(const id of new Set(CGROUPS.flatMap(g=>held(d.level,g)))){
+      const msg=warning(id);
+      if(msg)issues.push(CARD[id].name+' — '+msg);
+    }
+    return {warning,issues};
   }
   function toggleDrop(id, g) { const L = d.level, r = d.drop[L][g], i = r.indexOf(id);
     if (i >= 0) { r.splice(i, 1); return; }
@@ -915,19 +1023,20 @@ function openCreator(edit) {
     const back = Z.kind === 'view' ? 'Back to deck' : hero ? 'Back to heroes' : 'Back to ' + category.toLowerCase();
     let acts = '';
     if (Z.kind === 'hero') acts = `<button class="primary big" id="czSelect">Select ${esc(c.name)}</button>`;
-    else if (Z.kind === 'pool' && Z.g === 'powerups') {
+    else if (Z.g === 'powerups') {
       const n = d.add[d.level].powerups.filter(x => x === id).length;
       acts = `<div class="copy-count"><span id="copiesLabel">Copies this level</span>
         <div class="czqty" role="group" aria-labelledby="copiesLabel">${[0,1,2].map(q =>
           `<button data-czq="${q}" aria-pressed="${n === q}" class="${n === q ? 'on' : ''}">${q}</button>`).join('')}</div></div>`;
-    } else if (Z.kind === 'pool') {
+    } else if (!hero) {
       const on = d.add[d.level][Z.g].includes(id);
       acts = `<button class="primary big" id="czPick">${on ? 'Remove' : 'Select'} ${esc(c.name)}</button>`;
     }
     const div = document.createElement('div');
     div.className = 'cz hero-preview' + (hero ? '' : ' card-preview');
     const nav = (key,label,arrow) => `<button class="cznav" id="cz${key}" aria-label="${label} ${hero ? 'hero' : 'card'}" ${Z.list.length > 1 ? '' : 'disabled'}>${arrow}</button>`;
-    div.innerHTML = `${nav('Prev','Previous','‹')}<figure>
+    const warning=hero?'':deckAdvice().warning(id);
+    div.innerHTML = `<button id="czExit" aria-label="Close preview" title="Close preview (Esc)">×</button>${nav('Prev','Previous','‹')}<figure>
       <img draggable="false" src="${esc(c.imgFull || c.img)}" alt="${esc(c.name)}">
       <div class="czside">
         <figcaption>
@@ -936,25 +1045,25 @@ function openCreator(edit) {
           ${universalIds.has(id) ? '<span class="preview-universal">Universal</span>' : ''}
           ${c.textOnly ? '<p>Text only · not yet playable</p>' : ''}
           <p>${esc(description)}</p>
+          ${warning?`<p class="deck-warning">⚠ ${esc(warning)}</p>`:''}
         </figcaption>
         <div class="czacts">${acts}<button id="czClose">${esc(back)}</button></div>
       </div></figure>${nav('Next','Next','›')}`;
     m.appendChild(div);
-    div.onclick = e => { if (e.target === div) { Z = null; drawZoom(); } };
+    div.onclick = e => { if (e.target === div || e.target.tagName==='FIGURE' || e.target.id==='czExit') { Z=null; drawZoom(); } };
     $('#czClose', div).onclick = () => { Z = null; drawZoom(); };
     $('#czPrev', div).onclick = () => { Z.i = (Z.i - 1 + Z.list.length) % Z.list.length; drawZoom(); };
     $('#czNext', div).onclick = () => { Z.i = (Z.i + 1) % Z.list.length; drawZoom(); };
     if ($('#czSelect', div)) $('#czSelect', div).onclick = () => { const st = Object.keys(CPOOL.heroOrder).length && heroStyles().find(s => classCardOf(s)?.id === id);
       if (st !== d.style) { d.add = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; d.drop = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; }
-      if (st !== d.style) { title = ''; replacements.clear(); }
+      if (st !== d.style) { activeFilter='all'; title = ''; replacements.clear(); }
       if (!d.name.trim() || (!keepName && st !== d.style)) d.name = rollName(st);
       d.style = st; d.classCard = id; d.level = 1; d.screen = 'cards'; Z = null; drawZoom(); render(); };
-    if ($('#czPick', div)) $('#czPick', div).onclick = () => { pick(id, Z.g); sanitize(); render(); drawZoom(); };
-    $$('[data-czq]', div).forEach(bt => bt.onclick = () => { const q = +bt.dataset.czq, a = d.add[d.level].powerups; let n = a.filter(x => x === id).length;
-      while (n > q) { a.splice(a.lastIndexOf(id), 1); n--; } while (n < q && pick(id, 'powerups', true)) n++; render(); drawZoom(); });
+    if ($('#czPick',div)) $('#czPick',div).onclick=()=>changeCount(Z.g,id,countOf(Z.g,id)?0:1);
+    $$('[data-czq]',div).forEach(bt=>bt.onclick=()=>changeCount('powerups',id,+bt.dataset.czq));
   }
   const onKey = e => { if (!document.body.contains(m)) return document.removeEventListener('keydown', onKey);
-    if (!Z) return; if (e.key === 'Escape') { Z = null; drawZoom(); } else if (e.key === 'ArrowRight') $('#czNext', m)?.click(); else if (e.key === 'ArrowLeft') $('#czPrev', m)?.click(); };
+    if (!Z || $('dialog[open]',m)) return; if (e.key === 'Escape') { Z = null; drawZoom(); } else if (e.key === 'ArrowRight') $('#czNext', m)?.click(); else if (e.key === 'ArrowLeft') $('#czPrev', m)?.click(); };
   document.addEventListener('keydown', onKey);
   const heroStyles = () => CPOOL.heroOrder[d.type].filter(s => classCardOf(s));
   const img = (id, cls = '', attrs = '') => `<img draggable="false" class="crc ty-${tyOf(id)} ${cls}" src="${CARD[id].img}" alt="${esc(CARD[id].name)}" title="${esc([CARD[id].name, CARD[id].text].filter(Boolean).join(': '))}" ${attrs}>`;
@@ -1021,6 +1130,17 @@ function openCreator(edit) {
       const btns = scr === 'cards'
         ? `${hasSpells() ? `<button id="crSpells" class="${cardsDone ? 'ready' : ''}">Choose Spells (L${L})</button>` : ''}${L < MAXL ? `<button id="crNextLv" class="${cardsDone ? 'ready' : ''}" ${cardsDone ? '' : 'disabled'}>Next Level Choices</button>` : ''}`
         : `<button id="crCardsScr">‹ Equipment, Abilities & Power-Ups</button>${L < MAXL ? `<button id="crNextLv" class="${spellsDone ? 'ready' : ''}" ${spellsDone ? '' : 'disabled'}>Next Spell Level</button>` : ''}`;
+      const {warning,issues}=deckAdvice();
+      const filterOptions=['all','Universal','Spellcasters',d.type,d.style]
+        .filter(key=>key==='all' || gs.some(g=>pool(L,g,true).some(id=>access.get(id)?.includes(key))));
+      if (!filterOptions.includes(activeFilter)) activeFilter='all';
+      const filterBar=filterOptions.map(key=>{
+        const active=activeFilter===key;
+        return `<button data-filter="${key}" ${key==='all'||key==='Universal'?`data-universal="${key==='all'?0:1}"`:''} aria-pressed="${active}" class="${active?'on':''}" title="${key==='all'?'Every eligible card':'Cards printed for '+key}">${key==='all'?'All Eligible':key}</button>`;
+      }).join('');
+      const advice=issues.length?`<details class="deck-check"><summary title="${esc(issues.join('\n'))}">⚠ ${issues.length} ${issues.length===1?'tip':'tips'}</summary>
+        <ul>${issues.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></details>`:'';
+      const badge=id=>warning(id)?`<span class="needs" title="${esc(warning(id))}" aria-label="${esc(warning(id))}">!</span>`:'';
       const categoryLabel = g => `<span class="card-category">${CGLBL[g]}</span>`;
       const chosen = g => { const before = held(L - 1, g), drops = d.drop[L][g], adds = d.add[L][g];
         let olds = before.map((id, i) => ({ id, dropped: before.slice(0, i + 1).filter(x => x === id).length <= drops.filter(x => x === id).length }));
@@ -1034,14 +1154,19 @@ function openCreator(edit) {
         const extra = swaps ? `Swaps ${adds.length}/${need(L, g)}` :
           requiredDrops ? `Replaced ${drops.length}/${requiredDrops}` : '';
         return `<section class="chosen g-${g} ${done(L, g) ? 'done' : ''}" data-cg="${g}"><h4>${categoryLabel(g)} <small>Level ${L}</small> <span class="cnt" data-cnt="${g}" aria-label="${count} of ${target}">${count}/${target}</span>${extra ? `<small>${extra}</small>` : ''}</h4>
-          <div class="crow${items.length ? '' : ' awaiting-cards'}">${items.map(o => `<div class="cslot ${o.old ? 'old' : 'new'} ${o.dropped ? 'dropped' : ''}">${img(o.id, '', `data-chz="${g}|${o.id}"`)}${o.old && L > 1 && (g !== 'spells' || DROP(L, g)) ? `<button class="small repl" data-drop="${g}|${o.id}" title="Replace this older card with one of this level's picks">${o.dropped ? '↺ Keep' : '✕ Replace'}</button>` : ''}${!o.old ? `<button class="small rm" data-rm="${g}|${o.id}" title="Remove">✕</button>` : ''}${o.old ? `<span class="lvtag">L${d.add[1][g].includes(o.id) ? 1 : 2}</span>` : ''}</div>`).join('') || `<span class="choose-count">${empty}</span>`}</div></section>`; };
+          <div class="crow${items.length ? '' : ' awaiting-cards'}">${items.map(o => `<div class="cslot ${o.old ? 'old' : 'new'} ${o.dropped ? 'dropped' : ''}">${img(o.id, '', `data-chz="${g}|${o.id}"`)}${badge(o.id)}${o.old && L > 1 && (g !== 'spells' || DROP(L, g)) ? `<button class="small repl" data-drop="${g}|${o.id}" title="Replace this older card with one of this level's picks">${o.dropped ? '↺ Keep' : '✕ Replace'}</button>` : ''}${!o.old ? `<button class="small rm" data-rm="${g}|${o.id}" title="Remove">✕</button>` : ''}${o.old ? `<span class="lvtag">L${d.add[1][g].includes(o.id) ? 1 : 2}</span>` : ''}</div>`).join('') || `<span class="choose-count">${empty}</span>`}</div></section>`; };
       const poolHtml = g => { const eligible = pool(L, g, !!d.earlier[g] || pool(L, g).length === 0), fl = full(L, g);
-        const ids = universalOnly && L === 1 && scr === 'cards' ? eligible.filter(id => universalIds.has(id)) : eligible;
-        return `<div class="pgrp g-${g} ${fl ? 'full' : ''}" data-pg="${g}" style="flex:${Math.max(3, ids.length)} 1 0"><div class="plbl">${categoryLabel(g)} <small>L${L}${d.earlier[g] || !pool(L, g).length ? ' + earlier' : ''} · ${ids.length} cards${L === 1 && scr === 'cards' ? ` · ${ids.filter(id => universalIds.has(id)).length} Universal` : ''}</small>${L > 1 ? `<label class="small"><input type="checkbox" data-earlier="${g}" ${d.earlier[g] ? 'checked' : ''}> earlier levels</label>` : ''}</div>
-          <div class="pfan" style="--n:${ids.length}">${ids.map(id => { const on = d.add[L][g].includes(id), heldOld = g !== 'powerups' && held(L - 1, g).includes(id);
-            const grey = !on && (fl || heldOld || (g === 'powerups' && copies(L, id) >= MAXC));
-            return `<div class="pc ${on ? 'on' : ''} ${grey ? 'grey' : ''}">${img(id, '', `data-pz="${g}|${id}"`)}${CARD[id].textOnly ? '<span class="tonly">text only</span>' : ''}${g === 'powerups' && copies(L, id) ? `<span class="copies">×${copies(L, id)}</span>` : ''}</div>`; }).join('')}</div></div>`; };
-      root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}${scr === 'cards' && L === 1 ? `<div class="toggle" aria-label="Card availability"><button type="button" data-universal="0" aria-pressed="${!universalOnly}" class="${universalOnly?'':'on'}">All Eligible</button><button type="button" data-universal="1" aria-pressed="${universalOnly}" class="${universalOnly?'on':''}">Universal</button></div>` : ''}<span class="sp"></span>
+        const ids=eligible.filter(id=>activeFilter==='all'||access.get(id)?.includes(activeFilter));
+        return `<div class="pgrp g-${g} ${fl ? 'full' : ''}" data-pg="${g}" style="flex:${Math.max(3, ids.length)} 1 0"><div class="plbl">${categoryLabel(g)} <small>L${L}${d.earlier[g] || !pool(L, g).length ? ' + earlier' : ''} · ${ids.length} cards</small>${L > 1 ? `<label class="small"><input type="checkbox" data-earlier="${g}" ${d.earlier[g] ? 'checked' : ''}> earlier levels</label>` : ''}</div>
+          ${ids.length?'':'<div class="empty-filter">No matching cards</div>'}<div class="pfan" style="--n:${ids.length}">${ids.map(id => { const on = d.add[L][g].includes(id), heldOld = g !== 'powerups' && held(L - 1, g).includes(id);
+            const grey = !on && heldOld;
+            const n=countOf(g,id), canAdd=n<(g==='powerups'?MAXC:1);
+            const quick=delta=>{
+              const label=(delta<0?'Remove ':fl?'Replace a card with ':'Add ')+CARD[id].name;
+              return `<button class="quick" data-quick="${g}|${id}|${delta}" title="${esc(label)}" aria-label="${esc(label)}">${delta<0?'−':'+'}</button>`;
+            };
+            return `<div class="pc ${on ? 'on' : ''} ${grey ? 'grey' : ''}">${img(id, '', `data-pz="${g}|${id}"`)}${badge(id)}<div class="pick-tools">${canAdd?quick(1):''}${n?quick(-1):''}</div>${CARD[id].textOnly ? '<span class="tonly">text only</span>' : ''}${g === 'powerups' && copies(L, id) ? `<span class="copies">×${copies(L, id)}</span>` : ''}</div>`; }).join('')}</div></div>`; };
+      root.innerHTML = `<div class="cr2-head"><h2>${esc(d.style)} · ${scr === 'spells' ? 'Spells' : 'Cards'}</h2>${MAXL > 1 ? `<div class="toggle lvtog">${LEVELS().map(lvBtn).join('')}</div>` : '<span class="muted small lvone">Level 1</span>'}<div class="toggle deck-filters" aria-label="Card availability">${filterBar}</div>${advice}<span class="sp"></span>
           <button id="crBack2">‹ Hero cards</button><button id="crCancel2">Cancel</button>
           <div class="cr2-btns">${btns}<button id="crSave" class="primary ${allDone ? 'ready' : ''}" ${allDone ? '' : 'disabled title="Finish the picks of every level up to this one"'}>Save Character</button></div></div>
         ${replacements.size && !allDone ? `<div role="status" class="class-notice">Replace ineligible cards before saving · ${esc([...replacements].join(', '))}. Cancel keeps your original hero.</div>` : ''}
@@ -1057,6 +1182,7 @@ function openCreator(edit) {
             <select id="crTitle" aria-label="Optional class title"><option value="">No title</option></select>
             <div class="crstats">${Object.keys(base).map(k => `<span data-stat="${k}">${STATN[k]} <b>${base[k] + bon[k]}</b></span>`).join('')}</div></div>
           <div class="cr2-chosen">${gs.map(chosen).join('')}</div></div>
+        <div class="pool-help">Click a card to inspect it · Use + or − to change picks · Drag a card into its matching section</div>
         <div class="cr2-pool">${gs.map(poolHtml).join('')}</div>`;
       const field = $('#crName', root), preset = $('#crPreset', root);
       const titles = $('#crTitle', root), preview = $('#crFullName', root);
@@ -1086,12 +1212,20 @@ function openCreator(edit) {
       field.oninput = () => updateName(field.value, true);
       preset.onchange = () => updateName(preset.value, false);
       $('#crRoll', root).onclick = () => updateName(rollName(d.style), false);
-      $$('[data-universal]', root).forEach(bt => bt.onclick = () => { universalOnly = bt.dataset.universal === '1'; render(); });
+      $$('[data-pz],[data-chz]',root).forEach(el=>{
+        const id=(el.dataset.pz||el.dataset.chz).split('|')[1];
+        const msg=warning(id);
+        if(msg)el.title='⚠ '+msg+'\n'+el.title;
+      });
+      wirePicks();
+      $$('[data-filter]',root).forEach(bt=>bt.onclick=()=>{activeFilter=bt.dataset.filter;render();});
+      const tips=$('.deck-check',root);
+      if(tips)tips.onfocusout=e=>{if(!tips.contains(e.relatedTarget))tips.open=false;};
       $$('[data-lv]', root).forEach(bt => bt.onclick = () => { d.level = +bt.dataset.lv; render(); });
       $$('[data-pz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.pz.split('|'); zoom([...$$(`[data-pg="${g}"] [data-pz]`, root)].map(x => x.dataset.pz.split('|')[1]), [...$$(`[data-pg="${g}"] [data-pz]`, root)].indexOf(el), 'pool', g); });
-      $$('[data-chz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.chz.split('|'); const l = [...$$(`[data-chz^="${g}|"]`, root)].map(x => x.dataset.chz.split('|')[1]); zoom(l, l.indexOf(id), 'view', g); });
+      $$('[data-chz]', root).forEach(el => el.onclick = () => { const [g, id] = el.dataset.chz.split('|'); const l = [...$$(`[data-chz^="${g}|"]`, root)].map(x => x.dataset.chz.split('|')[1]); zoom(l, $$('[data-chz]',root).filter(x=>x.dataset.chz.startsWith(g+'|')).indexOf(el), 'view', g); });
       $$('[data-drop]', root).forEach(bt => bt.onclick = () => { const [g, id] = bt.dataset.drop.split('|'); toggleDrop(id, g); render(); });
-      $$('[data-rm]', root).forEach(bt => bt.onclick = () => { const [g, id] = bt.dataset.rm.split('|'); pick(id, g, false); render(); });
+      $$('[data-rm]', root).forEach(bt => bt.onclick = () => { const [g, id] = bt.dataset.rm.split('|'); changeCount(g,id,countOf(g,id)-1); });
       $$('[data-earlier]', root).forEach(cb => cb.onchange = () => { d.earlier[cb.dataset.earlier] = cb.checked; render(); });
       if ($('#crSpells', root)) $('#crSpells', root).onclick = () => { d.screen = 'spells'; render(); };
       if ($('#crCardsScr', root)) $('#crCardsScr', root).onclick = () => { d.screen = 'cards'; render(); };
