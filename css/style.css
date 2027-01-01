@@ -150,7 +150,7 @@ body.table{overflow:hidden}
 .mon{border-bottom:1px dashed var(--line);padding:5px 2px}
 .mon.active{background:#ffd75e44;border-radius:6px}
 .mon.down{opacity:.45}
-.mon-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mon-head .lifeadj{margin-left:auto}
+
 .mtag{background:#8e2323;color:#fff;border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:bold}
 .dm-act{margin-top:5px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 .loglines{flex:1;overflow:auto;font-size:12px;line-height:1.35}
@@ -230,7 +230,7 @@ table.init{margin:0 auto;border-collapse:collapse}table.init td{padding:2px 10px
 .st.ab{background:#e6d3f2;color:#4b2a6b;border:1px solid #a58cc0}.st.ab.regen{background:#d9f0d2;color:#24521a;border-color:#7fb06e}
 .st.ab.partial{background:#eee;color:#777;border-color:#bbb;font-style:italic}
 .st.spell{background:#ffe1c7;color:#8a3a0c;border:1px solid #d9935c}.st.used{background:#ddd;color:#777;text-decoration:line-through}
-.mon .npcthumb{float:right;width:44px;height:auto;margin:0 0 4px 6px;border-radius:4px;cursor:zoom-in;box-shadow:0 1px 3px #0006}
+
 .token .tcard{display:none;position:absolute;left:115%;top:-40%;width:150px;z-index:30;pointer-events:none;filter:drop-shadow(0 4px 10px #000c)}
 .token .tcard img{width:100%;border-radius:6px;display:block}
 .token .tcard.left{left:auto;right:115%}.token .tcard.up{top:auto;bottom:-40%}
@@ -1026,20 +1026,20 @@ body.tavern{background:#130e09}
 .cr2 .class-notice{padding:7px 14px;background:#fff1c7;color:#742d17;border-bottom:1px solid #bc9453;font-size:14px}
 
 /* DM party roster. Identity, Life and ownership each get their own line. */
-#heroList .hl-head{font:bold 12px Georgia;letter-spacing:.12em;text-transform:uppercase;color:#e7bf78;padding:7px}
-#heroList .hero-panel{
+:is(#heroList,#foeList) .hl-head{font:bold 12px Georgia;letter-spacing:.12em;text-transform:uppercase;color:#e7bf78;padding:7px}
+#heroList .hero-panel,#foeList .mon{
   padding:0;border:1px solid #986b36;border-radius:10px;background:#f2dfb4;
   box-shadow:0 3px 7px #0008;min-width:0;
 }
 #heroList .hero-panel.active{border-color:#ffda7e;box-shadow:0 0 0 1px #f9b951,0 0 10px #ffb83944}
-#heroList .hp-head{
+:is(#heroList,#foeList) .hp-head{
   display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:6px 10px;
   background:radial-gradient(ellipse at top left,#493022,transparent 75%),linear-gradient(#261911,#160e0b);
   padding:10px 11px 8px;color:#ffeec7;border-radius:9px;box-shadow:inset 0 0 0 3px #24150b,inset 0 0 0 4px #e7b86035;
 }
-#heroList .party-face{width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #dfb667;cursor:zoom-in;box-shadow:0 2px 6px #0009}
-.party-title{font:13px/1.35 Georgia;color:#e8bd7d;overflow-wrap:anywhere}
-.party-title b{display:block;color:#fff0c9;font:bold 18px/1.1 Georgia;margin-bottom:3px}
+:is(#heroList,#foeList) .party-face{width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #dfb667;cursor:zoom-in;box-shadow:0 2px 6px #0009}
+.party-title,.foe-title{font:13px/1.35 Georgia;color:#e8bd7d;overflow-wrap:anywhere}
+.party-title b,.foe-title b{display:block;color:#fff0c9;font:bold 18px/1.1 Georgia;margin-bottom:3px}
 .party-chevron{color:#f2c972;font-size:17px}
 .party-life,.party-meta{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:13px}
 .party-life strong{white-space:nowrap;color:#ffdeaa;font-size:15px}
@@ -1080,7 +1080,7 @@ body.tavern{background:#130e09}
 .ctok{position:relative;width:30px;vertical-align:middle}
 .ctok small{position:absolute;right:-5px;bottom:-4px;padding:1px 3px;background:#371c12;color:#ffedbe;border:1px solid #c59451;border-radius:6px;font-size:9px;line-height:1.05}
 .enc-sum .ctok{width:24px}
-.mon-head .ctok{margin-right:4px}
+
 .token.comp:has(.stag):hover{z-index:20}
 .token.comp:hover .tcard{display:block}
 #initTracker .init-score{cursor:help;font-size:12px;padding:1px 4px;border-radius:4px;background:#120d09;color:#ffe39d}
@@ -1089,3 +1089,30 @@ body.tavern{background:#130e09}
 .stag-step strong{display:block;font-size:18px;margin:4px 0;color:#ffda88}
 .stag-step p{clear:both;padding-top:9px;line-height:1.4;margin:0 0 8px}
 .stag-step button{display:block;width:100%;margin:6px 0}
+
+/* The DM roster shares the party grid and control dimensions. */
+#foeList{padding:0;min-width:0}
+#foeList .hl-head{display:flex;justify-content:space-between;color:#c3ccd6;margin:0 0 8px}
+#foeList .hl-head span{letter-spacing:.04em;color:#adb5c2}
+#foeList .mons{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#foeList .mon{background:#17191e;border-color:#777f8c;color:#e9edf4}
+#foeList .mon.active{border-color:#e1edff;box-shadow:0 0 0 1px #a4c5ed,0 0 9px #96befb55}
+#foeList .hp-head{
+  background:radial-gradient(ellipse at top left,#35393f,transparent 75%),linear-gradient(#1c1e23,#0c0d10);
+  box-shadow:inset 0 0 0 3px #101115,inset 0 0 0 4px #ced8eb30;cursor:pointer
+}
+#foeList .active .hp-head{cursor:default}
+#foeList .party-face{border-color:#bec6d0}
+#foeList .foe-title,#foeList .party-chevron{color:#bdc8d8}
+#foeList .foe-title b{color:#f7f5ef;font-weight:700}
+#foeList .party-life strong{color:#f3e7df}
+#foeList .bar{background:#08090b;border-color:#5c626c}
+#foeList .party-meta{border-color:#b9c4d338;color:#ced3db;justify-content:space-between;flex-wrap:wrap;min-height:28px}
+#foeList .party-meta strong{color:#e9c891;font-size:12px}
+#foeList .collapsed .hp-body,#foeList .badges :is(.lvl,.tac),#foeList .collapsed .badges :is(.ab,.role,.spell,.ranged):not(.used){display:none}
+#foeList .badges{cursor:zoom-in;padding-inline:10px}
+#foeList .badges .st{margin-block:4px}
+#foeList .hp-body{padding:5px 10px 10px;overflow-wrap:anywhere}
+#foeList .chips span{flex:auto;text-align:center;background:#32363e;border-color:#636978;color:#eee}
+#foeList .dm-act>*{max-width:100%}
+#foeList .dm-act :is(.muted,.note,small){color:#d9dce2}

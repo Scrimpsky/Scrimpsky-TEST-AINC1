@@ -5377,10 +5377,22 @@ function monsterRow(m, mode = '') {
       <div class="muted small">Drag ${esc(m.tag)}: ${moveBudget(m)} space${moveBudget(m) === 1 ? '' : 's'} left (green hexes)${npcHas(m, 'flies') ? ', Flies over creatures' : ''}. ${npcRanged(m) ? `${esc(m.atkName)}: Range ${m.range} (red hexes).` : m.alt ? `Melee = adjacent; ${esc(m.alt.name)}: ${m.alt.melee ? 'adjacent' : 'Range ' + modeRange(m.alt)} (red hexes).` : 'Melee = adjacent.'}${m.la ? ` Legendary Action ${esc(m.la.name)}: offered at the end of each hero's turn.` : ''}</div></div>`;
   }
   if (mode === 'pop') return act || '<p class="muted">Nothing to do right now.</p>';
-  return `<div class="mon ${cur ? 'active' : ''} ${monMine ? 'mine' : ''} ${m.life <= 0 ? 'down' : ''}" data-unit="${m.id}">
-    ${m.card && CARD[m.card] ? `<img class="cardimg npcthumb" src="${CARD[m.card].img}" data-ncat="${m.id}" title="${esc(CARD[m.card].name)}: click for all NPC stat blocks, large">` : ''}
-    <div class="mon-head">${tokenDisc(m.kind,m.tag,'mtag')}<b title="${esc(m.kindLabel || '')}">${esc(m.name)}</b><span class="muted small">${m.ep} EP${m.initRoll != null ? ' · Init ' + m.initRoll : ''}</span>${lifeBtns(m)}</div>
-    ${lifeBar(m)}${statChips(m)}<div class="badges" data-ncat="${m.id}" title="Click for the full stat block and abilities">${statusBadges(m, viewHero)}</div>${fxList(m)}${act}
+  const open = cur || UI.open.has(m.id);
+  const attacks = npcModes(m).map(a => a.melee ? 'Melee' : (a.spell ? 'Spell' : 'Ranged') + ' R' + modeRange(a));
+  const range = [...new Set(attacks)].join(' · ').replace(/(Spell R\d+) · Spell R/, '$1 / R');
+  return `<div class="mon ${open ? 'expanded' : 'collapsed'} ${cur ? 'active' : ''} ${monMine ? 'mine' : ''} ${m.life <= 0 ? 'down' : ''}" data-unit="${m.id}">
+    <div class="hp-head mon-head">
+      <span class="party-face npcthumb" style="${portraitStyle(m.card)}" data-ncat="${m.id}" title="View ${esc(m.kindLabel || m.name)} card"></span>
+      <div class="foe-title">
+        <b title="${esc(m.kindLabel || '')}">${esc(m.name)}</b>
+        <div>Lv. ${m.level || 1} · ${m.ep} EP${m.initRoll == null ? '' : ' · Init ' + m.initRoll}</div>
+      </div>
+      <span class="party-chevron">${cur ? '◆' : open ? '▾' : '▸'}</span>
+      <div class="party-life"><strong>♥ ${m.life}/${m.maxLife}</strong>${lifeBar(m)}${lifeBtns(m)}</div>
+      <div class="party-meta"><span>${esc(m.tactic || 'Charger')}</span><strong>${esc(range)}</strong></div>
+    </div>
+    <div class="badges" data-ncat="${m.id}" title="View stat block and abilities">${statusBadges(m, viewHero)}</div>
+    <div class="hp-body">${statChips(m)}${fxList(m)}${act}</div>
   </div>`;
 }
 function actionDock() {
@@ -5850,7 +5862,7 @@ function renderTable() {
       ${hv ? ''
       : `<aside class="heroes" id="heroList"><div class="hl-head muted small">Adventure Party · ${G.heroes.length}</div>${G.heroes.map(h => heroPanel(h)).join('')}</aside>`}
 
-      ${hv ? '' : `<aside class="dm parchment"><h3>DM area <span class="muted small">${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
+      ${hv ? '' : `<aside class="dm" id="foeList"><h3 class="hl-head">Enemies · ${G.monsters.length} <span>${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
       </div></div>
       ${stag ? stagPanel(stag) : trayH ? cmdPanel(trayH) : ''}</aside>
       <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${G.map.img})">${overlaySvg()}${tokensHtml()}</div>
@@ -5934,8 +5946,8 @@ function wire() {
     const h = byId(t.dataset.tok); if (!h || monsterCanAttack(m, h)) { toast(`${m.name} can't target ${h ? h.name : 'that'}: ${h ? monsterCanAttack(m, h) : ''}`); return; }
     UI.dmTarget = { m: m.id, h: h.id }; renderTable(); }));
   { const dt = $('#dmTarget'); if (dt) dt.onchange = e => { UI.dmTarget = { m: current()?.id, h: e.target.value }; }; }
-  $$('.hero-panel .hp-head').forEach(el => el.addEventListener('click', e => { if (e.target.closest('button, [data-zoom]')) return;
-    const id = el.closest('.hero-panel').dataset.unit; if (current()?.id === id) return; UI.open.has(id) ? UI.open.delete(id) : UI.open.add(id); renderTable(); }));
+  $$('.hero-panel .hp-head, #foeList .hp-head').forEach(el => el.addEventListener('click', e => { if (e.target.closest('button, [data-zoom], [data-ncat]')) return;
+    const id = el.closest('[data-unit]').dataset.unit; if (current()?.id === id) return; UI.open.has(id) ? UI.open.delete(id) : UI.open.add(id); renderTable(); }));
   on('#leave', async () => { if (G.phase === 'setup' || G.over || await ask('Leave the table?', 'This battle will be lost.', [{ label: 'Leave', value: true, cls: 'danger' }, { label: 'Stay', value: false }])) { if (PICK.react?.stag) endPick('react',null); G = null; showLobby(); } });
   on('#freeMove', () => { G.freeMove = !G.freeMove; log(G.freeMove ? 'Free move ON: any token can be dragged anywhere and range is not enforced.' : 'Free move OFF: movement and range rules enforced.', 'sys'); renderTable(); });
   $$('#dmToggle [data-dm]').forEach(b => b.onclick = async () => {

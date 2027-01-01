@@ -75,7 +75,24 @@ with sync_playwright() as pw:
     t.locator('[data-zoom="D2-DRU-CMP-01"]').first.click(timeout=3000)
     assert t.locator('.zoom img').first.get_attribute('src').split('?')[0].endswith('D2-DRU-CMP-01.webp')
     t.locator('[data-close]').first.click()
+    for width in (1680,1100):
+        t.set_viewport_size({'width':width,'height':950})
+        assert t.locator('#foeList .mon').count()==4
+        assert t.locator('.mon-head').evaluate_all('els=>els.every(e=>e.scrollWidth<=e.clientWidth)')
+        row=t.locator('#foeList .mon').first
+        row.locator('.foe-title').click()
+        assert row.locator('.chips').is_visible()
+        row.locator('[data-d="-1"]').click()
+        assert '1/2' in row.locator('.party-life').inner_text()
+        row.locator('[data-d="1"]').click()
+        row.locator('.foe-title').click()
+        assert not row.locator('.chips').is_visible()
+        row.locator('.npcthumb').click()
+        assert 'NPC-01' in t.locator('.gal-card').first.get_attribute('src')
+        t.click('#galClose')
     t.evaluate('attackTest()')
+    assert t.locator('#foeList .mon.active #dmEnd').is_visible()
+    assert t.locator('#foeList .mon.active').evaluate('e=>e.scrollWidth<=e.clientWidth')
     assert t.locator('#initTracker .init-score').first.inner_text()=='11'
     assert '6 (die) + 5 (bonus)' in t.locator('#initTracker .init-score').first.get_attribute('title')
     assert not errors,errors
