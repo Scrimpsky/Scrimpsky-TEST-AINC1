@@ -15,6 +15,7 @@ with sync_playwright() as pw:
     t.route('**/js/app.js*',lambda r:r.fulfill(content_type='application/javascript',body=instrumented))
     t.goto((root/'index.html').as_uri())
     if errors: raise Exception(errors)
+    if sys.argv[1:]==['combos']:t.evaluate('window.checkInteractions()')
     batches=t.evaluate('window.caseIDs')
     if len(sys.argv)==1:
         with (root/'docs/Active-Card-Progress.csv').open() as f:

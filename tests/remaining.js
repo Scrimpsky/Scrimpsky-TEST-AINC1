@@ -1766,3 +1766,63 @@ scenario(11,'L1X-045',async ({h,ok,eq,cast})=>{
   ok(!h.fx.some(x=>x.vigil));
   eq(damage(h,1),1)
 });
+
+// Combined effects exercise the same paths as individual cards.
+window.checkInteractions = () => {
+  cases.clear();
+  window.caseIDs={};
+  scenario('combos','WAR-PWR-09',async ({h,a,incoming,ok,eq,id})=>{
+    h.life=h.stats.tough=1;
+    studioBuff(a,h,'L1X-045',{vigil:true});
+    await incoming();
+    eq(h.life,1);
+    ok(!h.reactionUsed && h.hand.includes(id),'spent Endurance before Last Vigil');
+    ok(!h.fx.some(x=>x.vigil));
+    await incoming();
+    ok(h.reactionUsed && h.life===1);
+  });
+  scenario('combos','L1X-028',({h,a,id,eq,g,ok})=>{
+    h.stats.speed=6;
+    h.moveLeft=effSpeed(h)-1;
+    const before=h.moveLeft;
+    for(let i=0;i<2;i++){
+      studioBuff(a,h,id,{speed:-2},'bearerEndNextTurn');
+      eq(h.moveLeft,before-2,'slow refresh');
+    }
+    ok(g.log.some(l=>l.b?.includes(h.name)&&l.b.includes(CARD[id].name)));
+  });
+  scenario('combos','D2-UNI-EQP-07',({h,a,eq,ok,g})=>{
+    h.life=2;
+    studioBuff(a,h,'L1X-045',{vigil:true});
+    damage(h,2,{crit:true});
+    eq(h.life,1);
+    ok(h.fx.some(f=>f.vigil));
+    ok(g.log[0].b.includes('1 damage') && g.log[0].msg.includes('Padded Vest'));
+    damage(h,1);
+    eq(h.life,1);
+    ok(!h.fx.some(f=>f.vigil));
+  });
+  scenario('combos','D2-CLR-ABL-02',async ({h,a,b,eq})=>{
+    h.style='Cleric';
+    h.cards.abilities.push('L1X-014');
+    a.life=b.life=0;
+    await studioHeal(h,a,1,'D2-UNI-EQP-12',false);
+    eq(a.life,2);
+    eq(effTough(a),a.stats.tough+1);
+    await studioHeal(h,b,1,'D2-CLR-SPL-02');
+    eq(b.life,1);
+    eq(effTough(b),b.stats.tough);
+  });
+  scenario('combos','L1X-045',async ({h,a,eq,incoming,ok})=>{
+    h.life=2;
+    h.stats.tough=1;
+    h.cards.equipment.push('D2-UNI-EQP-07');
+    studioBuff(a,h,'L1X-045',{vigil:true});
+    await incoming(true,4,{dmg:2});
+    eq(h.life,1);
+    ok(h.fx.some(x=>x.vigil));
+    await incoming();
+    eq(h.life,1);
+    ok(!h.fx.some(x=>x.vigil));
+  });
+};

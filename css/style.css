@@ -1024,3 +1024,54 @@ body.tavern{background:#130e09}
 .hero-hint::after{transform:rotate(180deg)}
 @media(max-width:640px){.cr2 .hero-hint{padding-bottom:36px;gap:6px}}
 .cr2 .class-notice{padding:7px 14px;background:#fff1c7;color:#742d17;border-bottom:1px solid #bc9453;font-size:14px}
+
+/* DM party roster. Identity, Life and ownership each get their own line. */
+#heroList .hl-head{font:bold 12px Georgia;letter-spacing:.12em;text-transform:uppercase;color:#e7bf78;padding:7px}
+#heroList .hero-panel{
+  padding:0;border:1px solid #986b36;border-radius:10px;background:#f2dfb4;
+  box-shadow:0 3px 7px #0008;min-width:0;
+}
+#heroList .hero-panel.active{border-color:#ffda7e;box-shadow:0 0 0 1px #f9b951,0 0 10px #ffb83944}
+#heroList .hp-head{
+  display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:6px 10px;
+  background:radial-gradient(ellipse at top left,#493022,transparent 75%),linear-gradient(#261911,#160e0b);
+  padding:10px 11px 8px;color:#ffeec7;border-radius:9px;box-shadow:inset 0 0 0 3px #24150b,inset 0 0 0 4px #e7b86035;
+}
+#heroList .party-face{width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #dfb667;cursor:zoom-in;box-shadow:0 2px 6px #0009}
+.party-title{font:13px/1.35 Georgia;color:#e8bd7d;overflow-wrap:anywhere}
+.party-title b{display:block;color:#fff0c9;font:bold 18px/1.1 Georgia;margin-bottom:3px}
+.party-chevron{color:#f2c972;font-size:17px}
+.party-life,.party-meta{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:13px}
+.party-life strong{white-space:nowrap;color:#ffdeaa;font-size:15px}
+.party-life .bar{flex:1;background:#130c09;height:9px;border:1px solid #86633a}
+.party-life .bar i{background-image:linear-gradient(#ffffff44,transparent)!important}
+.party-life .lifeadj button{width:26px;line-height:22px;font-size:16px;padding:0}
+.party-meta{border-top:1px solid #dca35744;padding-top:5px;color:#d4ba91}
+.party-meta>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#heroList .party-meta button{font-size:11px;padding:3px 6px}
+#heroList .react-box{margin:0 0 0 auto;background:none;border:0;box-shadow:none;font-size:12px;padding:0;letter-spacing:0}
+#heroList .react-box.available{color:#b8dd93}
+#heroList .react-box.used{color:#dfa590}
+#heroList .hp-body,#heroList .hp-status{padding:6px 9px;overflow-wrap:anywhere}
+#heroList .hp-row{flex-wrap:wrap}
+#initTracker small{opacity:1;white-space:nowrap}
+#initTracker .init-score{color:#ffdc89;font-size:11px}
+.v111 .tray{--t-equip:#dc5950;--t-abil:#59b578;--t-pu:#579ee9;--t-spell:#b987ee}
+.v111 .tray [data-tcat="equip"]{--category:var(--t-equip)}
+.v111 .tray [data-tcat="abil"]{--category:var(--t-abil)}
+.v111 .tray [data-tcat="hand"]{--category:var(--t-pu)}
+.v111 .tray [data-tcat="spells"]{--category:var(--t-spell)}
+.v111 .tray .pgroup>.plbl{color:color-mix(in srgb,var(--category) 65%,white)}
+.v111 .tray .tray-card-wrap[data-spell]{display:grid;gap:4px;justify-items:center;width:var(--cw);margin-inline:3px}
+.v111 .tray [data-spell] .fcard{height:calc(var(--ch) - 24px);width:auto;max-width:100%;object-fit:contain}
+.v111 .tray .spell-preview{max-width:100%;font-size:11px;line-height:16px;padding:1px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#heroList .hp-row{display:flex;gap:5px;padding:5px;background:#fff5d445;border:1px solid #a5875a66}
+#heroList .hp-row .lbl{width:74px;font-size:12px;font-weight:bold;text-decoration:none}
+#heroList .hp-row[data-cat]{border-left:4px solid #ab4138}
+#heroList .hp-row[data-cat="abil"]{border-left-color:#477444}
+#heroList .hp-row[data-cat="spells"]{border-left-color:#70458e}
+#heroList .deckrow{border-left:4px solid #416699}
+#heroList .hp-row .cardimg.tiny{width:34px;height:auto;margin:0}
+#heroList .hp-row .lbl:only-child::after{content:' —'}
+#heroList .hp-row[data-cat]:hover{background:#fff1ca}
+#heroList .chips span{flex:auto;text-align:center}

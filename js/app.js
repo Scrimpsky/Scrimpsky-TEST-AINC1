@@ -1174,8 +1174,17 @@ function addFx(u, fx, until, owner, label) {
   if (u.side === 'npc' && (fx.atk < 0 || fx.speedZero || fx.held) && npcHas(u, 'unstoppable')) { log(`${u.name} is Unstoppable: ${label || 'that effect'} has no effect.`, 'play'); return; }
   const onTurn = G && G.phase === 'battle' && current() === u;
   const spent = onTurn ? Math.max(0, effSpeed(u) - (u.moveLeft || 0)) : null;
+  // Refresh after measuring movement already spent, before applying the new modifier.
+  if (fx.studio) u.fx = u.fx.filter(f => f.studio !== fx.studio);
   u.fx.push({ ...fx, until, owner: owner?.id, label: label || 'Effect', appliedAt: u.turnCount || 0, ownerAt: owner?.turnCount || 0 });
   if (spent != null && (fx.speed || fx.speedZero || fx.prone)) u.moveLeft = Math.max(0, effSpeed(u) - spent);
+  const effect = fx.held ? 'held' : fx.speedZero ? 'Speed 0' : fx.prone ? 'prone'
+    : fx.speed < 0 ? 'Speed −' + Math.abs(fx.speed) : fx.atk < 0 ? 'Attack −' + Math.abs(fx.atk)
+    : fx.tough < 0 ? 'Toughness −' + Math.abs(fx.tough) : '';
+  if (effect) {
+    const b = `${u.name} • ${label || 'Condition'} (${effect}).`;
+    log(b, 'play', { k:'effect', b });
+  }
 }
 function hide(h) {
   if (h.fx.some(f => f.preventHide)) return;
@@ -1380,9 +1389,9 @@ function formatDmgMath(parts, adjust, raw, mit, dealt) {
   const red = (mit || []).map(p => `${String(p[0]).replace(/ \([^)]* left\)/, '')} ${p[1]}`).join(', ');
   return red ? `${mid}, ${red} → ${dealt} dealt` : (dealt !== raw ? `${mid} → ${dealt} dealt` : mid);
 }
-function logDamageMath(t, life0, parts, adjust, raw, mit, dealt) {
+function logDamageMath(t, life0, parts, adjust, raw, mit, dealt, crit) {
   const msg = `Damage: ${formatDmgMath(parts, adjust, raw, mit, dealt)}, ${t.name} ${life0} → ${t.life} Life`;
-  log(msg, 'hit', { k: 'roll', b: msg });   // short log shows the full math, same style as the attack roll line
+  log(msg, 'hit', { k:'dmg', b:`${crit ? 'Critical hit! ' : ''}${t.name} takes ${dealt} damage.` });
 }
 // Resolve passive protection after redirection and before offering a lethal-hit reaction.
 function protectHero(t,n,crit,mit) {
@@ -1393,6 +1402,13 @@ function protectHero(t,n,crit,mit) {
     t.usedFight.add('vest');
     n--; mit.push(['Padded Vest',-1]);
     log(t.name+"'s Padded Vest prevents 1 Damage.",'play');
+  }
+  if (t.life > 0 && n >= t.life && t.fx.some(f => f.vigil)) {
+    mit.push(['Last Vigil', t.life - 1 - n]);
+    n = t.life - 1;
+    t.fx = t.fx.filter(f => !f.vigil);
+    const b = `Last Vigil • ${t.name} stays at 1 Life.`;
+    log(b, 'play', { k:'effect', b });
   }
   return n;
 }
@@ -1406,14 +1422,13 @@ function damage(t, n, o = {}) {
   }
   if(t.side==='pc'){
     if(!o.protectionApplied)n=protectHero(t,n,o.crit,mit);
-    if(n>=t.life && t.fx.some(f=>f.vigil)){n=t.life-1;t.fx=t.fx.filter(f=>!f.vigil);log('Last Vigil • '+t.name+' stays at 1 Life.','play');}
     if(!n)return 0;
   }
   t.life = Math.max(0, t.life - n);
   if (G.lifeSeen) G.lifeSeen[t.id] = t.life;
   flashHurt(t);
   if (t.side === 'pc') unhide(t, 'took Damage');
-  if (!o.noLog) logDamageMath(t, life0, o.parts || [[o.why || 'Damage', raw]], o.adjust || 0, raw, mit, n);
+  if (!o.noLog) logDamageMath(t, life0, o.parts || [[o.why || 'Damage', raw]], o.adjust || 0, raw, mit, n, o.crit);
   if (t.life === 0) {
     if (isDownHero(t)) { t.downRounds = C.dying.roundsToHeal; t.downHits = 0; t.downRound = G.round;
       log(`${t.name} is Down! (0 Life — the party has ${C.dying.roundsToHeal} rounds to heal them; ${C.dying.hitsToDie} enemy hits kill them)`, 'down'); }
@@ -2556,7 +2571,6 @@ function inspire(bard,t){
   addFx(t,{inspired:true},'ownerNextTurn',bard,'Inspiration');
 }
 function studioBuff(h,t,id,data,until='ownerNextTurn') {
-  t.fx=t.fx.filter(f=>f.studio!==id);
   addFx(t,{...data,studio:id},until,h,CARD[id].name);
 }
 async function stagAction(h,n){
@@ -5028,6 +5042,7 @@ function publicBadges(u, viewerHero) {
   if (u.life <= 0) b.push('<span class="st dead">Down</span>');
   if (isHidden(u)) b.push('<span class="st hidden">Hidden</span>');
   if (u.poison > 0) b.push(`<span class="st poison">Poisoned ${u.poison}</span>`);
+  if (u.fx.some(f => f.speed < 0)) b.push(`<span class="st pin">Slowed · Speed ${effSpeed(u)}</span>`);
   if (u.fx.some(f => f.prone)) b.push('<span class="st pin">Prone</span>');
   if (u.fx.some(f => f.speedZero && !f.prone)) b.push('<span class="st pin">Speed 0</span>');
   if (u.stunned) b.push('<span class="st stun">Stunned</span>');
@@ -5199,6 +5214,7 @@ function statusBadges(u, viewer) {
   if (u.side === 'npc') b.push(`<span class="st lvl" title="NPC Level">L${u.level || 1}</span><span class="st tac" title="Tactic (Auto DM): ${/skirm/i.test(u.tactic) ? 'keeps at range, not adjacent' : 'charges into melee'}">${esc(u.tactic || 'Charger')}</span>${u.role && !/^L\d$/.test(u.role) ? `<span class="st role" title="Role">${esc(u.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}`);
   if (isHidden(u)) b.push('<span class="st hidden">Hidden</span>');
   if (u.poison > 0) b.push(`<span class="st poison">Poisoned ${u.poison}</span>`);
+  if (u.fx.some(f => f.speed < 0)) b.push(`<span class="st pin">Slowed · Speed ${effSpeed(u)}</span>`);
   if (u.fx.some(f => f.prone)) b.push('<span class="st pin">Prone</span>');
   if (u.fx.some(f => f.speedZero && !f.prone)) b.push(`<span class="st pin">${u.fx.some(f => f.held) ? 'Held: Speed 0' : 'Speed 0'}</span>`);
   if (u.stunned) b.push('<span class="st stun">Stunned</span>');
@@ -5219,17 +5235,29 @@ function statusBadges(u, viewer) {
   }
   return b.join('');
 }
-const fxList = u => { const l = u.fx.filter(f => !f.hidden && !f.markedBy); return l.length ? `<div class="fx">${l.map(f => `<span>${esc(f.label)}${f.atk ? ` ${f.atk > 0 ? '+' : ''}${f.atk} Atk` : ''}${f.tough ? ` ${f.tough > 0 ? '+' : ''}${f.tough} Tough` : ''}${f.dmg ? ` +${f.dmg} Dmg` : ''}${f.speed ? ` +${f.speed} Spd` : ''}${f.speedZero ? ' Speed 0' : ''}${f.offGuard ? ' Off Guard' : ''}${f.targetsOffGuard ? ' targets Off Guard' : ''}${f.taunt ? ' Taunt' : ''}</span>`).join('')}</div>` : ''; };
+const fxList = u => { const l = u.fx.filter(f => !f.hidden && !f.markedBy); return l.length ? `<div class="fx">${l.map(f => `<span>${esc(f.label)}${f.atk ? ` ${f.atk > 0 ? '+' : ''}${f.atk} Atk` : ''}${f.tough ? ` ${f.tough > 0 ? '+' : ''}${f.tough} Tough` : ''}${f.dmg ? ` +${f.dmg} Dmg` : ''}${f.speed ? ` ${f.speed>0?'+':''}${f.speed} Spd` : ''}${f.speedZero ? ' Speed 0' : ''}${f.offGuard ? ' Off Guard' : ''}${f.targetsOffGuard ? ' targets Off Guard' : ''}${f.taunt ? ' Taunt' : ''}</span>`).join('')}</div>` : ''; };
 
 function heroPanel(h, extra = '') {
   const cur = current() === h, open = cur || UI.open.has(h.id) || extra.includes('solo'), mine = isMine(viewer(), h);
   return `<div class="hero-panel parchment ${extra} ${cur ? 'active' : ''} ${mine ? 'mine' : ''} ${isOwnedByMe(h) ? 'owned' : ''} ${open ? 'expanded' : 'collapsed'} ${h.life <= 0 ? 'down' : ''} ${h.dead ? 'dead' : isDownHero(h) ? 'dying' : ''}" data-unit="${h.id}">
-    <div class="hp-head" title="${cur ? 'Active hero' : open ? 'Click to collapse' : 'Click to expand'}">${cardImg(h.classCard, 'cls')}<div class="hp-title"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(h.name)}</b> <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="${h.control === 'npc' ? 'An AI controls this hero.' : 'You control this hero'}" >${h.control === 'npc' ? 'NPC' : 'Me'}</button><div class="muted small">L${h.level} ${esc(h.style)} · ${esc(h.owner)}${h.initRoll != null ? ` · Init ${h.initRoll}` : ''} · <span class="lifetxt">❤ ${h.life}/${h.maxLife}</span></div>${lifeBar(h)}</div>${lifeBtns(h)}${reactionBoxHtml(h)}</div>
+    <div class="hp-head">
+      <img class="party-face" data-zoom="${h.classCard}" src="${esc(heroPortrait(h.classCard))}" alt="${esc(h.style)}" title="View hero card">
+      <div class="party-title">
+        <b>${esc(h.name)}</b>
+        <div>Lv. ${h.level} · ${esc(h.style)}${h.initRoll == null ? '' : ' · Init ' + h.initRoll}</div>
+      </div>
+      <span class="party-chevron">${cur ? '◆' : open ? '▾' : '▸'}</span>
+      <div class="party-life"><strong>♥ ${h.life}/${h.maxLife}</strong>${lifeBar(h)}${lifeBtns(h)}</div>
+      <div class="party-meta">
+        <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Change who controls this hero">${h.control === 'npc' ? 'NPC' : 'Me'}</button>
+        <span title="${esc(h.owner)}">${esc(h.owner)}</span>${reactionBoxHtml(h)}
+      </div>
+    </div>
     <div class="badges hp-status">${statusBadges(h)}</div>
     <div class="hp-body">
     ${statChips(h)}${fxList(h)}
-    <div class="hp-row" data-cat="equip" data-h="${h.id}" title="Click to see all Equipment cards large"><span class="lbl">Equip</span>${h.cards.equipment.map(id => cardImg(id, 'tiny' + (h.thrown[id] && !usableW(h, id) ? ' thrown' : ''))).join('')}</div>
-    <div class="hp-row" data-cat="abil" data-h="${h.id}" title="Click to see all Ability cards large"><span class="lbl">Abil.</span>${h.cards.abilities.map(id => cardImg(id, 'tiny', h)).join('')}</div>
+    <div class="hp-row" data-cat="equip" data-h="${h.id}" title="Click to see all Equipment cards large"><span class="lbl">Equipment</span>${h.cards.equipment.map(id => cardImg(id, 'tiny' + (h.thrown[id] && !usableW(h, id) ? ' thrown' : ''))).join('')}</div>
+    <div class="hp-row" data-cat="abil" data-h="${h.id}" title="Click to see all Ability cards large"><span class="lbl">Abilities</span>${h.cards.abilities.map(id => cardImg(id, 'tiny', h)).join('')}</div>
     ${h.spells.length ? `<div class="hp-row spellrow" data-cat="spells" data-h="${h.id}" title="Click to see all Spell cards large"><span class="lbl">Spells</span>${h.spells.map(id => `<span class="spellwrap ${h.spellDown.has(id) ? 'down' : ''}" title="${esc(spellStatusTitle(h, id))}">${cardImg(id, 'tiny spell', h)}${h.spellDown.has(id) ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : `<span class="flip-badge">Flip ${spellFlipValue(id)}</span>`}</span>`).join('')}</div>` : ''}
     ${h.lohLeft > 0 && h.style === 'Paladin' ? `<div class="muted small">🙏 Lay on Hands: ${h.lohLeft} left</div>` : ''}${h.markId && byId(h.markId)?.life > 0 ? `<div class="muted small">🎯 Marked: ${esc(byId(h.markId).name)}</div>` : ''}
     <div class="hp-row deckrow"><span class="pile" data-cat="deck" data-h="${h.id}" title="Power-up draw deck (click: see the cards, order hidden)">Deck ${h.deck.length}</span><span class="pile" data-cat="discard" data-h="${h.id}" title="Discard (click to see)">Discard ${h.discard.length}</span>
@@ -5469,7 +5497,7 @@ function pileHtml(h, cat, label, ids, act, selOk) {
       const isSel = sel && sel.id === id, can = selOk(id), down = cat === 'spells' && h.spellDown.has(id);
       const face = trayCard(id, `${isSel ? 'raised' : ''} ${act.has(id) ? 'act' : grey ? 'off' : ''} ${down ? 'facedown' : ''} ${can ? 'selectable' : ''}`, `data-tcard="${id}" ${can ? `data-sel="${cat === 'spells' ? 'spell' : 'weapon'}|${id}"` : ''}`);
       if (id === FLUTE_ID && cat === 'equip' && ownTurn(h)) return `<span class="tray-card-wrap" data-flute-card="${FLUTE_ID}">${face}${fluteActHtml(h)}</span>`;
-      if (cat === 'spells') return `<span class="tray-card-wrap" data-spell="${id}">${face}<span class="flip-badge">Flip ${spellFlipValue(id)}</span>${down ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : ''}</span>`;
+      if (cat === 'spells') return `<span class="tray-card-wrap" data-spell="${id}">${face}<button class="spell-preview" data-preview="${id}" title="Enlarge ${esc(CARD[id].name)}">View · ${down ? esc(flipCountdownText(h,id)) : 'Flip '+spellFlipValue(id)}</button></span>`;
       return face; }).join('') || '<span class="muted small empty">none</span>'}</div></div>`;
 }
 function heroTray(h) {
@@ -5641,6 +5669,14 @@ function wireCamera() {
     item.prepend(icon);
     const hp = document.createElement('small');
     hp.textContent = unit.life + '/' + unit.maxLife;
+    if (unit.initRoll != null) {
+      const score = document.createElement('b');
+      score.className = 'init-score';
+      score.title = 'Initiative • die + modifiers = total';
+      const mod = unit.initRoll - unit.initDie;
+      score.textContent = 'Init ' + (unit.initDie == null ? '' : unit.initDie + (mod >= 0 ? '+' : '') + mod + '=') + unit.initRoll;
+      hp.append('  ·  ', score);
+    }
     item.append(hp);
     item.onmouseenter = () => token.classList.add('located');
     item.onmouseleave = () => token.classList.remove('located');
@@ -5698,7 +5734,7 @@ function renderTable() {
     <button id="leave">Leave table</button></header>
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
       <aside class="journal">
-      <section class="log parchment"><h3>Game Log <button id="foldLog" aria-label="Toggle game log" class="small"></button><button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
+      <section class="log parchment"><h3>Battle Log <button id="foldLog" aria-label="Toggle battle log" class="small"></button><button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
         <img class="cardPreview" alt="" hidden>
       </aside>
       <aside class="side">
@@ -5708,7 +5744,7 @@ function renderTable() {
       <section class="dock parchment">${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>
       <div class="details">
       ${hv ? ''
-      : `<aside class="heroes" id="heroList"><div class="hl-head muted small">Heroes (${G.heroes.length}) · click one to expand</div>${G.heroes.map(h => heroPanel(h)).join('')}</aside>`}
+      : `<aside class="heroes" id="heroList"><div class="hl-head muted small">Adventure Party · ${G.heroes.length}</div>${G.heroes.map(h => heroPanel(h)).join('')}</aside>`}
 
       ${hv ? '' : `<aside class="dm parchment"><h3>DM area <span class="muted small">${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
       </div></div>
@@ -5763,6 +5799,8 @@ function wire() {
   $$('[data-sel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); const h = byId(el.closest('[data-h]').dataset.h); if (!h || !ownTurn(h)) return;
     const [kind, id] = el.dataset.sel.split('|'); const s = UI.sel[h.id];
     selectFor(h, s && s.id === id ? null : { kind, id }); }));
+  $$('.spell-preview').forEach(el => el.onclick = () =>
+    openHeroCategory(el.closest('[data-h]').dataset.h, 'spells', el.dataset.preview));
   $$('[data-tcat]').forEach(el => el.addEventListener('click', e => { if (e.target.closest('[data-sel], [data-hand], button')) return; e.stopPropagation();
     const inner = e.target.closest('[data-tcat]'); if (inner !== el) return;
     const card = e.target.closest('[data-tcard]'); openHeroCategory(el.dataset.h, el.dataset.tcat, card ? card.dataset.tcard : null); }));
