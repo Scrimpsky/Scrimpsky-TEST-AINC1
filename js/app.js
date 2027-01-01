@@ -1249,7 +1249,7 @@ function forceMoveBlocked(src, t, dir) {
   if (!t || t.life <= 0) return 'dead';
   if (t.side === 'npc' && npcHas(t, 'unstoppable')) { log(`${t.name} is Unstoppable: it can't be ${dir > 0 ? 'pushed' : 'pulled'}.`, 'play'); return 'unstoppable'; }
   if (t.fx.some(f => f.immovable)) { log(`${t.name} can't be moved.`, 'muted'); return 'immovable'; }
-  if (isUnshakable(t)) { log(`${t.name} is Unshakable: it can't be pushed.`, 'play'); return 'unshakable'; }
+  if (dir > 0 && isUnshakable(t)) { log(`${t.name} is Unshakable: it can't be pushed.`, 'play'); return 'unshakable'; }
   if (t.fx.some(f => f.grabbedBy && f.grabbedBy === src?.id)) { log(`${t.name} is Grabbed by ${src.name}: it can't be pushed.`, 'muted'); return 'grabbed'; }
   return null;
 }
@@ -1368,6 +1368,18 @@ function logDamageMath(t, life0, parts, adjust, raw, mit, dealt) {
   const msg = `Damage: ${formatDmgMath(parts, adjust, raw, mit, dealt)}, ${t.name} ${life0} → ${t.life} Life`;
   log(msg, 'hit', { k: 'roll', b: msg });   // short log shows the full math, same style as the attack roll line
 }
+// Resolve passive protection after redirection and before offering a lethal-hit reaction.
+function protectHero(t,n,crit,mit) {
+  if (crit && n>0 && has(t,'D2-BAR-ABL-02')) {
+    n--; mit.push([CARD['D2-BAR-ABL-02'].name,-1]);
+  }
+  if (n>0 && has(t,'D2-UNI-EQP-07') && !t.usedFight.has('vest')) {
+    t.usedFight.add('vest');
+    n--; mit.push(['Padded Vest',-1]);
+    log(t.name+"'s Padded Vest prevents 1 Damage.",'play');
+  }
+  return n;
+}
 function damage(t, n, o = {}) {
   if (n <= 0 || t.life <= 0 || t.dead) return 0;
   const life0 = t.life, raw = n;
@@ -1377,8 +1389,7 @@ function damage(t, n, o = {}) {
     if ((o.crit || o.fire) && npcHas(t, 'regenerate')) { t.regenStopAt = t.turnCount + 1; log(`${t.name} took a ${o.fire ? 'Fire' : 'Critical'} hit: no Regenerate at the start of its next turn.`, 'muted'); }
   }
   if(t.side==='pc'){
-    if(o.crit && has(t,'D2-BAR-ABL-02'))n=Math.max(0,n-1);
-    if(n && has(t,'D2-UNI-EQP-07')&&!t.usedFight.has('vest')){t.usedFight.add('vest');n--;}
+    if(!o.protectionApplied)n=protectHero(t,n,o.crit,mit);
     if(n>=t.life && t.fx.some(f=>f.vigil)){n=t.life-1;t.fx=t.fx.filter(f=>!f.vigil);log('Last Vigil • '+t.name+' stays at 1 Life.','play');}
     if(!n)return 0;
   }
@@ -1942,7 +1953,6 @@ function heroTurnStart(u) {
   if (u.comp) return;
   resetReaction(u);
   u.glaiveUsed = false;
-  u.riposteUsed = 0;
   u.rangedThisTurn = false; u.lastRangedTarget = null;
   u.meleeThisTurn = false;
   if (isBarbarian(u)) startRage(u, 'Barbarians are always Raging in battle');
@@ -3040,6 +3050,9 @@ function selectWolfAttack(h) {
   UI.armed[h.id] = turnKey();
   renderTable();
 }
+function flaskPatients(h) {
+  return helpHeroes().filter(t => t.life<t.maxLife && (t===h || adjacent(t,h)));
+}
 async function useActivation(h, id) {
   if(id==='D2-BRD-ABL-03'||id==='D2-UNI-ABL-03'){
     if(current()!==h || !activations(h,'turn').includes(id))return;
@@ -3057,7 +3070,8 @@ async function useActivation(h, id) {
   const a = FX[id].activate;
   if(['L1X-007','D2-UNI-EQP-12'].includes(id)){
     if(!activations(h,'turn').includes(id)||current()!==h||G.atk?.d6!=null)return;
-    const t=await E.pickUnit(CARD[id].name,helpHeroes().filter(x=>x.life<x.maxLife && (adjacent(x,h) || (id!=='L1X-007'&&x===h)) && (x!==h || id!=='L1X-007')),h);
+    const patients=flaskPatients(h).filter(t=>id!=='L1X-007'||t!==h);
+    const t=await E.pickUnit(CARD[id].name,patients,h);
     if(!t){toast('No wounded hero in reach.');return;}
     await studioHeal(h,t,id==='L1X-007'?2:1,id,false);
   }
@@ -3074,6 +3088,7 @@ function activations(h, phase) {
     const a = FX[id]?.activate; if (!a || a.phase !== phase) return false;
     if(id==='D2-BRD-ABL-03')return !h.danceUsed && h.steps>0 && hasAlly(h);
     if(id==='D2-UNI-ABL-03'&&!isProne(h))return false;
+    if(id==='D2-UNI-EQP-12'&&!flaskPatients(h).length)return false;
     if (id === FLUTE_ID) return !fluteOnCooldown(h);
     return !(h.dashed && current() === h && dashBlocksCard(id)) && !usedOnce(h, id + ':act', a.per)
       && !(a.usesAction && !h.attacks.some(t => t.kind === 'normal'))
@@ -3766,7 +3781,7 @@ async function offerReaction(h, when, title, body, ctx = {}) {
   const puIds = ids.filter(id => CARD[id]?.type === 'Power-up' || (h.hand || []).includes(id));
   const gearIds = ids.filter(id => !puIds.includes(id));
   if (puIds.length && !canPlay(h)) {
-    // still allow equipment reactions (Riposte / Glaive / future Lifeward Pendant)
+    // Gear can still react after all Power-up plays have been spent.
   } else {
     for (const id of puIds) {
       if (!canPlay(h)) break;
@@ -4339,12 +4354,16 @@ async function offerManaCharm(m, parts) {
 }
 // v1.18 Pack Hunter (NPC-14, user-locked 12/6): another creature of the pack (npcAbil packKinds) is next to the target hero
 function packOK(m, h) { const kinds = npcAbil(m, 'packKinds'); return liveMonsters().some(o => o !== m && adjacent(o, h) && (!kinds || kinds.includes(o.kind))); }
+function applyLeatherArmor(h,mode,parts) {
+  if (!mode.melee && !mode.spell && has(h,'D2-UNI-EQP-06')) parts.push(['Leather Armor',-1]);
+}
 async function resolveNpcAttack(m, h, mode, opt = {}) {
   const ranged = !mode.melee, melee = !!mode.melee;
   const R = { hit: false, cancel: false, survive: false, reduce: 0 };
   // a Down hero: the attack roll is made as usual; a hit counts as 1 of the 3 hits that kill (no Damage, no reactions)
   if (isDownHero(h)) {
     const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]);
+    applyLeatherArmor(h,mode,parts);
     const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
     const tot = d + parts.reduce((a, p) => a + p[1], 0), tough = effTough(h), hit = tot >= tough;
     log(`${m.name} attacks ${h.name} (Down) with ${mode.name}: ${formatNpcAttackDice(rollA, parts, tot)} vs Toughness ${tough} → ${hit ? 'HIT' : 'MISS'}.`, hit ? 'hit' : 'miss');
@@ -4391,7 +4410,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (ranged && (terrainAt(m)?.type === 'fog' || terrainAt(h)?.type === 'fog')) parts.push(['Fog', -2]);
   const ot = terrainAt(m); if (ot && (ot.type === 'overgrowth' || ot.type === 'thorns') && hasMod(byId(ot.owner) || {}, 'overgrowthAtk')) parts.push(['Overgrowth Mastery', -1]);
   if(ranged && !mode.spell && has(h,'L1X-002'))tough++;
-  if(ranged && !mode.spell && has(h,'D2-UNI-EQP-06'))parts.push(['Leather Armor',-1]);
+  applyLeatherArmor(h,mode,parts);
   if(dist(m,h)>=3 && has(h,'D2-RNG-EQP-03'))tough++;
   if(m.fx.some(f=>f.challenge && f.challenge!==h.id))parts.push(['Challenge',-2]);
   await offerCuttingWords(m, parts, { target: h, melee, ranged, spell: !!mode.spell });
@@ -4415,7 +4434,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; R.negated = true; log(`${CARD[ev].name}: the attack misses instead — ${h.name} takes no Damage.`, 'play'); } } }
   if (R.hit) { const ar = await offerAllyReaction(h, 'reactAllyHit', `${esc(h.name)} is hit!`, 'The attack hits.');
     if (ar) { if(["L1X-019","D2-UNI-PWR-08","DRU-PWR-08"].includes(ar.id))R.minDamage=0; const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
-  if (R.hit && !h.comp) {
+  if (R.hit && !mode.noDamage && !h.comp) {
     const bd = await offerReaction(h, 'reactBeforeDamage', `${esc(h.name)} is hit!`, 'Before Damage:',{attacker:m,melee});
     if (bd) { if(bd==='FTR-PWR-06'){R.sidestepped=true;R.minDamage=0;} if(bd==='WAR-EQP-06')R.minDamage=0; const x = { h, m, R, card: CARD[bd] }; for (const op of FX[bd].do || []) await KW.run(E, x, op); }
   }
@@ -4460,6 +4479,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
         spendReaction(p,CARD[id].name);flipDown(p,id);damage(p,Math.max(0,dmg-1),{why:'Sunward Guard'});dmg=0;break;
       }
     }
+    if (dmg > 0 && h.side==='pc') dmg=protectHero(h,dmg,crit,dmgMit);
     if (dmg > 0 && h.life - dmg <= 0 && !h.comp) {
       let saved = await offerReaction(h, 'reactDrop', `${esc(h.name)} would drop to 0 Life!`, '');
       if (!saved) { const ar = await offerAllyReaction(h, 'reactAllyDrop', `${esc(h.name)} would drop to 0 Life!`, '', { notSelf: true }); if (ar) saved = ar.id; }
@@ -4467,7 +4487,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       else { const wt = liveHeroes().find(x => cardsOf(x).some(id => FX[id]?.worldTree) && dist(x, h) <= 3 && !x.usedFight.has('worldTree'));
         if (wt) { wt.usedFight.add('worldTree'); h.life = 1; if (G.lifeSeen) G.lifeSeen[h.id] = Math.max(G.lifeSeen[h.id] ?? 1, 1); dmg = 0; log(`World Tree Seed (${wt.name}): ${h.name} stays at 1 Life and heals 1.`, 'play'); gainLife(h, 1, `World Tree Seed (${wt.name})`); } }
     }
-    if (dmg > 0) { const dealt = damage(h, dmg, { crit, fire: !!mode.fire, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
+    if (dmg > 0) { const dealt = damage(h, dmg, { protectionApplied:true, crit, fire: !!mode.fire, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
       if(dealt && m.life && await offerAllyReaction(h,'studioJudgment','Judgment','Retaliate for 1 damage?',{notSelf:true}))dmgNoRoll(m,1,'Judgment');
       if(dealt && h.life>0 && studioRound(h,'D2-ASN-EQP-03'))await studioMove(h,1,'Smoke Cloak');
       await flushAfterDamage();
@@ -4492,18 +4512,6 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     const ex = await offerReaction(h, 'reactMissed', `${esc(m.name)} missed ${esc(h.name)}.`, '', { melee, attacker: m });
     if (ex) for (const op of FX[ex].do || []) await KW.run(E, { h, t: m, card: CARD[ex] }, op);
     await offerAnOpeningReactions(m, h, melee);
-    if (melee && has(h, 'WAR-EQP-06') && adjacent(m, h) && (h.riposteUsed || 0) < (hasFlag(h, 'shieldExpert') ? 2 : 1) && (!C.reaction?.equipmentUsesReaction || canUseReaction(h))) {
-      if (await asHero(h, () => ask('Riposte?', `${esc(m.name)} missed ${esc(h.name)}. Make a Basic Attack back (Buckler)? This uses your reaction.`, [{ label: 'Riposte', value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
-        h.riposteUsed = (h.riposteUsed || 0) + 1;
-        if (C.reaction?.equipmentUsesReaction) spendReaction(h, 'Buckler Riposte');
-        const bw = cardsOf(h).filter(id => FX[id]?.weapon?.kind === 'melee').sort((a, b) => (FX[b].weapon.atk || 0) - (FX[a].weapon.atk || 0))[0] || '';   // v1.9: the weapon's Attack counts
-        const A = { tok: { mode: { kind: 'melee' } }, weapon: bw, kind: 'melee', mods: {}, played: [], target: m.id };
-        const atk = attackParts(h, A).reduce((s, p) => s + p[1], 0); A.atkTotal = atk; rollAttackDice(A, m);
-        const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= C.npc.critOn;
-        log(`${h.name} ripostes ${m.name}: ${formatAttackRoll(A)} vs ${mt} → ${rc ? 'CRITICAL HIT' : ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
-        if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), parts = [['Riposte', C.combat.baseDamage]]; if (rc && C.combat.critBonusDamage) parts.push(['Critical', C.combat.critBonusDamage]); damage(m, n, { crit: rc, byHero: true, parts }); }
-      }
-    }
   }
   if(R.sidestepped && h.life>0) await studioMove(h,1,'Sidestep');
   // after a melee attack against you resolves (Tumble)
@@ -4676,6 +4684,16 @@ function aiFollowUp(h,id,A) {
   return weaponChoices(h,tok).some(o => !o.disabled && liveMonsters().some(t =>
     !targetCheck(h,{tok,kind:A.kind,weapon:o.v,mods:{}},t)));
 }
+async function autoFreeCards(h) {
+  for (const id of activations(h, 'turn')) {
+    const a = FX[id].activate;
+    if (a.usesAction || a.do.some(o => o[0] === 'attackMode')) continue;
+    if (id==='D2-UNI-ABL-03' ||
+        (id==='D2-UNI-EQP-12' && flaskPatients(h).some(t=>t.life<=2)) ||
+        (a.do.some(o => /heal/i.test(o[0]) || o[0] === 'pickAlly') && h.maxLife-h.life>=2))
+      await useActivation(h,id);
+  }
+}
 async function autoHeroTurn(h) {
   G.aiTurn = h.id; renderTable();
   // a stale AI turn (battle over, rematch started, or the turn moved on) stops at the next pause
@@ -4685,8 +4703,7 @@ async function autoHeroTurn(h) {
     await pause();
     // 0) free heals: Lay on Hands, potions / poultices when hurt
     if (h.style === 'Paladin' && h.lohLeft > 0) { const t = mostHurt([h, ...helpHeroes().filter(u => adjacent(u, h))]); if (t && t.maxLife - t.life >= 2) await layOnHands(h); }
-    for (const id of activations(h, 'turn')) { const a = FX[id].activate; if (a.usesAction || a.do.some(o => o[0] === 'attackMode')) continue;
-      if (a.do.some(o => /heal/i.test(o[0]) || (o[0] === 'pickAlly')) && h.maxLife - h.life >= 2) await useActivation(h, id); }
+    await autoFreeCards(h);
     // Resolve urgent aid before combat movement can take the healer out of range.
     const aid = h.spells.length && aiPickSpell(h);
     if (healingSpells.has(aid) && await castSpell(h,aid)) await pause();
@@ -5869,7 +5886,7 @@ endBearForm = mpWrap('endBearForm', endBearForm); renameHero = mpWrap('renameHer
   const mp_ = missPuff; missPuff = u => { fx('miss', [u?.id]); return mp_(u); };
   const pw = playWalk; playWalk = m => { const pts = WALK[m.id]; if (pts && pts.length > 1) fx('walk', [m.id, pts]); return pw(m); }; }
 { const pu = pushUndo; pushUndo = (label, force) => { if (MP.remote) { MP.lastLabel = typeof label === 'string' ? label : ''; return false; } const ok = pu(label, force); if (ok && G) G.seq = (G.seq || 0) + 1; return ok; }; }
-window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
+window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { autoFreeCards, heroSave, resolveNpcAttack, pullToward, expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
     heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
     damage: (t, n, o) => damage(t, n, o), mitigateHit: (t, n, o, apply) => mitigateHit(t, n, o, apply), evalAttack: () => evalAttack(), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
     nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, flatSpeed, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },
