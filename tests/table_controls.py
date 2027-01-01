@@ -54,6 +54,11 @@ with sync_playwright() as pw:
     t.wait_for_function('before=>JSON.stringify(a.mp.snapshotGame().state)!==before',arg=frozen)
     t.click('#stopBattle')
     t.click('#confirmStop')
+    t.wait_for_function("a.G.over==='stopped'")
+    stopped=t.evaluate(state)
+    t.wait_for_timeout(600)
+    assert t.evaluate(state)==stopped
+    t.click('#leave')
     t.wait_for_selector('body.lobby')
     assert t.evaluate('a.G===null && a.store.characters.length===3')
     t.evaluate('a.mp.startTable()')

@@ -38,7 +38,7 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 .tavern .stg-info b{grid-column:2;grid-row:1;line-height:1.25;padding-right:0;font-size:15px;color:#ffe8b7}
 .tavern .stg .ctl{grid-column:2;grid-row:2;justify-self:start;display:flex}
 .tavern .stg .ctl button{font:700 14px Georgia;padding:5px 7px;min-width:38px;background:#140e0a;border:1px solid #997449;color:#ffebc0}
-.tavern .stg button.unstage{position:static;grid-column:2;grid-row:2;justify-self:end;border:0;border-radius:3px;background:none;font:13px Georgia;color:#ffcfb2;text-decoration:underline;text-underline-offset:3px;padding:6px 0}
+.tavern .stg button.unstage{position:static;grid-column:2;grid-row:2;justify-self:end;border:0;border-radius:3px;background:none;font:13px Georgia;color:#ffcfb2;text-decoration:none;padding:6px 0}
 .tavern .stg button.unstage:hover{color:white}
 .party-picker{box-sizing:border-box;padding:25px;width:min(440px,94vw);max-height:85dvh;margin:auto}
 .party-picker::backdrop{background:#0a0603c7}
@@ -78,7 +78,7 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 .tavern .dmpanel #joinTable{white-space:normal;line-height:1.25}
 .tavern .stg button.unstage{font-size:14px}
 .tavern #staging .stg{container-type:inline-size}
-.tavern #staging .stg .ctl button{padding:6px 9px}
+.tavern #staging .stg .ctl button{padding:6px 5px}
 @container (max-width:220px){
  .tavern #staging .stg .ctl button{padding:5px 6px}
  .tavern .stg button.unstage{font-size:13px}
@@ -168,7 +168,7 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 .creator2 .deckback:is(:hover,:focus-visible) .deck-guide{visibility:visible}
 .creator2 .deckback:focus-visible{outline:3px solid #ffd75e;outline-offset:3px}
 
-@container (max-width:207px){
+@container (max-width:223px){
  .tavern #staging .stg .cardimg{grid-row:1}
  .tavern #staging .stg-info b{white-space:normal;overflow-wrap:anywhere;align-self:center}
  .tavern #staging .stg .ctl{grid-column:1/-1;justify-self:center}
@@ -179,5 +179,5 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
  .tavern #staging .stg-info b{grid-area:2/1/3/-1;text-align:center;font-size:13px}
  .tavern #staging .stg .ctl{grid-row:3}
  .tavern #staging .stg button.unstage{grid-row:4;white-space:normal}
- .tavern #staging .stg .ctl button{min-width:0;padding:5px 3px;font-size:12px}
+ .tavern #staging .stg .ctl button{min-width:0;padding:5px 2px;font-size:12px}
 }

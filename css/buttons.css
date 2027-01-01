@@ -26,6 +26,13 @@
   html body :is(button,input,.btn):is(.danger,.rm):not(:disabled) {
     --face:linear-gradient(#73392b,#381810);
   }
+  html body :is(button,.btn,[role=button]):not(.chair,.deckback,.herofig,.gal-th) {
+    text-decoration:none !important;
+  }
+  html body :is(#stopBattle,#confirmStop,.ask .danger) {
+    --rim:#d3936c;
+    --ink:#fff1d2;
+  }
   html body .toggle {border:1px solid #b58444 !important;border-radius:7px !important;background:#27160f !important}
   html body .toggle button:not(.chair,.deckback,.herofig,.gal-th){
     border-radius:0 !important;border-width:0 !important;

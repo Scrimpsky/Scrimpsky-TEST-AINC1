@@ -31,7 +31,7 @@ const battleWait = schedule => new Promise(resolve => {
   wait.timer=schedule(wait.finish);
 });
 const sleep = ms => battleWait(done=>setTimeout(done,ms));
-function stopBattle() {
+function stopBattle(leave=true) {
   if (!G || MP.remote) return;
   for (const wait of battleWaits) clearTimeout(wait.timer);
   battleWaits.clear();
@@ -45,10 +45,17 @@ function stopBattle() {
   UI.sel={}; UI.armed={};
   VIEW.pin=VIEW.temp=VIEW.last=null;
   UNDO.stack=[]; UI.dmPop=UI.dmTarget=null;
-  pausedBattle=G=null;
+  pausedBattle=null;
+  if (!leave) {
+    G.busy=false; G.aiTurn=null; G.atk=null; G.over='stopped';
+    log('Encounter stopped by the DM.', 'sys', {b:'Encounter stopped by the DM.'});
+    renderTable();
+    return;
+  }
+  G=null;
   showLobby();
 }
-function pauseBattle(confirmStop=false) {
+function pauseBattle(action='pause') {
   if (!G || MP.remote || pausedBattle || G.over || G.phase!=='battle') return;
   pausedBattle=G;
   window.NARR?.stop();
@@ -56,9 +63,12 @@ function pauseBattle(confirmStop=false) {
   running.forEach(a=>a.pause());
   const dialog=document.createElement('dialog');
   dialog.id='battlePause';
-  dialog.innerHTML=`<h2>${confirmStop?'Stop battle?':'Battle paused'}</h2>
-    <p>Resume this turn or stop all actions and return to the tavern. Stopping ends this fight. Saved characters and encounters are kept.</p>
-    <div class="btnrow"><button class="primary" id="resumeBattle">Resume</button><button class="danger" id="confirmStop">Stop battle</button></div>`;
+  const leave=action==='leave';
+  const title=leave?'Leave encounter?':action==='stop'?'Stop all actions?':'Battle paused';
+  const message=leave?'Are you sure you want to end this encounter and return to the tavern?':
+    'Are you sure you want to stop all current and queued actions? This ends the fight and keeps the board open for review.';
+  dialog.innerHTML=`<h2>${title}</h2><p>${message}</p>
+    <div class="btnrow"><button class="primary" id="resumeBattle">Resume</button><button class="danger" id="confirmStop">${leave?'Leave Encounter':'Stop'}</button></div>`;
   document.body.appendChild(dialog);
   const resume=()=>{
     dialog.close(); dialog.remove();
@@ -69,7 +79,7 @@ function pauseBattle(confirmStop=false) {
   };
   dialog.oncancel=e=>{e.preventDefault();resume();};
   $('#resumeBattle',dialog).onclick=resume;
-  $('#confirmStop',dialog).onclick=stopBattle;
+  $('#confirmStop',dialog).onclick=()=>stopBattle(leave);
   dialog.showModal();
 }
 document.addEventListener('keydown',e=>{
@@ -354,7 +364,7 @@ function ask(title, body, buttons, cls = '') { // buttons: [{label, value, cls}]
     if (G?.phase==='battle' && !MP.remote && !G.over) {
       const stop=document.createElement('button');
       stop.textContent='Stop battle';stop.className='danger small';
-      stop.onclick=()=>pauseBattle(true);
+      stop.onclick=()=>pauseBattle('stop');
       $('.ask',m).append(stop);
     }
     $$('button[data-i]', m).forEach(b => b.onclick = () => { m.remove(); res(buttons[+b.dataset.i].value); });
@@ -581,7 +591,7 @@ function showLobby(flashId) {
   const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to leave the table">
       ${CARD[c.classCard] ? `<img class="cardimg" data-zoom="${esc(c.classCard)}" src="${esc(heroPortrait(c.classCard))}" alt="${esc(c.style)}">` : ''}
       <div class="stg-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)}</div>
-        <div class="toggle ctl"><button data-ctl="${c.id}|user" aria-pressed="${ctl(c) === 'user'}" class="${ctl(c) === 'user' ? 'on' : ''}" title="You control this hero">Me</button><button data-ctl="${c.id}|npc" aria-pressed="${ctl(c) === 'npc'}" class="${ctl(c) === 'npc' ? 'on' : ''}" title="An AI controls this hero.">NPC</button></div></div>
+        <div class="toggle ctl"><button data-ctl="${c.id}|user" aria-pressed="${ctl(c) === 'user'}" class="${ctl(c) === 'user' ? 'on' : ''}" title="You control this hero">Player</button><button data-ctl="${c.id}|npc" aria-pressed="${ctl(c) === 'npc'}" class="${ctl(c) === 'npc' ? 'on' : ''}" title="An AI controls this hero.">NPC</button></div></div>
       <button class="unstage" data-unstage="${c.id}" title="Leave the table">Leave Table</button></div>`).join('');
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><i title="${esc(C.version)}">The Tavern</i><span>Signed in as <b>${esc(store.current)}</b></span><button id="signout">Switch player</button></header>
   <div class="lobby-grid three">
@@ -1252,9 +1262,8 @@ function briefOf(msg) {
   const res = /→ (CRITICAL HIT|HIT|MISS)/.exec(msg);
   if (res && /^(attacks |casts .+? at |ripostes |.{1,40}?: attacks )/.test(rest)) {
     const t = us.find(u => u !== a && rest.includes(' ' + u.name)); if (!t) return null;
-    const rm = /: d6 ([^=]+?)\s*=/.exec(msg);
-    const withRoll = rm ? ` with a ${rm[1].trim()}` : '';
-    return { b: `${a.name} attacks ${t.name} and ${res[1] === 'MISS' ? 'misses' : res[1] === 'CRITICAL HIT' ? 'hits (Critical)' : 'hits'}${withRoll}.`, k: a.side === 'npc' ? 'npc' : 'roll' };
+    const outcome = res[1] === 'MISS' ? 'misses' : res[1] === 'CRITICAL HIT' ? 'critically hits' : 'hits';
+    return { b: `${a.name} ${outcome} ${t.name}.`, k: a.side === 'npc' ? 'npc' : 'roll' };
   }
   if ((m = rest.match(/^takes (\d+) (?:poison )?Damage/))) return { b: `${a.name} takes ${m[1]} damage.`, k: 'dmg' };
   if (a.side === 'npc' && (m = rest.match(/^uses (.+?)(?: \(|[.:]|$)/))) return { b: `The ${a.name} uses "${m[1]}"`, k: 'npc', abil: true };
@@ -1264,11 +1273,11 @@ function briefOf(msg) {
 }
 function log(msg, cls = '', extra) {
   const e = { msg, cls, round: G.round }; let b = null; try { b = briefOf(msg); } catch (_) {}
-  if (/the attack (misses|MISSES)/.test(msg)) { const prev = G.log.slice(0, 6).find(x => x.k === 'npc' && / and hits/.test(x.b || '')); if (prev) prev.b = prev.b.replace(/ and hits.*$/, ' and misses.'); }
   if (b && b.eff) { const prev = G.log.slice(0, 6).find(x => x.abil && x.round === G.round); if (prev) (prev.effs = prev.effs || []).push(b.eff); else e.b = b.eff + '.'; }
   else if (b) Object.assign(e, b);
   if (extra) Object.assign(e, extra);
   G.log.unshift(e);
+  return e;
 }
 const briefText = l => l.b + (l.effs ? ` (${l.effs.join('; ')})` : '') + (l.abil && !l.b.endsWith('.') ? '.' : '');
 const current = () => G && G.turn >= 0 ? byId(G.order[G.turn]) : null;
@@ -1281,11 +1290,12 @@ function addFx(u, fx, until, owner, label) {
   if (fx.studio) u.fx = u.fx.filter(f => f.studio !== fx.studio);
   u.fx.push({ ...fx, until, owner: owner?.id, label: label || 'Effect', appliedAt: u.turnCount || 0, ownerAt: owner?.turnCount || 0 });
   if (spent != null && (fx.speed || fx.speedZero || fx.prone)) u.moveLeft = Math.max(0, effSpeed(u) - spent);
-  const effect = fx.held ? 'held' : fx.speedZero ? 'Speed 0' : fx.prone ? 'prone'
+  const effect = fx.held ? 'held' : fx.dazed ? 'dazed, Speed 0' : fx.speedZero ? 'Speed 0' : fx.prone ? 'prone'
     : fx.speed < 0 ? 'Speed −' + Math.abs(fx.speed) : fx.atk < 0 ? 'Attack −' + Math.abs(fx.atk)
     : fx.tough < 0 ? 'Toughness −' + Math.abs(fx.tough) : '';
   if (effect) {
-    const b = `${u.name} • ${label || 'Condition'} (${effect}).`;
+    const b = label && label.toLowerCase()!==effect.toLowerCase()
+      ? `${u.name} • ${label} (${effect}).` : `${u.name} is ${effect}.`;
     log(b, 'play', { k:'effect', b });
   }
 }
@@ -2535,7 +2545,40 @@ function bonusHits(h, A, t) {
   if (A.kind === 'melee' && !h.usedRound.has('mantle') && G.heroes.some(p => p.life > 0 && p.fx.some(f => f.mantle) && dist(p, h) <= 2)) out.push({ key: 'mantle', label: "Crusader's Mantle", dmg: 1 });
   return out;
 }
+// Only the regular player action owns automatic resolution. AI turns and
+// An Opening have separate resolution paths and must never deal damage twice.
 async function rollHeroAttack() {
+  const game=G, h=current(), A=G.atk;
+  if (!A || A.d6!=null || G.busy || G.over) return;
+  await rollHeroDice();
+  if (G!==game || G.atk!==A || A.d6==null || G.dmMode!=='auto' || h.control==='npc') return;
+  G.busy=true;
+  renderTable();
+  try {
+    while (G===game && !G.over && G.atk===A) {
+      const choices=[];
+      for (const id of new Set(h.hand)) {
+        if (!['afterRoll','onHit','onCrit'].includes(FX[id]?.when)) continue;
+        if (playOptions(h,id).some(o=>!o.disabled)) choices.push({id,run:playCard});
+      }
+      if (!A.locked) for (const id of activations(h,'afterRoll')) choices.push({id,run:useActivation});
+      for (const id of smiteOptions(h,A)) choices.push({id,run:castSmite});
+      if (!choices.length) break;
+      const result=A.hit ? `${A.crit?'Critical hit':'Hit'} · ${A.dmgDealt ?? A.dmg} damage` : 'Miss';
+      const pick=await askAs(h,()=>ask(`${esc(h.name)} · ${result}`,
+        `<p>Target: ${esc(byId(A.target).name)}. Use an effect or pass to resolve the attack.</p>`+
+        choices.map(({id})=>`<p><b>${esc(CARD[id].name)}</b> — ${esc(CARD[id].text)}</p>`).join(''),
+        [...choices.map(({id},i)=>({label:esc(CARD[id].name),value:i})),{label:'Pass',value:-1,cls:'primary'}]));
+      if (G!==game || G.over || G.atk!==A) return;
+      if (!choices[pick]) break;
+      await choices[pick].run(h,choices[pick].id);
+    }
+    if (G===game && !G.over && G.atk===A) await finishAttack(A.hit);
+  } finally {
+    if (G===game && G.busy) { G.busy=false; renderTable(); }
+  }
+}
+async function rollHeroDice() {
   const h = current(), A = G.atk; const t = byId(A.target); if (!t) return;
   const why = targetCheck(h, A, t); if (why && enforce()) { toast(why); return; }
   A.hiddenAtRoll = isHidden(h);
@@ -2570,6 +2613,7 @@ async function afterAttack114(h, A, t, wid) {
   }
 }
 async function finishAttack(applyIt) {
+  if (!G?.atk || G.over || G.atk.d6==null) return;
   { const hh = current(); if (hh && UI.armed) delete UI.armed[hh.id]; }   // v1.11: each attack needs Attack pressed again (the weapon stays selected)
   const h = current(), A = G.atk, t = byId(A.target), m = A.tok.mode || {};
   G.busy = true;
@@ -3015,7 +3059,10 @@ async function studioPower(h,id,A,t){
     case 'FTR-PWR-10':E.attackMode(h,{add:true,count:1,kind:'melee',label},CARD[id]);break;
     case 'ARC-PWR-01':E.attackMode(h,{add:true,count:1,kind:'ranged',label,differentFromLast:true},CARD[id]);break;
     case 'D2-UNI-PWR-10':case 'L1X-015':
-      rollAttackDice(A,byId(A.target));evalAttack();log(label+' • '+formatAttackRoll(A),'play');break;
+      rollAttackDice(A,byId(A.target));evalAttack();
+      log(label+' • '+formatAttackRoll(A),'play',{k:'roll',
+        b:`${h.name} rerolls and ${A.hit ? (A.crit?'critically hits':'hits') : 'misses'} ${byId(A.target).name}.`});
+      break;
     case 'D2-UNI-PWR-07':case 'L1X-016':heal(h,1,label);if(id==='L1X-016')draw(h,1);break;
     case 'L1X-017':await studioMove(h,3,label);break;
     case 'L1X-018':h.surge=true;break;
@@ -3977,7 +4024,8 @@ function canUseReaction(h) {
 function spendReaction(h, reason) {
   if (!h) return false;
   h.reactionUsed = reason || true;
-  log(`${h.name} uses ${h.name}'s reaction${reason ? ` (${reason})` : ''}. Reaction: Used — until the start of ${h.name}'s next turn.`, 'play');
+  const b=reason ? `${h.name} reacts with ${reason}.` : `${h.name} uses a reaction.`;
+  log(`${b} Available again at the start of the next turn.`, 'play', {k:'effect',b});
   if (typeof renderTable === 'function') try { renderTable(); } catch (e) {}
   return true;
 }
@@ -4061,7 +4109,7 @@ async function resolveAnOpening(h, m, opt = {}) {
     animateAttack(originOf(h, A), t, 'melee');
     log(`${h.name} An Opening: attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name : ''} (melee, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
   } else {
-    rollHeroAttack();
+    await rollHeroDice();
   }
   const A = G.atk;
   if (A && A.hit) {
@@ -4662,7 +4710,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   R.hit = natCrit || tot() >= tough;
   const crit = R.hit && natCrit;
   const how = opt.legendary ? `(Legendary: ${mode.name}${ranged ? `, ${dist(m, h)} sp` : ''})` : mode.area ? `(${mode.name}, area, ${dist(m, h)} sp)` : null;
-  log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: ${formatNpcAttackDice(rollA, parts, tot())} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
+  const attackEntry=log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: ${formatNpcAttackDice(rollA, parts, tot())} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
   renderTable(); const travel = mode.area === 'cone' ? 0 : animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
   // Shield (Wizard reaction spell): +2 Toughness against this attack
   if (R.hit && !h.comp && canUseReaction(h)) for (const id of h.spells.filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'hit' && !h.spellDown.has(id))) {
@@ -4674,6 +4722,11 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; R.negated = true; log(`${CARD[ev].name}: the attack misses instead — ${h.name} takes no Damage.`, 'play'); } } }
   if (R.hit) { const ar = await offerAllyReaction(h, 'reactAllyHit', `${esc(h.name)} is hit!`, 'The attack hits.');
     if (ar) { if(["L1X-019","D2-UNI-PWR-08","DRU-PWR-08"].includes(ar.id))R.minDamage=0; const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
+  // Keep the die roll in Full log and show the final outcome in Battle Log.
+  if (!R.hit && attackEntry.cls==='hit') {
+    attackEntry.b=`${h.name} avoids ${m.name}’s hit.`;
+    attackEntry.cls='miss';
+  }
   if (R.hit && !mode.noDamage && !h.comp) {
     const bd = await offerReaction(h, 'reactBeforeDamage', `${esc(h.name)} is hit!`, 'Before Damage:',{attacker:m,melee});
     if (bd) { if(bd==='FTR-PWR-06'){R.sidestepped=true;R.minDamage=0;} if(bd==='WAR-EQP-06')R.minDamage=0; const x = { h, m, R, card: CARD[bd] }; for (const op of FX[bd].do || []) await KW.run(E, x, op); }
@@ -4970,7 +5023,7 @@ async function autoHeroTurn(h) {
       if (!legal.length) { G.atk = null; break; }
       A.target = legal.sort((a, b) => (a.life <= 1 ? -1 : 0) - (b.life <= 1 ? -1 : 0) || a.life - b.life || (offGuard(b, h) ? 1 : 0) - (offGuard(a, h) ? 1 : 0) || dist(h, a) - dist(h, b))[0].id;
       for (const id of [...h.hand]) if (FX[id]?.when === 'beforeRoll' && canPlay(h) && !playOptions(h, id)[0]?.disabled) await playCard(h, id);
-      await rollHeroAttack(); if (A.d6 == null) { G.atk = null; break; } await pause();
+      await rollHeroDice(); if (A.d6 == null) { G.atk = null; break; } await pause();
       if (!A.hit) {
         const act = activations(h, 'afterRoll')[0]; if (act && !A.locked) { await useActivation(h, act); evalAttack(); }
         if (!A.hit) for (const id of [...h.hand]) if (FX[id]?.when === 'afterRoll' && canPlay(h) && !playOptions(h, id)[0]?.disabled) { await playCard(h, id); evalAttack(); break; }
@@ -5428,7 +5481,7 @@ function heroPanel(h, extra = '') {
       <span class="party-chevron">${cur ? '◆' : open ? '▾' : '▸'}</span>
       <div class="party-life"><strong>♥ ${h.life}/${h.maxLife}</strong>${lifeBar(h)}${lifeBtns(h)}</div>
       <div class="party-meta">
-        <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Change who controls this hero">${h.control === 'npc' ? 'NPC' : 'Me'}</button>
+        <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Change who controls this hero">${h.control === 'npc' ? 'NPC' : 'Player'}</button>
         <span title="${esc(h.owner)}">${esc(h.owner)}</span>${reactionBoxHtml(h)}
       </div>
     </div>
@@ -5494,7 +5547,7 @@ function monsterRow(m, mode = '') {
 }
 function actionDock() {
   const u = current();
-  if (G.over) return `<div class="dock-msg"><h2>${G.over === 'win' ? '🏆 Victory!' : '💀 Defeat'}</h2><p>Battle ended in round ${G.round}.</p>
+  if (G.over) return `<div class="dock-msg"><h2>${G.over === 'stopped' ? 'Encounter stopped' : G.over === 'win' ? '🏆 Victory!' : '💀 Defeat'}</h2><p>Battle ended in round ${G.round}.</p>
     <button id="rematch" class="primary">${G.enc?.custom ? 'Rematch (same encounter)' : 'Rematch (new monsters)'}</button> <button id="toDmSetup">DM setup</button> <button id="toLobby">Return to the Tavern</button></div>`;
   if (G.phase === 'setup') return `<div class="dock-msg"><h3>Set up the battle</h3><p>Drag hero and monster tokens where you want them (they snap to the hexes). Anyone can move any token now.</p>
     <p class="muted small">${G.enc?.custom ? `DM's encounter: ${G.enc.ep}/${G.enc.budget} EP${G.enc.ep > G.enc.budget ? ' <span class="warn" style="display:inline">(over budget, harder fight)</span>' : ''}.` : `Random encounter: ${G.enc.ep}/${G.enc.budget} EP.`}</p>
@@ -5519,6 +5572,8 @@ function actionDock() {
       <button id="rollAtk" class="primary big" ${why && enforce() ? 'disabled' : ''}>🎲 ${tt && advantageReason(A.kind, tt) ? `Roll 2d6 Advantage (${esc(advantageReason(A.kind, tt))}), keep higher` : 'Roll 1d6'} + ${parts.reduce((s, p) => s + p[1], 0)}</button></div>
       <div class="muted small">${parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : ''}${p[1]}`).join(' · ')} — need ${tt ? effTough(tt) : '?'}+${tt ? `; Critical on ${critMin(h, A, tt)}+` : ''}.${isHidden(h) ? ' <b>You are Hidden.</b>' : ''}
       ${why ? `<span class="warn">⚠ ${esc(why)}${enforce() ? ' Move closer (green hexes) or pick another target.' : ' (Free move is on: rules not enforced.)'}</span>` : ''}</div>`;
+  } else if (G.dmMode==='auto' && G.busy) {
+    atkHtml='<p>Resolving the attack…</p>';
   } else {
     atkHtml = `<div class="result ${A.hit ? 'hit' : 'miss'}"><span class="die">${A.face}</span>${A.critical ? '<small>(as 6)</small>' : ''}${A.advantage && A.d6s ? `<small> (${A.d6s[0]}, ${A.d6s[1]} keep ${A.d6}, Advantage (${esc(A.advantage)}))</small>` : ''} + ${A.atkTotal} = <b>${A.face + A.atkTotal}</b> vs Toughness ${A.tough} → <b>${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}</b>${A.deadeye ? ' <span class="badge">Deadeye</span>' : ''}${A.offGuard ? ' <span class="st og">Off Guard</span>' : ''}${A.hiddenAtRoll ? ' <span class="st hidden">from Hidden</span>' : ''}</div>
       ${A.hit ? `<div class="dmg">Damage: ${A.dmgParts.map(p => `${esc(p[0])} ${p[1]}`).join(' + ')}${A.adjust ? ` ${A.adjust > 0 ? '+' : '−'} ${Math.abs(A.adjust)} (manual)` : ''} = <b>${A.dmg}</b>${(A.mitigations || []).length ? ` <span class="warn">${A.mitigations.map(p => `${esc(p[0])} ${p[1]}`).join(', ')} → <b>${A.dmgDealt}</b> dealt</span>` : ''}
@@ -5654,7 +5709,7 @@ function heroSheet(h, heroView) {
       <div><input id="heroName" class="${h.name.length > 16 ? 'long-name' : ''}" aria-label="Character name" maxlength="50" value="${esc(h.name)}" title="Edit name">
         <div>Level ${h.level} · ${esc(h.style)}</div>
         <small>${esc(h.owner || '')}</small>
-        ${heroView ? `<button class="small ctlbtn" data-hctl="${h.id}">${h.control === 'npc' ? 'NPC' : 'Me'}</button>` : ''}
+        ${heroView ? `<button class="small ctlbtn" data-hctl="${h.id}">${h.control === 'npc' ? 'NPC' : 'Player'}</button>` : ''}
       </div>
     </div>
     <div class="sheet-line"><b>Life &nbsp; ${h.life} / ${h.maxLife}</b>${heroView ? lifeBtns(h) : ''}</div>${lifeBar(h)}
@@ -5736,7 +5791,7 @@ function openNotes(h) {
 function logHtml() {
   const L = UI.fullLog ? G.log : G.log.filter(l => l.b || l.k === 'roll' || l.cls === 'round');
   return L.slice(0, 300).map(l => UI.fullLog ? `<div class="${l.cls} ${l.k === 'roll' ? 'roll' : ''}">${esc(l.msg)}</div>`
-    : l.cls === 'round' ? `<div class="round">${esc(l.msg)}</div>` : `<div class="${l.k === 'roll' ? 'roll' : 'brief ' + (l.k || '')}">${esc(l.k === 'roll' ? l.msg : briefText(l))}</div>`).join('');
+    : l.cls === 'round' ? `<div class="round">${esc(l.msg)}</div>` : `<div class="${l.k === 'roll' ? 'roll' : 'brief ' + (l.k || '')}">${esc(l.b ? briefText(l) : l.msg)}</div>`).join('');
 }
 function stagPanel(R) {
   const moving=R.stag==='move', pet=byId(R.id);
@@ -5942,12 +5997,12 @@ function renderTable() {
   const cu = G.phase === 'battle' && !G.over ? current() : null;
   const whose = !cu ? '' : stag ? `<span class="whose me" id="whose">Stag · ${stag.stag==='move'?'Move':'Attack'}</span>` : cu.side === 'npc' ? `<span class="whose dm" id="whose">🐉 ${esc(cu.name)} · ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span>`
     : cu.control === 'npc' ? `<span class="whose npc" id="whose">🤖 ${esc(cu.name)} (NPC hero) is acting</span>` : `<span class="whose me" id="whose">🎮 ${esc(cu.name)}'s turn — your move</span>`;
-  app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span class="round">${G.phase === 'battle' ? 'Round ' + G.round : 'Setup'}</span>${!MP.remote && G.phase==='battle' && !G.over ? '<span class="battle-controls"><button id="pauseBattle" title="Pause battle (Esc)">Pause</button><button id="stopBattle" class="danger">Stop</button></span>' : ''}${whose}${viewSelHtml(v)}<span class="tb-gap"></span>
+  app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span class="round">${G.phase === 'battle' ? 'Round ' + G.round : 'Setup'}</span>${!MP.remote && G.phase==='battle' && !G.over ? '<span class="battle-controls"><button id="pauseBattle" title="Pause battle (Esc)">Pause</button><button id="stopBattle" title="Stop all current and queued actions. Keep the board open for review." class="danger">Stop</button></span>' : ''}${whose}${viewSelHtml(v)}<span class="tb-gap"></span>
     <button id="undo" class="small" ${!UNDO.stack.length || (G.busy && !PICK.react?.stag) || G.aiTurn || G.phase !== 'battle' ? 'disabled' : ''} title="Undo the last action (Ctrl+Z / Cmd+Z). ${UNDO.stack.length ? 'Last: ' + esc(UNDO.stack[UNDO.stack.length - 1].label) : 'Nothing to undo yet'}">↶ Undo${UNDO.stack.length ? ` (${UNDO.stack.length})` : ''}</button>
     <button id="settingsBtn" class="small" title="Table settings: action speed, narrator, voice, volume">Settings</button>
     <button id="freeMove" class="small ${G.freeMove ? 'on-warn' : ''}" title="Override: drag any token anywhere and ignore range limits">${G.freeMove ? '🔓 Free move ON' : 'Rules: move & range'}</button>
     <div class="toggle small" id="dmToggle"><button data-dm="auto" class="${G.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${G.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
-    <button id="leave">Leave table</button></header>
+    <button id="leave">Leave Encounter</button></header>
     <div class="table-grid v111 lay-${lay} ${hv ? 'heroview' : 'herolist'}" data-view="${hv ? 'hero:' + hv.id : 'dm'}">
       <aside class="journal">
       <section class="log parchment"><h3>Battle Log <button id="foldLog" aria-label="Toggle battle log" class="small"></button><button id="logFull" class="small" title="Show every rules line, or just the short version">${UI.fullLog ? 'Short log' : 'Full log'}</button></h3><div class="loglines">${logHtml()}</div></section>
@@ -6025,7 +6080,7 @@ function wire() {
   const U = (label, fn) => (...a) => { pushUndo(typeof label === 'function' ? label(...a) : label); return fn(...a); };   // snapshot, then act
   $$('[data-inspect]').forEach(el=>el.onclick=e=>{e.stopPropagation();inspectParty(byId(el.dataset.inspect));});
   on('#pauseBattle',()=>pauseBattle());
-  on('#stopBattle',()=>pauseBattle(true));
+  on('#stopBattle',()=>pauseBattle('stop'));
   on('#undo', () => doUndo());
   on('#stagStay', () => endPick('react',{stay:true}));
   on('#stagSkip', () => endPick('react',null));
@@ -6065,7 +6120,7 @@ function wire() {
   { const dt = $('#dmTarget'); if (dt) dt.onchange = e => { UI.dmTarget = { m: current()?.id, h: e.target.value }; }; }
   $$('.hero-panel .hp-head, #foeList .hp-head').forEach(el => el.addEventListener('click', e => { if (e.target.closest('button, [data-zoom], [data-ncat]')) return;
     const id = el.closest('[data-unit]').dataset.unit; if (current()?.id === id) return; UI.open.has(id) ? UI.open.delete(id) : UI.open.add(id); renderTable(); }));
-  on('#leave', () => G.phase==='setup' || G.over ? stopBattle() : pauseBattle(true));
+  on('#leave', () => G.phase==='setup' || G.over ? stopBattle() : pauseBattle('leave'));
   on('#freeMove', () => { G.freeMove = !G.freeMove; log(G.freeMove ? 'Free move ON: any token can be dragged anywhere and range is not enforced.' : 'Free move OFF: movement and range rules enforced.', 'sys'); renderTable(); });
   $$('#dmToggle [data-dm]').forEach(b => b.onclick = async () => {
     G.dmMode = store.dmMode = b.dataset.dm; save(); log(`DM mode: ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}.`, 'sys'); renderTable();

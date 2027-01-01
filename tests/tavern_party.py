@@ -30,6 +30,8 @@ with sync_playwright() as p:
    if i%3:assert box['x']>=boxes[i-1]['x']+boxes[i-1]['width'],boxes
    if i>=3:assert box['y']>=first['y']+first['height'],boxes
  check_party(1)
+ assert t.locator('#staging .ctl button').first.inner_text()=='Player'
+ assert t.locator('#staging .unstage').first.evaluate("b=>getComputedStyle(b).textDecorationLine")=='none'
  first=positions()[0]
  t.click('[data-stage="H1"]')
  assert positions()==sorted([first,(first+3)%6])
