@@ -15,6 +15,7 @@ with sync_playwright() as p:
   window.smoke=async id=>{
     g.turn=0;g.over=false;g.atk=null;g.busy=false;g.monsters=[m];g.heroes=[w,h,bard];
     Object.assign(m,{life:50,maxLife:50,c:11,r:8,fx:[]});
+    if(id==='L1X-041')g.monsters.push({...m,id:'volleyTarget',c:12,fx:[]});
     Object.assign(h,{control:'npc',life:id==='D2-CLR-SPL-04'?0:1,maxLife:10,c:9,r:8,fx:[]});
     Object.assign(bard,{c:19,r:10,control:'npc'});
     Object.assign(w,{c:10,r:8,control:'npc',cards:{equipment:['ARC-EQP-01'],abilities:[]},quarry:m.id,

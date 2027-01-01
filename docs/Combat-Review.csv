@@ -1,0 +1,64 @@
+Card,Runtime ID,Studio ID,Status,Coverage or remaining check
+Hunter's Instinct,ARC-ABL-03,D2-ARC-ABL-02,Fixed,Ranged weapons only. Fire Bolt no longer gets the bonus.
+Ranged Flurry,ARC-PWR-01,D2-ARC-PWR-01,Fixed,Require a ready weapon and a different enemy. NPCs now follow up after a shot.
+Aimed Shot,ARC-PWR-02,D2-ARC-PWR-02,Fixed,"Reject Spell Attacks, including Fire Bolt."
+Speed Boost,ARC-PWR-06,D2-UNI-PWR-04,Review,Free movement grant. Verify expiration with Dash.
+Dodge,ASN-ABL-03,D2-ASN-ABL-01,Review,Melee penalty. Verify reaction attacks and stacking.
+Twin Daggers,ASN-EQP-01,D2-ASN-EQP-01,Review,Confirm weapon lock and second roll penalty on misses.
+Throwing Knives,ASN-EQP-03,D2-ASN-EQP-02,Review,Confirm repeat throw has no pickup and only one extra roll.
+An Opening,ASN-PWR-04,D2-ASN-PWR-02,Review,Verify reaction after another hero is missed.
+Countercharm,BRD-ABL-01,D2-BRD-ABL-01,Tested,Resilience at two hexes and exclusion at three.
+Silver Flute,BRD-EQP-01,D2-BRD-EQP-01,Review,Verify battle cooldown after a round change.
+Cutting Words,BRD-PWR-01,D2-BRD-PWR-01,Tested,Pre-roll timing against dragon.
+Vicious Mockery,BRD-SPL-01,D2-BRD-SPL-01,Fixed,NPC spell choice within five. Check save penalty on area attacks.
+Healer's Touch,DRU-ABL-08,D2-CLR-ABL-01,Review,Verify one buff on multi-target healing and expiration.
+Mistletoe Sprig,DRU-EQP-02,D2-DRU-EQP-01,Review,Verify one optional bonus per multi-target cast.
+Nature's Blessing,DRU-PWR-05,D2-DRU-PWR-01,Review,Check radius and downed targets.
+Ironbark,DRU-PWR-08,D2-DRU-PWR-02,Review,Verify reduction to zero and reaction consumption.
+Natural Movement,DRU-PWR-14,D2-DRU-PWR-03,Fixed,"Four-space move through occupied hexes. Empty endpoint, cancellation and no bonus attack tested."
+Thorn Whip,DRU-SPL-01,D2-DRU-SPL-01,Review,Verify forced movement against obstacles and optional distance.
+Entangle,DRU-SPL-02,D2-DRU-SPL-02,Review,Check failed saves and removal after next turn.
+Floating Mote,DRU-SPL-21,D2-DRU-SPL-04,Review,Verify +1 attack and one damage after a hit.
+Power Hit,FTR-PWR-02,D2-UNI-PWR-02,Review,Check timing after a damaging hit and zero damage exclusion.
+Shield Up,FTR-PWR-03,D2-WAR-PWR-02,Tested,Reaction eligibility with three shields and without a shield.
+Shove,FTR-PWR-04,D2-UNI-PWR-05,Review,Verify one or two hex choice and obstacles.
+Taunt,FTR-PWR-05,D2-WAR-PWR-01,Review,Confirm mandatory target when able in manual and automatic turns.
+Sidestep,FTR-PWR-06,D2-ASN-PWR-03,Review,Test reaction-free movement after damage reduction.
+Brace,FTR-PWR-08,D2-UNI-PWR-03,Review,Check one damage reduced to zero.
+Battle Cry,FTR-PWR-09,D2-WAR-PWR-03,Review,Check expiration across initiative order.
+Second Strike,FTR-PWR-10,D2-WAR-PWR-04,Fixed,NPCs now take the second melee attack after their first roll.
+Aura of Vitality,PAL-ABL-05,D2-PAL-ABL-01,Review,Confirm choice among adjacent allies at exactly one Life.
+Shield of Protection,PAL-EQP-14,D2-PAL-EQP-01,Review,Check once per round on melee misses.
+Divine Smite,PAL-SPL-01,D2-PAL-SPL-01,Review,Check retention through misses and expiry at turn end.
+Bless,PAL-SPL-03,D2-PAL-SPL-02,Fixed,Range bonuses no longer enlarge the two-hex aura.
+Hand Axe,RNG-EQP-03,D2-UNI-EQP-02,Fixed,NPC movement accounts for the four-hex throw.
+Tracking Arrows,RNG-EQP-11,D2-RNG-EQP-01,Review,Confirm reveal ends at the next owner turn.
+Hunter's Mark,RNG-SPL-01,D2-RNG-SPL-01,Review,Check Quarry restriction through misses and target changes.
+Archer's Step,RNG-SPL-11,D2-RNG-SPL-02,Review,Verify legal teleport followed by a ranged shot.
+Weapon Training,WAR-ABL-02,D2-WAR-ABL-02,Fixed,Basic attacks no longer receive the melee weapon bonus.
+Guardian,WAR-ABL-04,D2-WAR-ABL-01,Review,Confirm damage transfer after other reductions.
+Unshakable,WAR-ABL-11,D2-UNI-ABL-06,Review,Verify push and prone immunities against enemy effects.
+Longsword,WAR-EQP-01,D2-UNI-EQP-01,Review,Test modifier with other attack bonuses.
+Battle Axe,WAR-EQP-02,D2-BAR-EQP-01,Review,Check path length versus displacement after detours.
+Buckler,WAR-EQP-06,D2-UNI-EQP-08,Review,Check adjacency and reaction usage after a hit.
+Javelin,WAR-EQP-11,D2-RNG-EQP-02,Review,Check post-hit die and choice of push or prone.
+Glaive,WAR-EQP-14,D2-WAR-EQP-01,Review,Verify reach and modifier at exactly two.
+Flickerguard Bracers,WAR-EQP-15,D2-ARC-EQP-03,Review,Verify bonus at exactly three and exclusion of spells.
+Crucial Strike,WAR-PWR-04,D2-UNI-PWR-01,Review,Confirm bonus consumed by one roll.
+Iron Grip,WAR-PWR-07,D2-BAR-PWR-02,Fixed,Restrain without granting an extra attack. Verify separation and owner-turn expiration.
+Endurance,WAR-PWR-09,D2-UNI-PWR-06,Review,Check lethal hit at one Life and reaction cost.
+Sweeping Strike,WAR-PWR-15,D2-WAR-PWR-05,Tested,Replaces normal attack. Up to three distinct adjacent enemies.
+Charge,WAR-PWR-16,D2-BAR-PWR-01,Fixed,Choose reachable enemy and move up to three. Target-locked melee attack without legacy bonus.
+Spell Blaster,WIZ-ABL-02,D2-WIZ-ABL-03,Review,Check first damaging spell hit versus a non-damaging hit.
+Battle Mage,WIZ-ABL-12,D2-WIZ-ABL-02,Review,Check entering and leaving adjacency.
+Crystal Staff,WIZ-EQP-01,D2-WIZ-EQP-01,Review,Check spell attack bonus and weapon exclusion.
+Ember Wand,WIZ-EQP-02,D2-WIZ-EQP-02,Review,Check wounded target and once-per-turn reset.
+Bone Wand,WIZ-EQP-03,D2-WIZ-EQP-03,Tested,Enemy save reduced by one.
+Lifeward Pendant,WIZ-EQP-08,D2-CLR-EQP-02,Fixed,"Three hexes, not the older five. One reaction tested."
+Spell Power,WIZ-PWR-01,D2-WIZ-PWR-01,Review,Verify damage bonus and non-damaging spell exclusion.
+Focus,WIZ-PWR-07,D2-WIZ-PWR-03,Fixed,Weapon-based spell shots no longer borrow Focus range. Check consumption on multiple rolls.
+Spell Recall,WIZ-PWR-14,D2-WIZ-PWR-04,Fixed,Disable when no spell is down. Verify action limits after recall.
+Magic Missile,WIZ-SPL-01,D2-WIZ-SPL-01,Review,Check automatic damage without a roll.
+Fire Bolt,WIZ-SPL-02,D2-WIZ-SPL-02,Tested,Attack resolved without granting ranged weapon benefits.
+Misty Step,WIZ-SPL-07,D2-WIZ-SPL-04,Tested,Action and reaction movement with Flip 1.
+Daze,WIZ-SPL-09,D2-BRD-SPL-02,Fixed,NPC spell choice at four. Multiattack loses one attack only.
