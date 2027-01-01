@@ -1,72 +1,6 @@
-// Loaded after the historical card locks. Retain save IDs and existing image paths.
+// Keep save keys independent of the printed art codes.
 (() => {
-  const fx = window.CARD_FX;
-  // Saved heroes can still carry cards from the earlier decks.
-  const restored = {
-    'WAR-PWR-10': {when:'turn',do:[]},
-    'WAR-PWR-21': {when:'turn',req:['hasShield'],do:[]},
-    'SHF-EQP-02': {might:true},
-    'SHF-ABL-01': {weaponCrit:true},
-    'SHF-ABL-02': {battleRhythm:true},
-    'SHH-ABL-01': {warriorPriest:true},
-    'BAR-EQP-02': {weapon:{kind:'melee',hands:2,atk:1}},
-    'BAR-ABL-03': {undyingRage:true},
-    'PAL-ABL-12': {stats:{res:1},poisonImmune:true},
-    'CLR-ABL-02': {activate:{phase:'turn',per:'fight',label:'Channel Divinity',do:[]}}
-  };
-  for (const [id,rule] of Object.entries(restored)) fx[id]={auto:true,...rule};
-  for (const card of Object.values(window.DECKS).flat()) {
-    if (restored[card.id]) delete card.textOnly;
-  }
-  const texts = {
-    'WAR-PWR-15': 'Before attacking, replace your normal attack with melee attacks against up to 3 different adjacent enemies. Roll separately for each.',
-    'WIZ-SPL-07': 'Teleport up to 4 hexes as an action or as a reaction when an enemy moves next to you. Flip 1.',
-    'BRD-PWR-01': 'Reaction before an enemy within 5 rolls an attack against any hero. Apply −2 Attack to that roll.'
-  };
-  fx['WAR-PWR-15'] = { auto:true, when:'turn', req:['adjacentEnemy'], do:[['attackMode',
-    {label:'Sweeping Strike',kind:'melee',count:3,sweep:true,distinct:true}]] };
-  window.CONFIG.puTiming = {...window.CONFIG.puTiming,'WAR-PWR-15':'before'};
-  fx['WIZ-SPL-07'].spell.move=4;
-  for (const card of Object.values(window.DECKS).flat()) {
-    if (texts[card.id]) {
-      card.text = card.stats = card.statsLine = fx[card.id].note = texts[card.id];
-    }
-  }
-  // Existing art mappings win. New faces live outside the artist-maintained directory.
-  const faces={};
-  for(const [code,id] of window.STUDIO_CARDS)
-    faces[id]=code.startsWith('L1X-')?'cards/Level-1-Expansion/Cards/'+code+'.png':'img/level1-v23/'+code+'.webp';
-  for(const id of ['ASN-ABL-11','DRU-EQP-05','DRU-ABL-01','WAR-ABL-01','FTR-PWR-11','WIZ-EQP-04','WIZ-EQP-06','WIZ-ABL-03','WIZ-ABL-04','WIZ-EQP-11','WIZ-ABL-11','WIZ-SPL-24','FTR-PWR-07','PAL-EQP-15'])
-    faces[id]='img/level1-v23/'+id+'.webp';
-  for (const id of ["L1X-013","WAR-ABL-01","DRU-EQP-05","WIZ-EQP-04"]) faces[id]="img/studio-art-01/"+id+".webp";
-  // Version 02 covers the remaining small expansion images and older faces.
-  // Bramble Snare already has a full-size original. Keep the four v01 faces.
-  for (const [code,id] of window.STUDIO_CARDS) {
-    if (/^L1X-0(0[1-9]|[1-3][0-9]|4[0-5])$/.test(code) && !['L1X-013','L1X-038'].includes(code))
-      faces[id]='img/studio-art-02/'+code+'.webp';
-  }
-  for (const id of ['ASN-ABL-11','DRU-ABL-01','FTR-PWR-07','FTR-PWR-11','PAL-EQP-15',
-                    'WIZ-ABL-03','WIZ-ABL-04','WIZ-ABL-11','WIZ-EQP-06','WIZ-EQP-11','WIZ-SPL-24'])
-    faces[id]='img/studio-art-02/'+id+'.webp';
-  window.STUDIO_FACES=Object.freeze({...faces,...window.STUDIO_FACES});
   const pool=window.CREATOR_POOLS, kinds={Equipment:'equipment',Ability:'abilities','Power-up':'powerups',Spell:'spells'};
-  const byId=new Map(Object.values(window.DECKS).flat().map(x=>[x.id,x]));
-  // Access is printed on the face. IDs are stable save keys, not class names.
-  const legacyAccess={
-    "FTR-PWR-11": "Fighter",
-    "WAR-ABL-01": "Fighter",
-    "ASN-ABL-11": "Fighter",
-    "WIZ-EQP-06": "Caster",
-    "WIZ-EQP-04": "Caster",
-    "DRU-EQP-05": "Caster",
-    "WIZ-ABL-04": "Caster",
-    "WIZ-EQP-11": "Caster",
-    "WIZ-ABL-11": "Caster",
-    "WIZ-SPL-24": "Caster",
-    "WIZ-ABL-03": "Caster",
-    "DRU-ABL-01": "Caster"
-  };
-  const levelTwo=new Set(['D2-SET-EQP-01','D2-SET-EQP-02','D2-SET-EQP-03']);
   function offer(id,type,scope,level) {
     const labels=scope.split(' / ');
     for(const [cls,styles] of Object.entries(pool.heroOrder)){
@@ -77,102 +11,437 @@
         pool.cards.push({id,cls,style,type,level,scope});
     }
   }
-  const legacyRows=pool.cards.filter(r=>r.level===1 && Object.hasOwn(legacyAccess,r.id));
-  pool.cards=pool.cards.filter(r=>!legacyRows.includes(r));
-  for(const [id,type] of new Map(legacyRows.map(r=>[r.id,r.type])))
-    offer(id,type,legacyAccess[id],1);
-  const replaced=new Set(window.STUDIO_CARDS.map(r=>r[1]).concat(['FTR-PWR-07','PAL-EQP-15']));
-  pool.cards=pool.cards.filter(x=>!replaced.has(x.id));
-  const slots=window.DECKS.Studio=[];
-  // The expansion has no printed flip numbers. Use the normal 1-turn default.
 
-  for(const [code,id,name,type,scope,description,effect,flavor] of window.STUDIO_CARDS) {
-    const old=byId.get(id), ext=code.startsWith('L1X-');
-    const img=ext?'cards/Level-1-Expansion/Cards/'+code+'.png':window.STUDIO_FACES?.[id]||'img/level1-v23/'+code+'.webp';
-    const text=texts[id]||description;
-    const level=levelTwo.has(id)?2:1;
-    const card={...old,id,name,type,school:old?.school,level,studio:code,text,flavor,stats:text,statsLine:text,img,imgFull:img,hasArt:true};
-    delete card.imgCaster;
-    const entry=fx[id] ||= {};
-    entry.note=text;
-    if(type==='Spell'){
-      card.flip=ext?1:Number(effect.split(' ')[1]);
-      if(entry.spell)entry.spell.flip=card.flip;
-    }
+  // These printed cards have no Studio row.
+  const originals = [
+  [
+    {
+      "id": "ASN-ABL-11",
+      "name": "Opportunist",
+      "text": "+1 Damage vs an enemy that is adjacent to another hero.",
+      "stats": "+1 Damage vs an enemy adjacent to another hero",
+      "flavor": "",
+      "type": "Ability",
+      "level": 1,
+      "img": "img/decks/r16/fighter/ASN-ABL-11.jpg?v=1.21.0",
+      "imgFull": "img/decks/r16/fighter/ASN-ABL-11.jpg?v=1.21.0",
+      "r16": true,
+      "hasArt": true
+    },
+    "Fighter"
+  ],
+  [
+    {
+      "id": "DRU-ABL-01",
+      "type": "Ability",
+      "name": "Animal Companion",
+      "level": 1,
+      "text": "At the start of each fight, place your Wolf up to 3 spaces from you. Each turn, the Wolf can make a melee attack, even if you attack.",
+      "flavor": "Never alone in the wild.",
+      "stats": "Wolf attacks every turn",
+      "img": "img/decks/r16/caster/DRU-ABL-01.jpg?v=1.21.0",
+      "hasArt": true,
+      "imgFull": "img/decks/r16/caster/DRU-ABL-01.jpg?v=1.21.0",
+      "r16": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "DRU-EQP-05",
+      "type": "Equipment",
+      "name": "Boots of Flight",
+      "level": 1,
+      "text": "+2 Speed and Flying.",
+      "flavor": "They know the deer paths.",
+      "stats": "+2 Speed and Flying",
+      "img": "img/decks/r16/caster/DRU-EQP-05.jpg?v=1.21.0",
+      "hasArt": true,
+      "imgFull": "img/decks/r16/caster/DRU-EQP-05.jpg?v=1.21.0",
+      "r16": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "FTR-PWR-11",
+      "name": "Hold the Line",
+      "text": "Play when an enemy moves into a space adjacent to you: it loses the rest of its movement (it can still act). (Reaction.)",
+      "stats": "Reaction: an enemy that enters a space next to you loses remaining movement",
+      "flavor": "",
+      "type": "Power-up",
+      "level": 1,
+      "img": "img/decks/r16/fighter/FTR-PWR-11.jpg?v=1.21.0",
+      "imgFull": "img/decks/r16/fighter/FTR-PWR-11.jpg?v=1.21.0",
+      "r16": true,
+      "hasArt": true
+    },
+    "Fighter"
+  ],
+  [
+    {
+      "id": "WAR-ABL-01",
+      "type": "Ability",
+      "name": "Toughened",
+      "level": 1,
+      "text": "+1 Life.",
+      "flavor": "Scars are just armor you grew yourself.",
+      "stats": "+1 Life",
+      "img": "img/decks/r16/fighter/WAR-ABL-01.jpg?v=1.21.0",
+      "hasArt": true,
+      "statsLine": "+1 Life",
+      "imgFull": "img/decks/r16/fighter/WAR-ABL-01.jpg?v=1.21.0",
+      "r16": true
+    },
+    "Fighter"
+  ],
+  [
+    {
+      "id": "WIZ-ABL-03",
+      "type": "Ability",
+      "name": "Keen Mind",
+      "level": 1,
+      "text": "+1 Skill.",
+      "flavor": "Always three steps ahead.",
+      "stats": "+1 Skill",
+      "img": "img/decks/r16/caster/WIZ-ABL-03.jpg?v=1.21.0",
+      "hasArt": true,
+      "imgFull": "img/decks/r16/caster/WIZ-ABL-03.jpg?v=1.21.0",
+      "r16": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "WIZ-ABL-04",
+      "type": "Ability",
+      "name": "Arcane Ward",
+      "level": 1,
+      "text": "+1 Toughness.",
+      "flavor": "A shimmer that is always there.",
+      "stats": "+1 Toughness",
+      "img": "img/decks/r16/caster/WIZ-ABL-04.jpg?v=1.21.0",
+      "hasArt": true,
+      "imgFull": "img/decks/r16/caster/WIZ-ABL-04.jpg?v=1.21.0",
+      "r16": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "WIZ-ABL-11",
+      "name": "Mage Sight",
+      "text": "You can see Invisible and hidden enemies.",
+      "stats": "See Invisible and hidden enemies",
+      "flavor": "",
+      "type": "Ability",
+      "level": 1,
+      "imgFull": "img/decks/r16/caster/WIZ-ABL-11.jpg?v=1.21.0",
+      "img": "img/decks/r16/caster/WIZ-ABL-11.jpg?v=1.21.0",
+      "r16": true,
+      "hasArt": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "WIZ-EQP-04",
+      "type": "Equipment",
+      "name": "Ruby Ring",
+      "level": 1,
+      "text": "+2 Life.",
+      "flavor": "It pulses like a second heart.",
+      "stats": "+2 Life",
+      "img": "img/decks/r16/caster/WIZ-EQP-04.jpg?v=1.21.0",
+      "hasArt": true,
+      "imgFull": "img/decks/r16/caster/WIZ-EQP-04.jpg?v=1.21.0",
+      "r16": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "WIZ-EQP-06",
+      "type": "Equipment",
+      "name": "Warded Cape",
+      "level": 1,
+      "text": "+2 Toughness.",
+      "flavor": "Stitched with sigils that catch the edge of a blade.",
+      "stats": "+2 Toughness",
+      "img": "img/decks/r16/caster/WIZ-EQP-06.jpg?v=1.21.0",
+      "hasArt": true,
+      "imgFull": "img/decks/r16/caster/WIZ-EQP-06.jpg?v=1.21.0",
+      "r16": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "WIZ-EQP-11",
+      "name": "Mana Charm",
+      "text": "When an enemy casts a spell, it gets -1 to its roll.",
+      "stats": "-1 to an enemy spell roll",
+      "flavor": "",
+      "type": "Equipment",
+      "level": 1,
+      "imgFull": "img/decks/r16/caster/WIZ-EQP-11.jpg?v=1.21.0",
+      "img": "img/decks/r16/caster/WIZ-EQP-11.jpg?v=1.21.0",
+      "r16": true,
+      "hasArt": true,
+      "textOnly": false
+    },
+    "Caster"
+  ],
+  [
+    {
+      "id": "WIZ-SPL-24",
+      "name": "Arcane Bolt",
+      "text": "Range 5 Spell Attack: +1 Attack. Hit: 2 Damage.",
+      "stats": "Range 5 Spell Attack; +1 Attack; 2 Damage; Flip 1",
+      "flavor": "",
+      "type": "Spell",
+      "level": 1,
+      "flip": 1,
+      "imgFull": "img/decks/r16/caster/WIZ-SPL-24.jpg?v=1.21.0",
+      "img": "img/decks/r16/caster/WIZ-SPL-24.jpg?v=1.21.0",
+      "r16": true,
+      "hasArt": true,
+      "textOnly": false
+    },
+    "Caster"
+  ]
+];
+  const metadata = {
+  "ARC-ABL-01": {"img":"img/studio-v23/D2-ARC-ABL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ARC-ABL-01.webp","r16":true,"school":null},
+  "ARC-ABL-03": {"img":"img/studio-v23/D2-ARC-ABL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ARC-ABL-02.webp","r16":true,"school":null},
+  "ARC-ABL-07": {"img":"img/level1-v23/D2-RNG-ABL-01.webp","hasArt":true,"imgFull":"img/level1-v23/D2-RNG-ABL-01.webp","r16":true,"school":null},
+  "ARC-EQP-01": {"img":"img/studio-v23/D2-ARC-EQP-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ARC-EQP-01.webp","r16":true,"school":null},
+  "ARC-EQP-02": {"img":"img/studio-v23/D2-UNI-EQP-03.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-EQP-03.webp","r16":true,"school":null},
+  "ARC-PWR-01": {"img":"img/studio-v23/D2-ARC-PWR-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ARC-PWR-01.webp","r16":true,"school":null},
+  "ARC-PWR-02": {"img":"img/studio-v23/D2-ARC-PWR-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ARC-PWR-02.webp","r16":true,"school":null},
+  "ARC-PWR-06": {"img":"img/studio-v23/D2-UNI-PWR-04.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-PWR-04.webp","r16":true,"school":null},
+  "ASN-ABL-03": {"img":"img/studio-v23/D2-ASN-ABL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ASN-ABL-01.webp","r16":true,"school":null},
+  "ASN-EQP-01": {"img":"img/studio-v23/D2-ASN-EQP-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ASN-EQP-01.webp","r16":true,"school":null},
+  "ASN-EQP-03": {"img":"img/studio-v23/D2-ASN-EQP-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ASN-EQP-02.webp","r16":true,"school":null},
+  "ASN-PWR-04": {"img":"img/studio-v23/D2-ASN-PWR-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ASN-PWR-02.webp","r16":true,"school":null},
+  "ASN-PWR-05": {"img":"img/studio-v23/D2-ASN-PWR-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-ASN-PWR-01.webp","r16":true,"school":null},
+  "BRD-ABL-01": {"style":"Bard","group":"Caster","shared":"","textOnly":false,"img":"img/studio-v23/D2-BRD-ABL-01.webp","imgFull":"img/studio-v23/D2-BRD-ABL-01.webp","hasArt":true,"r16":true,"school":null},
+  "BRD-EQP-01": {"style":"Bard","group":"Caster","shared":"","textOnly":false,"img":"img/studio-v23/D2-BRD-EQP-01.webp","imgFull":"img/studio-v23/D2-BRD-EQP-01.webp","hasArt":true,"r16":true,"school":null},
+  "BRD-PWR-01": {"style":"Bard","group":"Caster","shared":"","textOnly":false,"img":"img/studio-v23/D2-BRD-PWR-01.webp","imgFull":"img/studio-v23/D2-BRD-PWR-01.webp","hasArt":true,"r16":true,"school":null},
+  "BRD-PWR-03": {"style":"Bard","group":"Caster","shared":"","textOnly":false,"img":"img/studio-v23/D2-BRD-PWR-02.webp","imgFull":"img/studio-v23/D2-BRD-PWR-02.webp","hasArt":true,"r16":true,"school":null},
+  "BRD-SPL-01": {"style":"Bard","group":"Caster","shared":"","textOnly":false,"img":"img/studio-v23/D2-BRD-SPL-01.webp","imgFull":"img/studio-v23/D2-BRD-SPL-01.webp","hasArt":true,"r16":true,"flip":0,"school":null},
+  "D2-ARC-ABL-03": {"school":null,"img":"img/level1-v23/D2-ARC-ABL-03.webp","imgFull":"img/level1-v23/D2-ARC-ABL-03.webp","hasArt":true},
+  "D2-ARC-EQP-02": {"school":null,"img":"img/level1-v23/D2-ARC-EQP-02.webp","imgFull":"img/level1-v23/D2-ARC-EQP-02.webp","hasArt":true},
+  "D2-ARC-PWR-03": {"school":null,"img":"img/level1-v23/D2-ARC-PWR-03.webp","imgFull":"img/level1-v23/D2-ARC-PWR-03.webp","hasArt":true},
+  "D2-ARC-PWR-04": {"school":null,"img":"img/level1-v23/D2-ARC-PWR-04.webp","imgFull":"img/level1-v23/D2-ARC-PWR-04.webp","hasArt":true},
+  "D2-ARC-PWR-05": {"school":null,"img":"img/level1-v23/D2-ARC-PWR-05.webp","imgFull":"img/level1-v23/D2-ARC-PWR-05.webp","hasArt":true},
+  "D2-ASN-ABL-02": {"school":null,"img":"img/level1-v23/D2-ASN-ABL-02.webp","imgFull":"img/level1-v23/D2-ASN-ABL-02.webp","hasArt":true},
+  "D2-ASN-ABL-03": {"school":null,"img":"img/level1-v23/D2-ASN-ABL-03.webp","imgFull":"img/level1-v23/D2-ASN-ABL-03.webp","hasArt":true},
+  "D2-ASN-EQP-03": {"school":null,"img":"img/level1-v23/D2-ASN-EQP-03.webp","imgFull":"img/level1-v23/D2-ASN-EQP-03.webp","hasArt":true},
+  "D2-ASN-PWR-04": {"school":null,"img":"img/level1-v23/D2-ASN-PWR-04.webp","imgFull":"img/level1-v23/D2-ASN-PWR-04.webp","hasArt":true},
+  "D2-ASN-PWR-05": {"school":null,"img":"img/level1-v23/D2-ASN-PWR-05.webp","imgFull":"img/level1-v23/D2-ASN-PWR-05.webp","hasArt":true},
+  "D2-BAR-ABL-01": {"school":null,"img":"img/level1-v23/D2-BAR-ABL-01.webp","imgFull":"img/level1-v23/D2-BAR-ABL-01.webp","hasArt":true},
+  "D2-BAR-ABL-02": {"school":null,"img":"img/level1-v23/D2-BAR-ABL-02.webp","imgFull":"img/level1-v23/D2-BAR-ABL-02.webp","hasArt":true},
+  "D2-BAR-ABL-03": {"school":null,"img":"img/level1-v23/D2-BAR-ABL-03.webp","imgFull":"img/level1-v23/D2-BAR-ABL-03.webp","hasArt":true},
+  "D2-BAR-EQP-02": {"school":null,"img":"img/level1-v23/D2-BAR-EQP-02.webp","imgFull":"img/level1-v23/D2-BAR-EQP-02.webp","hasArt":true},
+  "D2-BAR-EQP-03": {"school":null,"img":"img/level1-v23/D2-BAR-EQP-03.webp","imgFull":"img/level1-v23/D2-BAR-EQP-03.webp","hasArt":true},
+  "D2-BAR-PWR-03": {"school":null,"img":"img/level1-v23/D2-BAR-PWR-03.webp","imgFull":"img/level1-v23/D2-BAR-PWR-03.webp","hasArt":true},
+  "D2-BAR-PWR-04": {"school":null,"img":"img/level1-v23/D2-BAR-PWR-04.webp","imgFull":"img/level1-v23/D2-BAR-PWR-04.webp","hasArt":true},
+  "D2-BAR-PWR-05": {"school":null,"img":"img/level1-v23/D2-BAR-PWR-05.webp","imgFull":"img/level1-v23/D2-BAR-PWR-05.webp","hasArt":true},
+  "D2-BRD-ABL-02": {"school":null,"img":"img/level1-v23/D2-BRD-ABL-02.webp","imgFull":"img/level1-v23/D2-BRD-ABL-02.webp","hasArt":true},
+  "D2-BRD-ABL-03": {"school":null,"img":"img/level1-v23/D2-BRD-ABL-03.webp","imgFull":"img/level1-v23/D2-BRD-ABL-03.webp","hasArt":true},
+  "D2-BRD-EQP-02": {"school":null,"img":"img/level1-v23/D2-BRD-EQP-02.webp","imgFull":"img/level1-v23/D2-BRD-EQP-02.webp","hasArt":true},
+  "D2-BRD-EQP-03": {"school":null,"img":"img/level1-v23/D2-BRD-EQP-03.webp","imgFull":"img/level1-v23/D2-BRD-EQP-03.webp","hasArt":true},
+  "D2-BRD-PWR-03": {"school":null,"img":"img/level1-v23/D2-BRD-PWR-03.webp","imgFull":"img/level1-v23/D2-BRD-PWR-03.webp","hasArt":true},
+  "D2-BRD-PWR-04": {"school":null,"img":"img/level1-v23/D2-BRD-PWR-04.webp","imgFull":"img/level1-v23/D2-BRD-PWR-04.webp","hasArt":true},
+  "D2-BRD-PWR-05": {"school":null,"img":"img/level1-v23/D2-BRD-PWR-05.webp","imgFull":"img/level1-v23/D2-BRD-PWR-05.webp","hasArt":true},
+  "D2-BRD-SPL-03": {"school":null,"img":"img/level1-v23/D2-BRD-SPL-03.webp","imgFull":"img/level1-v23/D2-BRD-SPL-03.webp","hasArt":true,"flip":1},
+  "D2-BRD-SPL-04": {"school":null,"img":"img/level1-v23/D2-BRD-SPL-04.webp","imgFull":"img/level1-v23/D2-BRD-SPL-04.webp","hasArt":true,"flip":1},
+  "D2-CLR-ABL-02": {"school":null,"img":"img/level1-v23/D2-CLR-ABL-02.webp","imgFull":"img/level1-v23/D2-CLR-ABL-02.webp","hasArt":true},
+  "D2-CLR-ABL-03": {"school":null,"img":"img/level1-v23/D2-CLR-ABL-03.webp","imgFull":"img/level1-v23/D2-CLR-ABL-03.webp","hasArt":true},
+  "D2-CLR-EQP-01": {"school":null,"img":"img/level1-v23/D2-CLR-EQP-01.webp","imgFull":"img/level1-v23/D2-CLR-EQP-01.webp","hasArt":true},
+  "D2-CLR-EQP-03": {"school":null,"img":"img/level1-v23/D2-CLR-EQP-03.webp","imgFull":"img/level1-v23/D2-CLR-EQP-03.webp","hasArt":true},
+  "D2-CLR-PWR-01": {"school":null,"img":"img/level1-v23/D2-CLR-PWR-01.webp","imgFull":"img/level1-v23/D2-CLR-PWR-01.webp","hasArt":true},
+  "D2-CLR-PWR-02": {"school":null,"img":"img/level1-v23/D2-CLR-PWR-02.webp","imgFull":"img/level1-v23/D2-CLR-PWR-02.webp","hasArt":true},
+  "D2-CLR-PWR-03": {"school":null,"img":"img/level1-v23/D2-CLR-PWR-03.webp","imgFull":"img/level1-v23/D2-CLR-PWR-03.webp","hasArt":true},
+  "D2-CLR-PWR-04": {"school":null,"img":"img/level1-v23/D2-CLR-PWR-04.webp","imgFull":"img/level1-v23/D2-CLR-PWR-04.webp","hasArt":true},
+  "D2-CLR-PWR-05": {"school":null,"img":"img/level1-v23/D2-CLR-PWR-05.webp","imgFull":"img/level1-v23/D2-CLR-PWR-05.webp","hasArt":true},
+  "D2-CLR-SPL-01": {"school":null,"img":"img/level1-v23/D2-CLR-SPL-01.webp","imgFull":"img/level1-v23/D2-CLR-SPL-01.webp","hasArt":true,"flip":1},
+  "D2-CLR-SPL-02": {"school":null,"img":"img/level1-v23/D2-CLR-SPL-02.webp","imgFull":"img/level1-v23/D2-CLR-SPL-02.webp","hasArt":true,"flip":2},
+  "D2-CLR-SPL-03": {"school":null,"img":"img/level1-v23/D2-CLR-SPL-03.webp","imgFull":"img/level1-v23/D2-CLR-SPL-03.webp","hasArt":true,"flip":0},
+  "D2-CLR-SPL-04": {"school":null,"img":"img/level1-v23/D2-CLR-SPL-04.webp","imgFull":"img/level1-v23/D2-CLR-SPL-04.webp","hasArt":true,"flip":2},
+  "D2-DRU-ABL-01": {"school":null,"img":"img/level1-v23/D2-DRU-ABL-01.webp","imgFull":"img/level1-v23/D2-DRU-ABL-01.webp","hasArt":true},
+  "D2-DRU-ABL-02": {"school":null,"img":"img/level1-v23/D2-DRU-ABL-02.webp","imgFull":"img/level1-v23/D2-DRU-ABL-02.webp","hasArt":true},
+  "D2-DRU-ABL-03": {"school":null,"img":"img/level1-v23/D2-DRU-ABL-03.webp","imgFull":"img/level1-v23/D2-DRU-ABL-03.webp","hasArt":true},
+  "D2-DRU-EQP-02": {"school":null,"img":"img/level1-v23/D2-DRU-EQP-02.webp","imgFull":"img/level1-v23/D2-DRU-EQP-02.webp","hasArt":true},
+  "D2-DRU-EQP-03": {"school":null,"img":"img/level1-v23/D2-DRU-EQP-03.webp","imgFull":"img/level1-v23/D2-DRU-EQP-03.webp","hasArt":true},
+  "D2-DRU-PWR-04": {"school":null,"img":"img/level1-v23/D2-DRU-PWR-04.webp","imgFull":"img/level1-v23/D2-DRU-PWR-04.webp","hasArt":true},
+  "D2-DRU-PWR-05": {"school":null,"img":"img/level1-v23/D2-DRU-PWR-05.webp","imgFull":"img/level1-v23/D2-DRU-PWR-05.webp","hasArt":true},
+  "D2-PAL-ABL-02": {"school":null,"img":"img/level1-v23/D2-PAL-ABL-02.webp","imgFull":"img/level1-v23/D2-PAL-ABL-02.webp","hasArt":true},
+  "D2-PAL-ABL-03": {"school":null,"img":"img/level1-v23/D2-PAL-ABL-03.webp","imgFull":"img/level1-v23/D2-PAL-ABL-03.webp","hasArt":true},
+  "D2-PAL-EQP-02": {"school":null,"img":"img/level1-v23/D2-PAL-EQP-02.webp","imgFull":"img/level1-v23/D2-PAL-EQP-02.webp","hasArt":true},
+  "D2-PAL-EQP-03": {"school":null,"img":"img/level1-v23/D2-PAL-EQP-03.webp","imgFull":"img/level1-v23/D2-PAL-EQP-03.webp","hasArt":true},
+  "D2-PAL-PWR-01": {"school":null,"img":"img/level1-v23/D2-PAL-PWR-01.webp","imgFull":"img/level1-v23/D2-PAL-PWR-01.webp","hasArt":true},
+  "D2-PAL-PWR-02": {"school":null,"img":"img/level1-v23/D2-PAL-PWR-02.webp","imgFull":"img/level1-v23/D2-PAL-PWR-02.webp","hasArt":true},
+  "D2-PAL-PWR-03": {"school":null,"img":"img/level1-v23/D2-PAL-PWR-03.webp","imgFull":"img/level1-v23/D2-PAL-PWR-03.webp","hasArt":true},
+  "D2-PAL-PWR-04": {"school":null,"img":"img/level1-v23/D2-PAL-PWR-04.webp","imgFull":"img/level1-v23/D2-PAL-PWR-04.webp","hasArt":true},
+  "D2-PAL-PWR-05": {"school":null,"img":"img/level1-v23/D2-PAL-PWR-05.webp","imgFull":"img/level1-v23/D2-PAL-PWR-05.webp","hasArt":true},
+  "D2-PAL-SPL-03": {"school":null,"img":"img/level1-v23/D2-PAL-SPL-03.webp","imgFull":"img/level1-v23/D2-PAL-SPL-03.webp","hasArt":true,"flip":1},
+  "D2-PAL-SPL-04": {"school":null,"img":"img/level1-v23/D2-PAL-SPL-04.webp","imgFull":"img/level1-v23/D2-PAL-SPL-04.webp","hasArt":true,"flip":1},
+  "D2-RNG-ABL-02": {"school":null,"img":"img/level1-v23/D2-RNG-ABL-02.webp","imgFull":"img/level1-v23/D2-RNG-ABL-02.webp","hasArt":true},
+  "D2-RNG-ABL-03": {"school":null,"img":"img/level1-v23/D2-RNG-ABL-03.webp","imgFull":"img/level1-v23/D2-RNG-ABL-03.webp","hasArt":true},
+  "D2-RNG-EQP-03": {"school":null,"img":"img/level1-v23/D2-RNG-EQP-03.webp","imgFull":"img/level1-v23/D2-RNG-EQP-03.webp","hasArt":true},
+  "D2-RNG-PWR-01": {"school":null,"img":"img/level1-v23/D2-RNG-PWR-01.webp","imgFull":"img/level1-v23/D2-RNG-PWR-01.webp","hasArt":true},
+  "D2-RNG-PWR-02": {"school":null,"img":"img/level1-v23/D2-RNG-PWR-02.webp","imgFull":"img/level1-v23/D2-RNG-PWR-02.webp","hasArt":true},
+  "D2-RNG-PWR-03": {"school":null,"img":"img/level1-v23/D2-RNG-PWR-03.webp","imgFull":"img/level1-v23/D2-RNG-PWR-03.webp","hasArt":true},
+  "D2-RNG-PWR-04": {"school":null,"img":"img/level1-v23/D2-RNG-PWR-04.webp","imgFull":"img/level1-v23/D2-RNG-PWR-04.webp","hasArt":true},
+  "D2-RNG-PWR-05": {"school":null,"img":"img/level1-v23/D2-RNG-PWR-05.webp","imgFull":"img/level1-v23/D2-RNG-PWR-05.webp","hasArt":true},
+  "D2-RNG-SPL-03": {"school":null,"img":"img/level1-v23/D2-RNG-SPL-03.webp","imgFull":"img/level1-v23/D2-RNG-SPL-03.webp","hasArt":true,"flip":1},
+  "D2-RNG-SPL-04": {"school":null,"img":"img/level1-v23/D2-RNG-SPL-04.webp","imgFull":"img/level1-v23/D2-RNG-SPL-04.webp","hasArt":true,"flip":1},
+  "D2-UNI-ABL-03": {"school":null,"img":"img/level1-v23/D2-UNI-ABL-03.webp","imgFull":"img/level1-v23/D2-UNI-ABL-03.webp","hasArt":true},
+  "D2-UNI-ABL-04": {"school":null,"img":"img/level1-v23/D2-UNI-ABL-04.webp","imgFull":"img/level1-v23/D2-UNI-ABL-04.webp","hasArt":true},
+  "D2-UNI-ABL-05": {"school":null,"img":"img/level1-v23/D2-UNI-ABL-05.webp","imgFull":"img/level1-v23/D2-UNI-ABL-05.webp","hasArt":true},
+  "D2-UNI-ABL-07": {"school":null,"img":"img/level1-v23/D2-UNI-ABL-07.webp","imgFull":"img/level1-v23/D2-UNI-ABL-07.webp","hasArt":true},
+  "D2-UNI-ABL-08": {"school":null,"img":"img/level1-v23/D2-UNI-ABL-08.webp","imgFull":"img/level1-v23/D2-UNI-ABL-08.webp","hasArt":true},
+  "D2-UNI-EQP-04": {"school":null,"img":"img/level1-v23/D2-UNI-EQP-04.webp","imgFull":"img/level1-v23/D2-UNI-EQP-04.webp","hasArt":true},
+  "D2-UNI-EQP-06": {"school":null,"img":"img/level1-v23/D2-UNI-EQP-06.webp","imgFull":"img/level1-v23/D2-UNI-EQP-06.webp","hasArt":true},
+  "D2-UNI-EQP-07": {"school":null,"img":"img/level1-v23/D2-UNI-EQP-07.webp","imgFull":"img/level1-v23/D2-UNI-EQP-07.webp","hasArt":true},
+  "D2-UNI-EQP-11": {"school":null,"img":"img/level1-v23/D2-UNI-EQP-11.webp","imgFull":"img/level1-v23/D2-UNI-EQP-11.webp","hasArt":true},
+  "D2-UNI-EQP-12": {"school":null,"img":"img/level1-v23/D2-UNI-EQP-12.webp","imgFull":"img/level1-v23/D2-UNI-EQP-12.webp","hasArt":true},
+  "D2-UNI-PWR-07": {"school":null,"img":"img/level1-v23/D2-UNI-PWR-07.webp","imgFull":"img/level1-v23/D2-UNI-PWR-07.webp","hasArt":true},
+  "D2-UNI-PWR-08": {"school":null,"img":"img/level1-v23/D2-UNI-PWR-08.webp","imgFull":"img/level1-v23/D2-UNI-PWR-08.webp","hasArt":true},
+  "D2-UNI-PWR-09": {"school":null,"img":"img/level1-v23/D2-UNI-PWR-09.webp","imgFull":"img/level1-v23/D2-UNI-PWR-09.webp","hasArt":true},
+  "D2-UNI-PWR-10": {"school":null,"img":"img/level1-v23/D2-UNI-PWR-10.webp","imgFull":"img/level1-v23/D2-UNI-PWR-10.webp","hasArt":true},
+  "D2-UNI-PWR-11": {"school":null,"img":"img/level1-v23/D2-UNI-PWR-11.webp","imgFull":"img/level1-v23/D2-UNI-PWR-11.webp","hasArt":true},
+  "D2-UNI-PWR-12": {"school":null,"img":"img/level1-v23/D2-UNI-PWR-12.webp","imgFull":"img/level1-v23/D2-UNI-PWR-12.webp","hasArt":true},
+  "D2-UNI-SPL-01": {"school":null,"img":"img/level1-v23/D2-UNI-SPL-01.webp","imgFull":"img/level1-v23/D2-UNI-SPL-01.webp","hasArt":true,"flip":0},
+  "D2-UNI-SPL-02": {"school":null,"img":"img/level1-v23/D2-UNI-SPL-02.webp","imgFull":"img/level1-v23/D2-UNI-SPL-02.webp","hasArt":true,"flip":1},
+  "D2-UNI-SPL-03": {"school":null,"img":"img/level1-v23/D2-UNI-SPL-03.webp","imgFull":"img/level1-v23/D2-UNI-SPL-03.webp","hasArt":true,"flip":1},
+  "D2-UNI-SPL-04": {"school":null,"img":"img/level1-v23/D2-UNI-SPL-04.webp","imgFull":"img/level1-v23/D2-UNI-SPL-04.webp","hasArt":true,"flip":1},
+  "D2-WAR-ABL-03": {"school":null,"img":"img/level1-v23/D2-WAR-ABL-03.webp","imgFull":"img/level1-v23/D2-WAR-ABL-03.webp","hasArt":true},
+  "D2-WAR-EQP-03": {"school":null,"img":"img/level1-v23/D2-WAR-EQP-03.webp","imgFull":"img/level1-v23/D2-WAR-EQP-03.webp","hasArt":true},
+  "D2-WIZ-PWR-05": {"school":null,"img":"img/level1-v23/D2-WIZ-PWR-05.webp","imgFull":"img/level1-v23/D2-WIZ-PWR-05.webp","hasArt":true},
+  "D2-WIZ-SPL-03": {"school":null,"img":"img/level1-v23/D2-WIZ-SPL-03.webp","imgFull":"img/level1-v23/D2-WIZ-SPL-03.webp","hasArt":true,"flip":2},
+  "DRU-ABL-08": {"img":"img/studio-v23/D2-CLR-ABL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-CLR-ABL-01.webp","r16":true,"textOnly":false,"school":null},
+  "DRU-EQP-02": {"img":"img/studio-v23/D2-DRU-EQP-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-DRU-EQP-01.webp","r16":true,"textOnly":false,"school":null},
+  "DRU-PWR-05": {"img":"img/studio-v23/D2-DRU-PWR-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-DRU-PWR-01.webp","r16":true,"textOnly":false,"school":null},
+  "DRU-PWR-08": {"img":"img/studio-v23/D2-DRU-PWR-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-DRU-PWR-02.webp","r16":true,"textOnly":false,"school":null},
+  "DRU-PWR-14": {"imgFull":"img/studio-v23/D2-DRU-PWR-03.webp","img":"img/studio-v23/D2-DRU-PWR-03.webp","r16":true,"hasArt":true,"textOnly":false,"school":null},
+  "DRU-SPL-01": {"img":"img/studio-v23/D2-DRU-SPL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-DRU-SPL-01.webp","school":"Nature","r16":true,"flip":0,"textOnly":false},
+  "DRU-SPL-02": {"img":"img/studio-v23/D2-DRU-SPL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-DRU-SPL-02.webp","school":"Nature","r16":true,"flip":1,"textOnly":false},
+  "DRU-SPL-03": {"img":"img/studio-v23/D2-DRU-SPL-03.webp","hasArt":true,"imgFull":"img/studio-v23/D2-DRU-SPL-03.webp","school":"Healing","r16":true,"flip":1,"textOnly":false},
+  "DRU-SPL-21": {"flip":0,"imgFull":"img/studio-v23/D2-DRU-SPL-04.webp","img":"img/studio-v23/D2-DRU-SPL-04.webp","r16":true,"hasArt":true,"textOnly":false,"school":null},
+  "FTR-PWR-02": {"img":"img/studio-v23/D2-UNI-PWR-02.webp","imgFull":"img/studio-v23/D2-UNI-PWR-02.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-03": {"img":"img/studio-v23/D2-WAR-PWR-02.webp","imgFull":"img/studio-v23/D2-WAR-PWR-02.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-04": {"img":"img/studio-v23/D2-UNI-PWR-05.webp","imgFull":"img/studio-v23/D2-UNI-PWR-05.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-05": {"img":"img/studio-v23/D2-WAR-PWR-01.webp","imgFull":"img/studio-v23/D2-WAR-PWR-01.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-06": {"img":"img/studio-v23/D2-ASN-PWR-03.webp","imgFull":"img/studio-v23/D2-ASN-PWR-03.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-08": {"img":"img/studio-v23/D2-UNI-PWR-03.webp","imgFull":"img/studio-v23/D2-UNI-PWR-03.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-09": {"img":"img/studio-v23/D2-WAR-PWR-03.webp","imgFull":"img/studio-v23/D2-WAR-PWR-03.webp","r16":true,"hasArt":true,"school":null},
+  "FTR-PWR-10": {"img":"img/studio-v23/D2-WAR-PWR-04.webp","imgFull":"img/studio-v23/D2-WAR-PWR-04.webp","r16":true,"hasArt":true,"school":null},
+  "L1X-001": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-001.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-001.png","hasArt":true},
+  "L1X-002": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-002.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-002.png","hasArt":true},
+  "L1X-003": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-003.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-003.png","hasArt":true},
+  "L1X-004": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-004.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-004.png","hasArt":true},
+  "L1X-005": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-005.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-005.png","hasArt":true},
+  "L1X-006": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-006.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-006.png","hasArt":true},
+  "L1X-007": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-007.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-007.png","hasArt":true},
+  "L1X-008": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-008.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-008.png","hasArt":true},
+  "L1X-009": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-009.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-009.png","hasArt":true},
+  "L1X-010": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-010.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-010.png","hasArt":true},
+  "L1X-011": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-011.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-011.png","hasArt":true},
+  "L1X-012": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-012.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-012.png","hasArt":true},
+  "L1X-013": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-013.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-013.png","hasArt":true},
+  "L1X-014": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-014.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-014.png","hasArt":true},
+  "L1X-015": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-015.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-015.png","hasArt":true},
+  "L1X-016": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-016.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-016.png","hasArt":true},
+  "L1X-017": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-017.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-017.png","hasArt":true},
+  "L1X-018": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-018.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-018.png","hasArt":true},
+  "L1X-019": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-019.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-019.png","hasArt":true},
+  "L1X-020": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-020.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-020.png","hasArt":true},
+  "L1X-021": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-021.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-021.png","hasArt":true},
+  "L1X-022": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-022.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-022.png","hasArt":true},
+  "L1X-023": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-023.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-023.png","hasArt":true},
+  "L1X-024": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-024.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-024.png","hasArt":true},
+  "L1X-025": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-025.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-025.png","hasArt":true},
+  "L1X-026": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-026.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-026.png","hasArt":true},
+  "L1X-027": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-027.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-027.png","hasArt":true,"flip":1},
+  "L1X-028": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-028.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-028.png","hasArt":true,"flip":1},
+  "L1X-029": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-029.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-029.png","hasArt":true,"flip":1},
+  "L1X-030": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-030.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-030.png","hasArt":true,"flip":1},
+  "L1X-031": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-031.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-031.png","hasArt":true,"flip":1},
+  "L1X-032": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-032.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-032.png","hasArt":true,"flip":1},
+  "L1X-033": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-033.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-033.png","hasArt":true,"flip":1},
+  "L1X-034": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-034.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-034.png","hasArt":true,"flip":1},
+  "L1X-035": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-035.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-035.png","hasArt":true,"flip":1},
+  "L1X-036": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-036.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-036.png","hasArt":true,"flip":1},
+  "L1X-037": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-037.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-037.png","hasArt":true,"flip":1},
+  "L1X-038": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-038.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-038.png","hasArt":true,"flip":1},
+  "L1X-039": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-039.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-039.png","hasArt":true,"flip":1},
+  "L1X-040": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-040.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-040.png","hasArt":true,"flip":1},
+  "L1X-041": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-041.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-041.png","hasArt":true,"flip":1},
+  "L1X-042": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-042.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-042.png","hasArt":true,"flip":1},
+  "L1X-043": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-043.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-043.png","hasArt":true,"flip":1},
+  "L1X-044": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-044.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-044.png","hasArt":true,"flip":1},
+  "L1X-045": {"school":null,"img":"cards/Level-1-Expansion/Cards/L1X-045.png","imgFull":"cards/Level-1-Expansion/Cards/L1X-045.png","hasArt":true,"flip":1},
+  "PAL-ABL-05": {"img":"img/studio-v23/D2-PAL-ABL-01.webp","hasArt":true,"textOnly":false,"imgFull":"img/studio-v23/D2-PAL-ABL-01.webp","r16":true,"classTextOnly":false,"school":null},
+  "PAL-EQP-14": {"textOnly":false,"imgFull":"img/studio-v23/D2-PAL-EQP-01.webp","img":"img/studio-v23/D2-PAL-EQP-01.webp","r16":true,"hasArt":true,"classTextOnly":false,"school":null},
+  "PAL-SPL-01": {"img":"img/studio-v23/D2-PAL-SPL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-PAL-SPL-01.webp","school":"Holy","flip":2,"textOnly":false,"r16":true,"classTextOnly":false},
+  "PAL-SPL-03": {"img":"img/studio-v23/D2-PAL-SPL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-PAL-SPL-02.webp","school":"Holy","flip":1,"textOnly":false,"r16":true,"classTextOnly":false},
+  "RNG-EQP-03": {"img":"img/studio-v23/D2-UNI-EQP-02.webp","hasArt":true,"v113":true,"imgFull":"img/studio-v23/D2-UNI-EQP-02.webp","r16":true,"school":null},
+  "RNG-EQP-11": {"textOnly":false,"imgFull":"img/studio-v23/D2-RNG-EQP-01.webp","img":"img/studio-v23/D2-RNG-EQP-01.webp","r16":true,"hasArt":true,"classTextOnly":false,"school":null},
+  "RNG-SPL-01": {"img":"img/studio-v23/D2-RNG-SPL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-RNG-SPL-01.webp","school":"Nature","flip":2,"textOnly":false,"r16":true,"classTextOnly":false},
+  "RNG-SPL-11": {"textOnly":false,"flip":2,"imgFull":"img/studio-v23/D2-RNG-SPL-02.webp","img":"img/studio-v23/D2-RNG-SPL-02.webp","r16":true,"hasArt":true,"classTextOnly":false,"school":null},
+  "WAR-ABL-02": {"img":"img/studio-v23/D2-WAR-ABL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WAR-ABL-02.webp","r16":true,"school":null},
+  "WAR-ABL-03": {"img":"img/studio-v23/D2-UNI-ABL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-ABL-02.webp","r16":true,"school":null},
+  "WAR-ABL-04": {"img":"img/studio-v23/D2-WAR-ABL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WAR-ABL-01.webp","r16":true,"school":null},
+  "WAR-ABL-11": {"img":"img/studio-v23/D2-UNI-ABL-06.webp","imgFull":"img/studio-v23/D2-UNI-ABL-06.webp","r16":true,"hasArt":true,"school":null},
+  "WAR-EQP-01": {"img":"img/studio-v23/D2-UNI-EQP-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-EQP-01.webp","r16":true,"school":null},
+  "WAR-EQP-02": {"img":"img/studio-v23/D2-BAR-EQP-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-BAR-EQP-01.webp","r16":true,"school":null},
+  "WAR-EQP-04": {"img":"img/studio-v23/D2-UNI-EQP-05.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-EQP-05.webp","r16":true,"school":null},
+  "WAR-EQP-05": {"img":"img/studio-v23/D2-WAR-EQP-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WAR-EQP-02.webp","r16":true,"school":null},
+  "WAR-EQP-06": {"img":"img/studio-v23/D2-UNI-EQP-08.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-EQP-08.webp","r16":true,"school":null},
+  "WAR-EQP-08": {"img":"img/level1-v23/D2-UNI-EQP-09.webp","hasArt":true,"imgFull":"img/level1-v23/D2-UNI-EQP-09.webp","r16":true,"school":null},
+  "WAR-EQP-11": {"img":"img/studio-v23/D2-RNG-EQP-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-RNG-EQP-02.webp","r16":true,"school":null},
+  "WAR-EQP-13": {"img":"img/studio-v23/D2-UNI-EQP-10.webp","imgFull":"img/studio-v23/D2-UNI-EQP-10.webp","r16":true,"hasArt":true,"school":null},
+  "WAR-EQP-14": {"img":"img/studio-v23/D2-WAR-EQP-01.webp","imgFull":"img/studio-v23/D2-WAR-EQP-01.webp","r16":true,"hasArt":true,"school":null},
+  "WAR-EQP-15": {"img":"img/studio-v23/D2-ARC-EQP-03.webp","imgFull":"img/studio-v23/D2-ARC-EQP-03.webp","r16":true,"hasArt":true,"school":null},
+  "WAR-PWR-04": {"img":"img/studio-v23/D2-UNI-PWR-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-PWR-01.webp","r16":true,"school":null},
+  "WAR-PWR-07": {"img":"img/studio-v23/D2-BAR-PWR-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-BAR-PWR-02.webp","r16":true,"school":null},
+  "WAR-PWR-09": {"img":"img/studio-v23/D2-UNI-PWR-06.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-PWR-06.webp","r16":true,"textOnly":false,"school":null},
+  "WAR-PWR-15": {"img":"img/studio-v23/D2-WAR-PWR-05.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WAR-PWR-05.webp","r16":true,"school":null},
+  "WAR-PWR-16": {"img":"img/studio-v23/D2-BAR-PWR-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-BAR-PWR-01.webp","r16":true,"school":null},
+  "WIZ-ABL-01": {"img":"img/studio-v23/D2-WIZ-ABL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-ABL-01.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-ABL-02": {"img":"img/studio-v23/D2-WIZ-ABL-03.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-ABL-03.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-ABL-05": {"img":"img/studio-v23/D2-UNI-ABL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-UNI-ABL-01.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-ABL-12": {"imgFull":"img/studio-v23/D2-WIZ-ABL-02.webp","img":"img/studio-v23/D2-WIZ-ABL-02.webp","r16":true,"hasArt":true,"textOnly":false,"school":null},
+  "WIZ-EQP-01": {"img":"img/studio-v23/D2-WIZ-EQP-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-EQP-01.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-EQP-02": {"img":"img/studio-v23/D2-WIZ-EQP-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-EQP-02.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-EQP-03": {"img":"img/studio-v23/D2-WIZ-EQP-03.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-EQP-03.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-EQP-08": {"img":"img/studio-v23/D2-CLR-EQP-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-CLR-EQP-02.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-PWR-01": {"img":"img/studio-v23/D2-WIZ-PWR-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-PWR-01.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-PWR-04": {"img":"img/studio-v23/D2-WIZ-PWR-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-PWR-02.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-PWR-07": {"img":"img/studio-v23/D2-WIZ-PWR-03.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-PWR-03.webp","r16":true,"textOnly":false,"school":null},
+  "WIZ-PWR-14": {"imgFull":"img/studio-v23/D2-WIZ-PWR-04.webp","img":"img/studio-v23/D2-WIZ-PWR-04.webp","r16":true,"hasArt":true,"textOnly":false,"school":null},
+  "WIZ-SPL-01": {"img":"img/studio-v23/D2-WIZ-SPL-01.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-SPL-01.webp","school":"Arcane","r16":true,"flip":1,"textOnly":false},
+  "WIZ-SPL-02": {"img":"img/studio-v23/D2-WIZ-SPL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-SPL-02.webp","school":"Fire","r16":true,"flip":0,"textOnly":false},
+  "WIZ-SPL-07": {"img":"img/studio-v23/D2-WIZ-SPL-04.webp","hasArt":true,"imgFull":"img/studio-v23/D2-WIZ-SPL-04.webp","school":"Air","r16":true,"flip":1,"textOnly":false},
+  "WIZ-SPL-09": {"img":"img/studio-v23/D2-BRD-SPL-02.webp","hasArt":true,"imgFull":"img/studio-v23/D2-BRD-SPL-02.webp","school":"Shadow","r16":true,"flip":2,"textOnly":false}
+};
+  const slots=window.DECKS.Studio=[];
+  function add(card,scope) {
     slots.push(card);
-    offer(id,kinds[type],scope,level);
+    offer(card.id,kinds[card.type],scope,1);
+    window.CARD_FX[card.id].note=card.text;
   }
-  const effects={
-    'RNG-EQP-03':{weapon:{kind:'melee',throwRange:4,ownThrowRange:true,noPickup:true}},
-    'WAR-EQP-04':{stats:{tough:1,speed:-1}},'WAR-EQP-05':{shield:'kiteAura',kiteAura:true},
-    'WAR-EQP-06':{shield:'buckler',usesReaction:true,reactWhen:'reactBeforeDamage',adjacentOnly:true,do:[['reduceDmg',1]]},
-    'WAR-EQP-02':{weapon:{kind:'melee'}},'WAR-EQP-14':{weapon:{kind:'melee',reach:2}},
-    'ARC-EQP-01':{weapon:{kind:'ranged',range:10,closeQuarters:true}},
-    'ARC-EQP-02':{weapon:{kind:'ranged',range:5,atk:1,bonusNeedsSpace:true}},'WAR-EQP-15':{},
-    'ASN-EQP-01':{weapon:{kind:'melee',twice:true}},'ASN-EQP-03':{weapon:{kind:'ranged',range:5,noPickup:true,twice:true}},
-    'WIZ-EQP-02':{},'DRU-EQP-02':{},'RNG-EQP-11':{weapon:{kind:'ranged',range:6,ownRange:true}},
-    'PAL-EQP-14':{shield:'protection'},'WIZ-EQP-08':{lifeward:true,usesReaction:true,range:3},
-    'WIZ-ABL-01':{stats:{skill:1}},'WIZ-ABL-02':{},'ARC-ABL-01':{mods:{ignoreCloseQuarters:1}},
-    'WAR-ABL-04':{},'PAL-ABL-05':{},'DRU-ABL-08':{},'ARC-ABL-07':{},
-    'D2-UNI-EQP-04':{weapon:{kind:'melee',reach:2}},'WAR-EQP-08':{stats:{speed:2}},
-    'D2-UNI-ABL-03':{stats:{speed:1}},'D2-UNI-ABL-04':{stats:{res:1}},'D2-ASN-ABL-03':{mods:{moveThroughEnemies:1}},
-    'D2-BAR-EQP-03':{weapon:{kind:'ranged',range:4,ownRange:true,noPickup:true}},
-    'D2-ARC-EQP-02':{weapon:{kind:'ranged',range:5,dmg:1,slow:true}},
-    'D2-SET-EQP-01':{stats:{tough:2}},'D2-SET-EQP-02':{stats:{tough:1,speed:1}},'D2-SET-EQP-03':{stats:{tough:1,res:1}},
-    'D2-PAL-ABL-03':{stats:{speed:2}},'L1X-003':{stats:{life:1,res:1}},'L1X-004':{mods:{spellRange:2}},
-    'L1X-005':{weapon:{kind:'melee'}},
-    'WIZ-PWR-04':{when:'reactHit',usesReaction:true,do:[['cancelHit']]},
-    'DRU-PWR-08':{when:'reactAllyHit',usesReaction:true,range:3,do:[['reduceDmg',2]]},
-    'L1X-019':{when:'reactAllyHit',usesReaction:true,range:4,do:[['reduceDmg',1]]},
-    'D2-UNI-PWR-08':{when:'reactAllyHit',usesReaction:true,range:1,do:[['reduceDmg',1]]},
-    'D2-PAL-PWR-03':{when:'reactAllyDrop',usesReaction:true,range:1,do:[['survive']]},
-    'D2-BAR-PWR-03':{when:'beforeRoll',req:['melee'],do:[['thisAttack',{atk:-1,dmg:2}]]},
-    'L1X-022':{when:'onHit',do:[['hitDmg',1]]},
-    'D2-ASN-PWR-05':{when:'onHit',do:[['hitDmg',1]]},
-    'ASN-PWR-05':{when:'turn',req:['attackedThisTurn'],do:[['hidden'],['freeMove',2]]},
-    'BRD-PWR-03':{when:'turn',do:[['pickAlly',4,[['healT',1],['target',{tough:1},'ownerNextTurn','Encouraging Verse']]]]}
-  };
-  for(const id of ['D2-WAR-EQP-03','D2-DRU-EQP-02','D2-BRD-EQP-03','D2-PAL-EQP-02','D2-PAL-EQP-03','D2-CLR-EQP-01'])
-    effects[id]={weapon:{kind:'melee',reach:['D2-DRU-EQP-02','D2-PAL-EQP-03'].includes(id)?2:1}};
-  for(const [id,value] of Object.entries(effects))fx[id]={...value,auto:true,note:slots.find(c=>c.id===id)?.text};
-  for(const id of ['D2-UNI-EQP-12','L1X-007','BRD-EQP-01'])
-    fx[id].activate={phase:'turn',label:'Use',per:'fight',usesAction:id==='L1X-007',do:[]};
-  const attacks={'D2-UNI-SPL-01':[4,1],'D2-CLR-SPL-03':[5,1],'L1X-027':[5,1],'L1X-028':[4,1],'L1X-033':[4,1],'L1X-044':[3,1]};
-  for(const card of slots){
-    const id=card.id, f=fx[id];
-    if(card.type==='Power-up' && !f.when) f.when='turn';
-    if(card.type==='Spell'){
-      if(attacks[id]) f.spell={kind:'attack',range:attacks[id][0],dmg:attacks[id][1],ownRange:true};
-      if(!f.spell || ['DRU-SPL-02','WIZ-SPL-09','RNG-SPL-01','PAL-SPL-01','DRU-SPL-03'].includes(id))
-        f.spell={kind:'studio',range:Number((card.text+' '+window.STUDIO_CARDS.find(r=>r[1]===id)[6]).match(/(?:within|Range) (\d+)/i)?.[1]||0)};
-      if(id==='L1X-035')f.spell={kind:'reaction',on:'guard'};
-      f.spell.flip=card.flip;
-    }
-  }
-  for (const id of ['L1X-015','D2-UNI-PWR-10']) fx[id].when='afterRoll';
-  for (const id of ['L1X-024','D2-ARC-PWR-03','D2-ARC-PWR-04']) fx[id].when='onHit';
-  fx['D2-UNI-SPL-03'].spell={kind:'mistyStep',move:2,flip:1};
-  for (const id of ['L1X-039','L1X-041']) fx[id].spell={kind:'attack',weaponAttack:true,range:id==='L1X-039'?7:5,count:id==='L1X-039'?1:2,ownRange:true,flip:1};
-  for (const c of slots) {
-    const f=fx[c.id];
-    if(f.weapon?.range) f.weapon.ownRange=true;
-    if(f.spell?.kind==='attack') f.spell.ownRange=true;
-  }
-  fx['WIZ-SPL-02'].spell.dmg=2;
-  fx['DRU-SPL-01'].spell={kind:'attack',range:6,noDamage:true,ownRange:true,flip:0};
-  fx['BRD-SPL-01'].spell={kind:'studio',range:5,flip:0};
-  fx['RNG-SPL-11'].spell.teleport=3;
-  fx['WIZ-ABL-12']={auto:true};
-  fx['D2-UNI-PWR-08'].notSelf=true;
-  fx['D2-UNI-PWR-08'].usesReaction=true;
-  fx['D2-PAL-PWR-03'].notSelf=true;
-  Object.assign(fx['D2-CLR-PWR-05'],{when:'studioCrit',range:3});
-  Object.assign(fx['D2-PAL-PWR-05'],{when:'studioJudgment',range:1});
-  Object.assign(fx['D2-CLR-PWR-04'],{when:'studioSave',range:4});
-  Object.assign(fx['D2-BRD-PWR-05'],{when:'studioMiss',range:4,notSelf:true});
-  for(const [id,label,per] of [['D2-UNI-ABL-03','Stand for free','fight'],['D2-BRD-ABL-03','Dance Partner','turn']])
-    fx[id].activate={phase:'turn',label,per,do:[]};
-  fx['L1X-007'].activate.label='Field Medic';
-  fx['D2-UNI-EQP-12'].activate.label='Healing Flask';
-  fx['FTR-PWR-06'].do=[['reduceDmg',1]];
+  for(const [card,scope] of originals) add(card,scope);
+  for(const [studio,id,name,type,scope,text,,flavor] of window.STUDIO_CARDS)
+    add({...metadata[id],id,name,type,level:1,studio,text,flavor,stats:text,statsLine:text},scope);
 })();

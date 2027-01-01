@@ -172,25 +172,7 @@ document.addEventListener('error', event => {
 }, true);
 const CARD = {}; Object.values(window.DECKS).flat().forEach(c => CARD[c.id] = c);
 CARD.hidden = { id: 'hidden', name: 'Hidden card', type: 'Power-Up', text: "Another player's card.", img: IMGV(window.CONFIG.deckBacks?.Fighter || 'img/decks/back_fighter.jpg') };   // online tables: other heroes' cards arrive face down
-// v1.13 note 8 (user decision 2026-10-29): cantrips are removed completely, with no replacement basic attack; Casters use
-// their spells. Card text that mentions cantrips is trimmed; cards that only work with cantrips leave every pool.
-// The printed art of these cards still shows the old text (Angela to re-render). List: cards/notes/cantrip_removal_v1.13.csv
-window.CANTRIP_TEXT_V113 = {
-  'DRU-CLS-01': { text: '' }, 'WIZ-CLS-01': { text: '' },
-  'BRD-CLS-01': { cut: 'Cantrip: Ranged Attack, Range 5; 1d6 + Attack vs Toughness; hit 1 Damage (no Touch Attack). ' },
-  'DRU-EQP-01': { cut: ' (including cantrips)' }, 'WIZ-EQP-01': { cut: ' (including cantrips)' },
-  'DRU-ABL-02': { cut: ' (including cantrips)' }, 'WIZ-ABL-01': { cut: ' (including cantrips)' },
-  'WIZ-EQP-02': { cut: 'your Ranged Attack cantrip or ', stats: '1/round: +1 Damage (Fire)' },
-  'WIZ-ABL-06': { cut: ', and your Ranged Attack cantrip,', stats: 'Range +1 (Range 2+ spells)' },
-  'DRU-PWR-04': { cut: ' or cantrip' }, 'WIZ-PWR-05': { cut: ' or cantrip' },
-};
-window.CANTRIP_REMOVED_V113 = new Set(['DRU-PWR-03', 'WIZ-PWR-03', 'DRU-SPL-14']);   // Quick Cast x2 (extra cantrip), Wild Shape: Bear (Touch Attack only)
-for (const [id, e] of Object.entries(window.CANTRIP_TEXT_V113)) { const c = CARD[id]; if (!c) continue;
-  if ('text' in e) c.text = e.text; if (e.cut) c.text = (c.text || '').split(e.cut).join('').trim();
-  if (e.stats) c.stats = e.stats; c.v113cantrip = true; }
-const REMOVED = window.CANTRIP_REMOVED_V113;
 (window.NPC_META?.rulings || []).forEach((r, i, a) => { if (Array.isArray(r) && typeof r[1] === 'string') r[1] = r[1].replace(' that mirrors the hero caster Ranged Attack cantrip (rulebook §13)', ' (rulebook §13)'); });
-if (window.CREATOR_POOLS) window.CREATOR_POOLS.cards = window.CREATOR_POOLS.cards.filter(c => !REMOVED.has(c.id));
 // Alternate class looks (same card text): e.g. ASN-CLS-01b
 Object.values(CARD).filter(c => c.looks).forEach(c => c.looks.slice(1).forEach(id => CARD[id] = { ...c, id, img: IMGV(`img/cards/${id}.jpg`) }));
 // Hero cards and circular portraits are separate assets. Keep alternate IDs
@@ -211,7 +193,7 @@ const isPlayable = s => !!((window.DECK_META[s]?.playable ?? window.DECK_META[s]
 // The Wolf companion attack works like a weapon. (v1.13 note 8: cantrips are gone, so Casters have no basic attack.)
 const VWEAPON = {
   'wolf': { kind: 'melee', companion: 'wolf' },
-  'mount': { kind: 'melee', companion: 'mount' },   // v1.19: the Hybrid Mount (PAL-EQP-15) attacks like the Wolf
+  'mount': { kind: 'melee', companion: 'mount' },   // v1.19: the Hybrid Mount attacks like the Wolf
 };
 CARD['wolf'] = { id: 'wolf', name: 'Wolf (companion)', text: 'Melee from the Wolf: 1d6 + 1, 1 Damage. Each turn, even if you attack.' };
 CARD['mount'] = { id: 'mount', name: 'Mount (companion)', text: 'Melee from the Mount: 1d6 + 1, 1 Damage. Instead of your attack.' };
@@ -244,32 +226,6 @@ const KEY = 'adventuresInc.v1';
 const store = Object.assign({ players: [], current: null, characters: [], dmMode: 'auto', mapId: C.maps[0].id, pool: Object.keys(C.encounterPools)[0], seats: [], encMode: 'random', custom: { items: [], area: 'east' }, savedEncounters: {}, settings: { pace: 'normal', narrator: true, voice: '', volume: 0.9 } },
   JSON.parse(localStorage.getItem(KEY) || '{}'));
 const save = () => { localStorage.setItem(KEY, JSON.stringify(store)); if (MP.onSave) MP.onSave(); };   // M3: an online table shares the map / encounter setup
-// v1.11.1: saved characters move onto the consolidated v0.3 decks. Class = the Style's Class (old styles all still exist);
-// MERGEd cards become the card they merged into; CUT cards are dropped and the gap is refilled from the Class deck (first legal card in deck order).
-// What changed is kept on the character (ch.v03) and shown once in the lobby.
-function migrateV03() {
-  if (!window.GROUP_POOL) return [];
-  const out = [];
-  for (const ch of store.characters) {
-    if (ch.v03) continue;
-    const type = typeOfStyle(ch.style) || ch.type || 'Fighter'; ch.type = type;
-    if (!C.styles[type].includes(ch.style)) ch.style = C.styles[type][0];
-    if (!CARD[ch.classCard] || CARD[ch.classCard].type !== 'Class') ch.classCard = classCardOf(ch.style)?.id;
-    const pool = window.GROUP_POOL(type), P = C.picks[type][ch.level] || C.picks[type][1], log = { merged: [], dropped: [], added: [] };
-    const fix = (key, t, need, dup) => {
-      let a = (ch[key] || []).map(id => { if (pool.includes(id)) return id; const m = window.MERGED_INTO(id); if (m && pool.includes(m)) { log.merged.push(`${CARD[id]?.name || id} → ${CARD[m]?.name || m}`); return m; } log.dropped.push(CARD[id]?.name || id); return null; }).filter(Boolean);
-      if (!dup) a = [...new Set(a)];
-      const cand = pool.filter(id => CARD[id]?.type === t && CARD[id].level <= ch.level && (dup || !a.includes(id)));
-      while (a.length < (need || 0) && cand.length) { const id = dup ? cand[a.length % cand.length] : cand.shift(); a.push(id); log.added.push(CARD[id].name); }
-      ch[key] = a.slice(0, need || 0);
-    };
-    fix('equipment', 'Equipment', P.equipment); fix('abilities', 'Ability', P.abilities); fix('spells', 'Spell', P.spells || 0); fix('powerups', 'Power-up', P.deck, true);
-    ch.v03 = { at: new Date().toISOString(), ...log };
-    if (log.merged.length || log.dropped.length || log.added.length) out.push(`${ch.name}: ${[log.merged.length && 'merged ' + log.merged.join(', '), log.dropped.length && 'dropped (cut) ' + log.dropped.join(', '), log.added.length && 'added ' + log.added.join(', ')].filter(Boolean).join('; ')}`);
-  }
-  if (store.characters.length) save();
-  return out;
-}
 
 // ---------------- modal helpers ----------------
 function modal(html, cls = '') {
@@ -521,7 +477,7 @@ function showLobby(flashId) {
     return `<div class="cat-tile ${on ? 'staged' : ''} ${flashId === c.id ? 'flash' : ''}" data-char="${c.id}" draggable="${ok && !on}" title="${ok ? (on ? 'At the table' : 'Drag to the table or choose Join') : 'This deck is not playable yet'}">
       ${CARD[c.classCard] ? cardImg(c.classCard) : ''}
       <div class="cat-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)} · ${esc(c.type || typeOfStyle(c.style))}</div><div class="muted small">by ${esc(c.owner)}</div>
-        ${on ? '<div class="stagedtag">Seated</div>' : ''}</div>
+        ${c.needsCardReview ? '<div class="stagedtag">Edit to replace retired cards</div>' : on ? '<div class="stagedtag">Seated</div>' : ''}</div>
       <div class="cat-btns"><button class="small" data-stage="${c.id}" ${ok && !on && !(C.maxHeroes && staged.length >= C.maxHeroes) ? '' : 'disabled'}>Join</button><button class="small" data-edit="${c.id}">Edit</button><button class="small danger" data-delc="${c.id}">Delete</button></div>
     </div>`; }).join('');
   const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to leave the table">
@@ -708,98 +664,6 @@ function showDmSetup() {
 // =====================================================================
 // Character creation dialog
 // =====================================================================
-function openCreatorLegacy(edit) {   // pre-v1.12 step creator: only for the older regression tests (localStorage adventuresInc.legacyPool = 1)
-  const d = edit ? { type: edit.type || typeOfStyle(edit.style), level: edit.level, style: edit.style, classCard: edit.classCard, equipment: [...edit.equipment], abilities: [...edit.abilities], spells: [...(edit.spells || [])], powerups: [...edit.powerups], name: edit.name }
-    : { type: 'Fighter', level: 1, style: 'Warrior', classCard: classCardOf('Warrior')?.id, equipment: [], abilities: [], spells: [], powerups: [], name: '' };
-  let step = 0;
-  const m = modal('<div id="cr"></div>', 'creator');
-  const close = () => m.remove();
-  const P = () => ((LEGACYPOOL() && C.picksLegacy) || C.picks)[d.type][d.level];
-  const deck = () => window.GROUP_POOL && !LEGACYPOOL() ? window.GROUP_POOL(d.type).map(id => CARD[id]).filter(Boolean) : isPlayable(d.style) ? window.DECKS[d.style] : [];   // v1.11.1: the whole Class deck (v0.3) is the pick pool
-  const pool = t => deck().filter(c => c.type === t && c.level <= d.level);
-  // the steps depend on the Type: casters and hybrids pick Spells too
-  const STEPS = () => [{ k: 'style', label: 'Class & Level' }, { k: 'equipment', t: 'Equipment', label: 'Equipment' }, { k: 'abilities', t: 'Ability', label: 'Abilities' },
-    ...(P().spells ? [{ k: 'spells', t: 'Spell', label: 'Spells' }] : []), { k: 'powerups', t: 'Power-up', label: 'Power-ups' }, { k: 'name', label: 'Name & save' }];
-  const needOf = k => ({ equipment: P().equipment, abilities: P().abilities, spells: P().spells, powerups: P().deck })[k];
-  function render() {
-    const steps = STEPS(), S = steps[step], p = P(); let body = '', ok = true, msg = '';
-    if (S.k === 'style') {
-      body = `<div class="cr-cols"><div><label>Class</label><div class="toggle" id="crClass">${Object.keys(C.styles).map(t => `<button data-type="${t}" class="${d.type === t ? 'on' : ''}">${t}</button>`).join('')}</div>
-        <label>Level</label><div class="toggle">${[1, 2, 3].map(l => `<button data-lvl="${l}" class="${d.level === l ? 'on' : ''}">Level ${l}</button>`).join('')}</div>
-        <label>Character card <span class="muted small">(sets your class card and base stats; every card in the ${d.type} deck is open to you)</span></label><div class="styles">${C.styles[d.type].map(s => `<button data-style="${s}" class="style ${d.style === s ? 'on' : ''}" ${isPlayable(s) ? '' : 'disabled'}>${s}${isPlayable(s) ? `<small class="ver">${esc((window.DECK_META[s].version.match(/v[\d.]+/) || [''])[0])}${window.DECK_META[s].complete ? '' : ' · some text cards'}</small>` : '<small>coming soon</small>'}</button>`).join('')}</div>
-        <div class="picks-summary">Level ${d.level} ${d.type}: <b>${p.equipment}</b> Equipment, <b>${p.abilities}</b> Abilities${p.spells ? `, <b>${p.spells}</b> Spells` : ''}, <b>${p.deck}</b>-card power-up deck, ${p.slots} slots, draw/play ${p.draw}/${p.play} per turn.</div>
-        ${d.type === 'Caster' ? '<p class="muted small">Casters attack with their spells (no basic attack).</p>' : ''}</div>
-        ${isPlayable(d.style) ? `<div><label>Character card (pick a look)</label><div class="looks">${(classCardOf(d.style).looks || [classCardOf(d.style).id]).map(id => `<img src="${cardSrc(id)}" class="look ${d.classCard === id ? 'on' : ''}" data-look="${id}">`).join('')}</div></div>` : ''}</div>`;
-      ok = isPlayable(d.style); if (!ok) msg = 'That Style\'s deck isn\'t in the shared folder yet (coming soon).';
-    } else if (S.t) {
-      const need = needOf(S.k), list = pool(S.t);
-      const sel = d[S.k];
-      const cap = S.k === 'equipment' || S.k === 'abilities' ? capCheck([...d.equipment, ...d.abilities], d.level) : { ok: true };
-      body = `<div class="pick-head">Pick <b>${need}</b> ${S.k === 'abilities' ? 'Abilities' : S.k === 'spells' ? 'Spells' : S.t + (S.k === 'powerups' ? 's for your draw deck' : '')} — selected <b class="${sel.length === need ? 'good' : ''}" id="pickCount">${sel.length}/${need}</b>
-        ${S.k === 'powerups' ? `<span class="muted" id="copyRule"> · You may take the same power-up more than once: up to <b>${copiesMax(d.level)}</b> copies of a card at Level ${d.level} (user rule). Click a card to add a copy, − to remove one.</span>` : ''}
-        ${S.k === 'spells' ? '<span class="muted"> · Spells are picked, not drawn: cast one, it flips face down, and it flips back up at the start of your next turn.</span>' : ''}
-        ${C.statCap[d.level] != null && (S.k === 'equipment' || S.k === 'abilities') ? `<span class="muted"> · Level 1 cap: Equipment + Abilities add at most +${C.statCap[d.level]} to any stat.</span>` : ''}</div>
-        <div class="pick-grid">${list.map(c => `<div class="pick ${sel.includes(c.id) ? 'on' : ''}" data-pick="${c.id}">${S.k === 'powerups' && sel.includes(c.id) ? `<span class="copies" data-copies="${sel.filter(x => x === c.id).length}">×${sel.filter(x => x === c.id).length}</span><button class="pminus" data-pminus="${c.id}" title="Remove one copy">−</button>` : ''}<img src="${c.img}" alt="${esc(c.name)}" title="${esc(c.name)}: ${esc(c.text)}">${c.textOnly ? '<span class="tonly" title="Text only: the site does not run this card yet. You can still pick it and play it by hand.">text only</span>' : ''}<button class="zoombtn" data-zoom="${c.id}" title="View larger">View</button>${c.level > 1 ? `<span class="lvl">L${c.level}</span>` : ''}${isOnce(c.id) && S.k === 'spells' ? '<span class="once">1/fight</span>' : ''}</div>`).join('')}</div>`;
-      ok = sel.length === need && cap.ok;
-      if (sel.length !== need) msg = `Pick ${need - sel.length > 0 ? need - sel.length + ' more' : sel.length - need + ' fewer'}.`;
-      if (!cap.ok) msg = `Stat cap: ${cap.over.map(k => STATN[k] + ' +' + cap.totals[k]).join(', ')} is over +${cap.cap}. Swap a card.`;
-      const two = d.equipment.filter(id => FX[id]?.weapon?.hands === 2).length, sh = d.equipment.filter(id => FX[id]?.shield).length;
-      if (S.k === 'equipment' && two && sh) msg += (msg ? ' ' : '') + 'Heads-up: a two-handed weapon can\'t be used with a shield (proposed gear rule). You can still save.';
-    } else {
-      const b = cardBonuses([...d.equipment, ...d.abilities]), base = levelBase(d.type, d.level, d.style), b1 = levelBase(d.type, 1, d.style);
-      body = `<div class="cr-cols"><div><label>Character name</label><input id="cname" value="${esc(d.name)}" maxlength="24" placeholder="e.g. Brakka Ironside">
-        <div class="statgrid" id="sheetStats">${Object.keys(base).map(k => { const g = base[k] - b1[k]; return `<div data-stat="${k}"><span>${STATN[k]}</span><b>${base[k] + b[k]}</b>${g || b[k] ? `<small>${b1[k]}${g ? ` +${g} (L${d.level})` : ''}${b[k] ? ` ${b[k] > 0 ? '+' : ''}${b[k]} cards` : ''}</small>` : ''}</div>`; }).join('')}</div>
-        ${d.level > 1 ? `<p class="small growth" id="growthNote">Level ${d.level}: +${d.level - 1} Life, +${d.level - 1} Attack, +${d.level - 1} Skill from leveling (user rule).</p>` : ''}
-        ${atkLinesHtml(atkSummary(base.atk + b.atk, [...d.equipment, ...d.abilities], d.type), 'sheet')}
-        <p class="muted small">The Attack tile is your base Attack. The ⚔ lines show the full bonus for each kind of attack (weapon + passive cards like Weapon Training).</p></div>
-        <div class="mini-cards">${[d.classCard, ...d.equipment, ...d.abilities, ...d.spells].map(id => cardImg(id)).join('')}</div></div>`;
-      ok = true;
-    }
-    const last = step === steps.length - 1;
-    $('#cr', m).innerHTML = `<div class="cr-head"><h2>${edit ? 'Edit ' + esc(edit.name) : 'Create character'}</h2><ol class="steps">${steps.map((s, i) => `<li class="${i === step ? 'on' : i < step ? 'done' : ''}">${s.label}</li>`).join('')}</ol></div>
-      <div class="cr-body">${body}</div>
-      <div class="cr-foot"><span class="msg">${esc(msg)}</span><button id="crCancel">Cancel</button>${step ? '<button id="crBack">Back</button>' : ''}
-      <button id="crNext" class="primary" ${ok ? '' : 'disabled'}>${last ? (edit ? 'Save changes' : 'Save character') : 'Next'}</button></div>`;
-    $('#crCancel', m).onclick = close;
-    if (step) $('#crBack', m).onclick = () => { step--; render(); };
-    $('#crNext', m).onclick = () => {
-      if (last) { d.name = $('#cname', m).value.trim() || d.style; finish(); return; }
-      step++; render();
-    };
-    $$('[data-type]', m).forEach(b => b.onclick = () => { d.type = b.dataset.type; d.style = C.styles[d.type].find(isPlayable) || C.styles[d.type][0]; d.classCard = classCardOf(d.style)?.id; reset(); render(); });
-    $$('[data-lvl]', m).forEach(b => b.onclick = () => { d.level = +b.dataset.lvl; trim(); render(); });
-    $$('[data-style]', m).forEach(b => b.onclick = () => { if (d.style !== b.dataset.style) { d.style = b.dataset.style; d.classCard = classCardOf(d.style)?.id; if (!window.GROUP_POOL || LEGACYPOOL()) reset(); } render(); });
-    $$('[data-look]', m).forEach(b => b.onclick = () => { d.classCard = b.dataset.look; render(); });
-    $$('[data-pick]', m).forEach(el => el.onclick = () => {
-      const key = S.k, need = needOf(key), id = el.dataset.pick;
-      const a = d[key]; const i = a.indexOf(id);
-      if (key === 'powerups') {   // v1.11 user rule: repeats allowed (2 / 3 / 4 copies at Level 1 / 2 / 3)
-        const n = a.filter(x => x === id).length;
-        if (n < copiesMax(d.level) && a.length < need) a.push(id);
-        else if (n >= copiesMax(d.level)) toast(`At most ${copiesMax(d.level)} copies of one power-up at Level ${d.level}. Use − to remove one.`);
-        else if (n) toast(`Your deck is full (${need}). Use − on a card to make room.`);
-        else { a.shift(); a.push(id); }
-      } else
-      if (i >= 0) a.splice(i, 1); else if (a.length < need) a.push(id); else { a.shift(); a.push(id); }
-      render();
-    });
-    $$('[data-pminus]', m).forEach(b => b.onclick = e => { e.stopPropagation(); const a = d.powerups, i = a.lastIndexOf(b.dataset.pminus); if (i >= 0) a.splice(i, 1); render(); });
-    if (S.k === 'name') $('#cname', m).focus();
-    wireZoom(m);
-  }
-  function reset() { d.equipment = []; d.abilities = []; d.spells = []; d.powerups = []; }
-  function trim() { ['equipment', 'abilities', 'spells', 'powerups'].forEach(k => { d[k] = d[k].filter(id => CARD[id] && CARD[id].level <= d.level).slice(0, needOf(k) || 0); });
-    const seen = {}; d.powerups = d.powerups.filter(id => (seen[id] = (seen[id] || 0) + 1) <= copiesMax(d.level)); }
-  function finish() {
-    const fields = { name: d.name, type: d.type, style: d.style, level: d.level, classCard: d.classCard, equipment: d.equipment, abilities: d.abilities, spells: d.spells, powerups: d.powerups, v03: (edit && edit.v03) || { at: new Date().toISOString(), created: true, merged: [], dropped: [], added: [] } };
-    let id;
-    if (edit) { const c = store.characters.find(x => x.id === edit.id); Object.assign(c, fields, { edited: new Date().toISOString() }); id = c.id; }
-    else { id = uid(); store.characters.push({ id, owner: store.current, ...fields, created: new Date().toISOString() }); }
-    save(); close(); showLobby(id);
-    toast(edit ? `Saved changes to ${d.name}.` : `${d.name} added to the Character Catalog.`);
-  }
-  render();
-}
 
 // =====================================================================
 // v1.12.0 CHARACTER CREATOR — three screens (slides 2-12): deck backs → hero cards → level picks (+ Spells screen for Casters/Hybrids).
@@ -827,16 +691,20 @@ function buildFromChar(ch) {
 }
 function migrateV112() {
   if (!CPOOL) return 0; let n = 0;
-  for (const ch of store.characters) if (!ch.build) { ch.build = buildFromChar(ch); n++; }
-  if (C.maxLevel) for (const ch of store.characters) if ((ch.level || 1) > C.maxLevel) {   // v1.14: Level 1 only — older characters drop back to their Level 1 cards
-    const t = ch.type || typeOfStyle(ch.style); ch.level = C.maxLevel;
-    const pk = C.picks[t]?.[C.maxLevel] || {}, cap = { equipment: pk.equipment, abilities: pk.abilities, spells: pk.spells, powerups: pk.deck };
-    for (const g of CGROUPS) if (Array.isArray(ch[g])) ch[g] = ch[g].filter(id => gridLevel(t, id) <= C.maxLevel).slice(0, cap[g] ?? 99);
-    ch.build = buildFromChar(ch); n++; }
+  const active = new Set(CPOOL.cards.map(row => row.id));
+  for (const ch of store.characters) {
+    const retired = ch.level > MAXL || CGROUPS.some(g => ch[g]?.some(id => !active.has(id)));
+    if (retired) {
+      ch.retiredBuild ??= {level:ch.level, build:ch.build, ...Object.fromEntries(CGROUPS.map(g=>[g,ch[g]]))};
+      ch.needsCardReview = true;
+      ch.level = 1;
+      for (const g of CGROUPS) ch[g] = (ch[g] || []).filter(id => active.has(id));
+    }
+    if (retired || !ch.build) { ch.build = buildFromChar(ch); n++; }
+  }
   if (n) save(); return n;
 }
 function openCreator(edit) {
-  if (!CPOOL || LEGACYUI()) return openCreatorLegacy(edit);
   const b0 = edit ? JSON.parse(JSON.stringify(edit.build || buildFromChar(edit))) : null;
   const d = { type: edit ? edit.type || typeOfStyle(edit.style) : null, style: edit?.style || null, classCard: edit?.classCard || null, name: edit?.name || '',
     level: 1, screen: edit ? 'cards' : 'deck', add: b0?.add || { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }, drop: b0?.drop || { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }, earlier: { spells: true } };   // spells: any level reached is shown by default
@@ -870,9 +738,8 @@ function openCreator(edit) {
   }
   const need = (L, g) => { const n = g === 'powerups' && L === 1 ? DECK : (PK(L)[g] || 0); if (g === 'powerups') return n;
     const avail = pool(L, g, true).filter(id => !held(L - 1, g).includes(id)).length; return Math.min(n, avail); };
-  const slotsUsed = ids => ids.reduce((n,id)=>n+(id.startsWith('D2-SET-EQP-')?2:1),0);
-  const full = (L, g) => slotsUsed(d.add[L][g]) >= need(L, g);
-  const done = (L, g) => { const a = slotsUsed(d.add[L][g]), r = d.drop[L][g].length;
+  const full = (L, g) => d.add[L][g].length >= need(L, g);
+  const done = (L, g) => { const a = d.add[L][g].length, r = d.drop[L][g].length;
     if (g === 'powerups') return L === 1 ? a === DECK : held(L, g).length === DECK && a <= need(L, g);
     if (g === 'spells') return a === need(L, g) && r === Math.min(DROP(L, g), held(L - 1, g).length);
     return a === need(L, g) && r >= Math.min(DROP(L, g), held(L - 1, g).length) && r <= a; };
@@ -900,7 +767,7 @@ function openCreator(edit) {
     if (has && on !== true) { a.splice(a.indexOf(id), 1); return true; }
     if (has) return true; if (on === false) return false;
     if (held(L - 1, g).includes(id)) { toast(d.drop[L][g].includes(id) ? 'That card is being replaced: pick a different one.' : 'You already have that card.'); return false; }
-    if (slotsUsed([...a,id]) > need(L,g)) { toast(`${CGLBL[g]}: ${need(L, g)} pick${need(L, g) > 1 ? 's' : ''} at Level ${L}. Remove one first.`); return false; }
+    if (a.length + 1 > need(L,g)) { toast(`${CGLBL[g]}: ${need(L, g)} pick${need(L, g) > 1 ? 's' : ''} at Level ${L}. Remove one first.`); return false; }
     a.push(id); return true;
   }
   function toggleDrop(id, g) { const L = d.level, r = d.drop[L][g], i = r.indexOf(id);
@@ -1046,7 +913,7 @@ function openCreator(edit) {
         // Later Power-Up swaps are optional. Show the actual deck size there.
         const swaps = g === 'powerups' && L > 1;
         const target = swaps ? DECK : need(L, g);
-        const count = swaps ? held(L, g).length : slotsUsed(adds);
+        const count = swaps ? held(L, g).length : adds.length;
         const empty = target ? `Choose ${target} ${target === 1 ? 'card' : 'cards'} from below` : '';
         const requiredDrops = Math.min(DROP(L, g), before.length);
         const extra = swaps ? `Swaps ${adds.length}/${need(L, g)}` :
@@ -1128,7 +995,7 @@ function openCreator(edit) {
     const baseName = d.name.trim() || rollName(d.style);
     const name = titled(baseName), trimL = o => ({ 1: o[1], 2: L >= 2 ? o[2] : emptyLv(), 3: L >= 3 ? o[3] : emptyLv() });
     const fields = { name, baseName, nameTitle: title, type: d.type, style: d.style, level: L, classCard: d.classCard, equipment: held(L, 'equipment'), abilities: held(L, 'abilities'), spells: held(L, 'spells'), powerups: held(L, 'powerups'),
-      build: { v: 112, add: trimL(d.add), drop: trimL(d.drop) }, v03: (edit && edit.v03) || { at: new Date().toISOString(), created: true, merged: [], dropped: [], added: [] } };
+      build: { v: 112, add: trimL(d.add), drop: trimL(d.drop) }, needsCardReview: false };
     let id;
     if (edit) { const c = store.characters.find(x => x.id === edit.id); Object.assign(c, fields, { edited: new Date().toISOString() }); id = c.id; }
     else { id = uid(); store.characters.push({ id, owner: store.current, ...fields, created: new Date().toISOString() }); }
@@ -1307,7 +1174,7 @@ function addFx(u, fx, until, owner, label) {
   const onTurn = G && G.phase === 'battle' && current() === u;
   const spent = onTurn ? Math.max(0, effSpeed(u) - (u.moveLeft || 0)) : null;
   u.fx.push({ ...fx, until, owner: owner?.id, label: label || 'Effect', appliedAt: u.turnCount || 0, ownerAt: owner?.turnCount || 0 });
-  if (spent != null && (fx.speed || fx.speedBoost || fx.speedZero || fx.prone)) u.moveLeft = Math.max(0, effSpeed(u) - spent);
+  if (spent != null && (fx.speed || fx.speedZero || fx.prone)) u.moveLeft = Math.max(0, effSpeed(u) - spent);
 }
 function hide(h) {
   h.fx = h.fx.filter(f => !f.hidden);
@@ -1320,10 +1187,7 @@ function unconceal(h, why) {
   if (isInvisible(h)) { h.fx = h.fx.filter(f => !f.invisible); log(`${h.name} is no longer Invisible (${why}).`, 'muted'); }
 }
 
-function poison(t, n) {
-  if (t.life <= 0) return;
-  if (hasFlag(t,'poisonImmune')) { log(t.name+' resists poison with Divine Health.','play'); return; }
-  const p0 = t.poison || 0; t.poison = Math.max(p0, n); log(`${t.name} is Poisoned ${t.poison}.`, 'play'); if (t.poison > p0) narrate('cond', { t, cond: 'poisoned', n: t.poison }); }
+function poison(t, n) { if (t.life <= 0) return; const p0 = t.poison || 0; t.poison = Math.max(p0, n); log(`${t.name} is Poisoned ${t.poison}.`, 'play'); if (t.poison > p0) narrate('cond', { t, cond: 'poisoned', n: t.poison }); }
 // v1.8 USER RULE: no healing unless a spell, card or ability does it. EVERY Life gain goes through gainLife(), names its source
 // in the log and is recorded in G.heals; auditLife() (every render) flags any Life increase that did not come through here.
 function gainLife(u, n, src) {
@@ -1442,17 +1306,23 @@ async function pullToward(src, t, n, opts = {}) {
   if (moved) narrate('cond', { t, cond: 'pulled' });
   return { moved, max, path, auto: false };
 }
-function pushUnit(src, t, n, dir) {
+function pushUnit(src, t, n, dir, straight = false) {
   if (!t || t.life <= 0) return; let moved = 0;
   if (forceMoveBlocked(src, t, dir)) return;
   for (let i = 0; i < n; i++) {
     const d0 = hexDist(src, t);
     if (dir < 0 && d0 <= 1) break;
-    const opts = neighbors(t.c, t.r).filter(p => !occupied(p.c, p.r, t) && hexDist(src, p) === d0 + dir);
+    // For direct pushes choose the ray before testing walls and occupancy.
+    const candidates = straight
+      ? NB[t.r & 1].map(([dc,dr]) => ({c:t.c+dc, r:t.r+dr}))
+      : neighbors(t.c,t.r).filter(p => !occupied(p.c,p.r,t));
+    const opts = candidates.filter(p => hexDist(src,p) === d0 + dir);
     if (!opts.length) break;
     const A = cube(src.c, src.r), T = cube(t.c, t.r);
     const line = p => { const P = cube(p.c, p.r); return Math.abs((P[0] - A[0]) * (T[1] - A[1]) - (P[1] - A[1]) * (T[0] - A[0])); };
-    const p = opts.sort((a, b) => line(a) - line(b))[0]; t.c = p.c; t.r = p.r; moved++;
+    const p = opts.sort((a, b) => line(a) - line(b))[0];
+    if (straight && (!fits(t,p.c,p.r) || edgeBlocked(t.c,t.r,p.c,p.r))) break;
+    t.c = p.c; t.r = p.r; moved++;
     t.fx=t.fx.filter(f=>!f.planted);
     if(studioZone(t))break;
   }
@@ -1509,11 +1379,6 @@ function damage(t, n, o = {}) {
   if(t.side==='pc'){
     if(o.crit && has(t,'D2-BAR-ABL-02'))n=Math.max(0,n-1);
     if(n && has(t,'D2-UNI-EQP-07')&&!t.usedFight.has('vest')){t.usedFight.add('vest');n--;}
-    if(n>=t.life && hasFlag(t,'undyingRage') && (ragingCond(t)||isRaging(t)) && !t.usedFight.has('BAR-ABL-03')){
-      t.usedFight.add('BAR-ABL-03');
-      n=t.life-1;
-      log('Undying Rage • '+t.name+' stays at 1 Life.','play');
-    }
     if(n>=t.life && t.fx.some(f=>f.vigil)){n=t.life-1;t.fx=t.fx.filter(f=>!f.vigil);log('Last Vigil • '+t.name+' stays at 1 Life.','play');}
     if(!n)return 0;
   }
@@ -1587,22 +1452,11 @@ function offGuard(m, attacker) {
 }
 function fxSum(u, k) { return u.fx.reduce((a, f) => a + (typeof f[k] === 'number' ? f[k] : 0), 0); }
 function isProne(u) { return !!(u && (u.fx || []).some(f => f.prone)); }
-function hasDoubleSpeedGear(u) { return !!(u && u.side === 'pc' && !u.comp && cardsOf(u).some(id => FX[id]?.doubleSpeed)); }
-function hasSpeedBoost(u) { return !!(u && (u.fx || []).some(f => f.speedBoost)); }
-// Final Speed rule: add flat bonuses first, then each of Traveler's Boots, Dash, and Speed Boost doubles. No cap.
-function speedDoubleCount(u) {
-  let n = 0;
-  if (hasDoubleSpeedGear(u)) n++;
-  if (u && u.dashed) n++;
-  if (hasSpeedBoost(u)) n++;
-  return n;
-}
-function speedDoubledOnce(u) { return speedDoubleCount(u) > 0; }
 function flatSpeed(u) { return Math.max(0, (u.life<u.maxLife && has(u,'D2-BAR-EQP-02')?1:0)+ (u.stats?.speed || 0) + fxSum(u, 'speed')); }
 function effSpeed(u) {
   if ((u.fx || []).some(f => f.speedZero)) return 0;
   let sp = flatSpeed(u);
-  for (let i = 0; i < speedDoubleCount(u); i++) sp *= 2;
+  if (u.dashed) sp *= 2;
   if (isProne(u)) sp = Math.floor(sp / 2);
   return sp;
 }
@@ -1720,7 +1574,7 @@ function markUsed(u, key, per) { (per === 'fight' ? u.usedFight : u.usedRound).a
 // ---- engine API handed to keywords.js ----
 const E = {
   get G() { return G; }, log, pinSkipped: (t, src) => pinSkipped(t, src), weaken: (t, by, src) => weaken(t, by, src), narrate: (k, d) => narrate(k, d), roll: () => roll(C.combat.die), addFx, hide, poison, heal, adjacent, dist, engaged, isHidden, offGuard, byId,
-  liveHeroes: () => liveHeroes(), liveMonsters: () => liveMonsters(), weaponsOf, weapon: weaponOf, hasFlag, hasMod, effSpeed, isProne, applyProne, isUnshakable, speedDoubledOnce, flatSpeed,
+  liveHeroes: () => liveHeroes(), liveMonsters: () => liveMonsters(), weaponsOf, weapon: weaponOf, hasFlag, hasMod, effSpeed, isProne, applyProne, isUnshakable, flatSpeed,
   ask, evalAttack: () => evalAttack(),
   healBy, dmgNoRoll, mostHurt, push: pushUnit, pullToward, pullPathToward, helpHeroes: () => helpHeroes(), isFire: card => isFireCard(card),
   isInvisible, isConcealed, canSee, isFlying, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerLifeward, flushAfterDamage,
@@ -1757,7 +1611,7 @@ const E = {
 };
 
 // Fire hits stop Regenerate (Troll Brute / Chieftain). Searing Smite is NOT Fire (David's ruling).
-function isFireCard(card) { if (!card) return false; const id = card.id || ''; if (id === 'PAL-SPL-07') return false;
+function isFireCard(card) { if (!card) return false; const id = card.id || '';
   return /fire/i.test(card.school || '') || /\b(fire|flame|ember|burn)/i.test(card.name || ''); }
 // ---- encounter + setup ----
 function buildEncounter(nHeroes, level) {
@@ -1787,8 +1641,8 @@ function makeHero(ch, i) {
   const s = {}; Object.keys(base).forEach(k => s[k] = base[k] + b[k]);
   return baseUnit({ id: 'h' + i, side: 'pc', name: ch.name, owner: ch.owner, charId: ch.id, control: ch.control === 'npc' ? 'npc' : 'user', style: ch.style, type, level: ch.level, classCard: ch.classCard,
     cards: { equipment: [...ch.equipment], abilities: [...ch.abilities] }, picks: {...C.picks[type][ch.level],slots:C.picks[type][ch.level].slots+Number(ch.equipment.includes('L1X-001'))},
-    stats: s, life: s.life, maxLife: s.life, deck: shuffle(ch.powerups.filter(id => !REMOVED.has(id))), hand: [], discard: [], playsUsed: 0, preplays: 0, attacks: [], thrown: {}, moveLeft: 0, freeMove: 0,
-    spells: [...(ch.spells || [])].filter(id => CARD[id] && !REMOVED.has(id)), spellDown: new Set(), spellSpent: new Set(), spellFlip: {}, extraCasts: 0, freeCasts: 0, castThisTurn: false,
+    stats: s, life: s.life, maxLife: s.life, deck: shuffle(ch.powerups.filter(id => CARD[id])), hand: [], discard: [], playsUsed: 0, preplays: 0, attacks: [], thrown: {}, moveLeft: 0, freeMove: 0,
+    spells: [...(ch.spells || [])].filter(id => CARD[id]), spellDown: new Set(), spellSpent: new Set(), spellFlip: {}, extraCasts: 0, freeCasts: 0, castThisTurn: false,
     lohLeft: ch.style === 'Paladin' ? (C.classFeatures?.layOnHands === false ? 0 : 1) + modSum({ side: 'pc', cards: { equipment: ch.equipment, abilities: ch.abilities } }, 'lohUses') : 0 });
 }
 // Companion tokens (Druid Wolf, Ranger Hawk): move on their hero's turn, never in the initiative order
@@ -2217,7 +2071,7 @@ const DASHED = 'You Dashed this turn: no attack or spell (only moving and non-at
 const DASHED_CARD = 'You Dashed this turn: no attack, spell or attack power-up.';
 // Dash rule (user, 2026-10-17): after a Dash no attack, spell or anything that makes/replaces an attack. Other power-ups are fine.
 const DASH_ATTACK_OPS = /"(attackMode|extraAttack|extraCast|castFree|useAction|attack|charge)"/;
-const dashBlocksCard = id => { const fx = FX[id] || {}; return DASH_ATTACK_OPS.test(JSON.stringify(fx.do || [])) || DASH_ATTACK_OPS.test(JSON.stringify(fx.activate?.do || [])) || !!fx.activate?.usesAction; };
+const dashBlocksCard = id => { const fx = FX[id] || {}; return id === "WAR-PWR-16" || DASH_ATTACK_OPS.test(JSON.stringify(fx.do || [])) || DASH_ATTACK_OPS.test(JSON.stringify(fx.activate?.do || [])) || !!fx.activate?.usesAction; };
 // v1.6: why a unit can't move right now (null = it can). Shown in the dock, on the token and as a toast.
 function moveBlockReason(u) {
   if (!G || G.phase !== 'battle' || G.over || !u) return null;
@@ -2263,19 +2117,6 @@ function tryMove(u, to) {
   if (u.side === 'npc' && G.phase === 'battle' && u.life > 0) { G.busy = true; monsterMoved(u, prev).finally(() => { G.busy = false; if (!checkEnd()) renderTable(); }); }
   return null;
 }
-function offerChargeAttack(u) {
-  if (!u || u.side !== 'pc') return;
-  const cf = (u.fx || []).find(f => (f.charge || f.charge114) && !(f.charge || f.charge114).done);
-  if (!cf) return;
-  const o = cf.charge || cf.charge114;
-  const moved = hexDist({ c: o.c, r: o.r }, u);
-  const tgt = moved >= 2 && liveMonsters().find(m => adjacent(m, u) && hexDist({ c: o.c, r: o.r }, m) - hexDist(u, m) >= 2);
-  if (tgt) {
-    o.done = true;
-    u.attacks.unshift({ uid: uid(), kind: 'extra', label: `Charge vs ${tgt.name} (+1 Attack)`, fixed: tgt.id, mode: { kind: 'melee', atk: 1, label: 'Charge' } });
-    log(`${u.name} Charges ${moved} spaces into ${tgt.name}: extra melee attack with +1 Attack.`, 'play');
-  }
-}
 function afterMove(u, from) {
   if(from && hexDist(u,from)>0){
     u.steps=(u.steps||0)+hexDist(u,from);
@@ -2283,7 +2124,6 @@ function afterMove(u, from) {
   }
   maybeEntangleEnter(u, from);
   if (C.v114) releaseGrabs();
-  offerChargeAttack(u);
   if (u.side !== 'pc') return;
   Object.keys(u.thrown).forEach(w => {
     const all = thrownAt(u, w), keep = all.filter(pos => hexDist(u, pos) > (C.v114 ? 0 : 1)), got = all.length - keep.length;   // v1.14 §19 QTY: enter the space to get it back
@@ -2408,6 +2248,7 @@ function pickBestTarget(h, A) {
 }
 function targetParts(h, A, parts) {
   const t = A.target && byId(A.target); if (!t) return parts;
+  if(t.fx.some(f=>f.guiding))parts.push(['Guiding Light',1]);
   if (h.markId && h.markId === t.id && hasMod(h, 'markAtk')) parts.push(["Hunter's Eye (Marked)", modSum(h, 'markAtk')]);
   if (liveComps().some(c => c.comp === 'hawk' && adjacent(c, t))) parts.push(['Hawk (next to it)', 1]);
   if (!isCompWpn(A.weapon) && hasFlag(h, 'trackingArrows') && (h.trackedIds || []).includes(t.id)) parts.push(['Tracking Arrows', 1]);   // v1.19 RNG-EQP-11
@@ -2466,7 +2307,6 @@ function isThrownWeapon(w, A) {
 }
 function critMin(h, A, t) {
   let c = 6;
-  if (heroWeaponAttack(A) && hasFlag(h,'weaponCrit')) c=5;
   if (hasMod(h, 'critMin')) c = Math.min(c, ...cardsOf(h).map(id => FX[id]?.mods?.critMin || 6));
   t.fx.forEach(f => { if (f.markedBy === h.id) c = Math.min(c, f.markMin); });
   if (A.kind === 'ranged' && h.quarry === t.id && hasFlag(h, 'quarry')) c = Math.min(c, 5);
@@ -2539,9 +2379,6 @@ function condOK(tr, A) {
 // once-per-round bonus Damage from Marks, Oath of Vengeance, Crusader's Mantle (used up in finishAttack)
 function bonusHits(h, A, t) {
   const out = [];
-  if (hasFlag(h,'might') && !h.usedRound.has('SHF-EQP-02') && !A.spell &&
-      (A.kind==='melee' || isThrownWeapon(A.weapon && weaponOf(A.weapon),A)))
-    out.push({key:'SHF-EQP-02',label:'Gauntlets of Might',dmg:1});
   if (h.markId === t.id && !h.usedRound.has('mark')) out.push({ key: 'mark', label: "Hunter's Mark", dmg: 1 });
   if (A.kind === 'melee' && hasFlag(h, 'vengeance') && (t.hurtTick || 0) > (h.sinceTick || 0) && !h.usedRound.has('vengeance')) out.push({ key: 'vengeance', label: 'Oath of Vengeance', dmg: 1 });
   if (A.kind === 'melee' && !h.usedRound.has('mantle') && G.heroes.some(p => p.life > 0 && p.fx.some(f => f.mantle) && dist(p, h) <= 2)) out.push({ key: 'mantle', label: "Crusader's Mantle", dmg: 1 });
@@ -2588,6 +2425,8 @@ async function finishAttack(applyIt) {
   const life0 = t ? t.life : 0, wName = A.weapon && !isCompWpn(A.weapon) ? CARD[A.weapon.split('|')[0]]?.name : A.spell ? m.label : isCompWpn(A.weapon) ? 'bite' : A.kind === 'ranged' ? 'shot' : 'blade';
   if (!(A.hit && applyIt) && t) missPuff(t);
   HOLD.n++;
+  // Spend the prior mark before this hit can create a new one.
+  if (t) t.fx=t.fx.filter(f=>!f.guiding);
   if (A.hit && applyIt) {
     if (A.deadeye) h.usedRound.add('deadeye');
     if (t && !isCompWpn(A.weapon) && hasFlag(h, 'trackingArrows') && !(h.trackedIds || (h.trackedIds = [])).includes(t.id)) { h.trackedIds.push(t.id); log(`Tracking Arrows: ${h.name}'s attacks against ${t.name} get +1 Attack for the rest of the battle.`, 'play'); }
@@ -2603,8 +2442,6 @@ async function finishAttack(applyIt) {
     if (wh?.healOnD6 && A.face >= wh.healOnD6) { const ht = mostHurt([h, ...liveHeroes().filter(u => adjacent(u, h))]); if (ht) heal(ht, 1, `${CARD[A.weapon].name} (${h.name}'s weapon, d6 ${A.face})`); }
     if (t.life === 0 && h.markId === t.id) { h.markId = null; if (hasMod(h, 'slayerMark')) { const nx = liveMonsters().filter(mm => dist(mm, h) <= 5); if (nx.length) { const n2 = await asHero(h, () => E.pickUnit(`${h.name}: Slayer's Mark — move the Mark`, nx)); if (n2) markEnemy(h, n2); } } }
     h.fx = h.fx.filter(f => f.until !== 'nextHit');
-    // Q98: L3 Ability Cleave (WAR-ABL-10) is removed. L1 Power-Up Cleave (FTR-PWR-07) is offered on a melee kill.
-    if (A.hit && A.kind === 'melee' && t.life === 0) await offerCleavePowerUp(h, t);
   }
   // thrown weapons land in the target's space
   const wid = A.weapon ? A.weapon.split('|')[0] : '';
@@ -2626,14 +2463,10 @@ async function finishAttack(applyIt) {
     if(A.hit||f.encore||!bard||!has(bard,'D2-BRD-ABL-02'))return false;
     f.encore=true;f.until='endRound';return true;
   });
-  t.fx=t.fx.filter(f=>!f.guiding);
   h.fx=h.fx.filter(f=>!(f.song || (f.hawkEye && wid && A.kind==='ranged' && !A.spell) ||
     (f.trail===t.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell) ||
     (A.hit && applyIt && ((f.smiteNext && A.kind==='melee') || (f.hunt && wid && !A.spell && h.quarry===t.id)))));
 
-  h.fx=h.fx.filter(f=>!f.rhythm && !(f.priest && heroWeaponAttack(A)));
-  if(!A.hit && heroWeaponAttack(A) && studioRound(h,'SHF-ABL-02'))
-    studioBuff(h,h,'SHF-ABL-02',{rhythm:true},'endTurn');
   if(wid==='D2-ARC-EQP-02')h.crossbowUsed=true;
   if(!A.hit && wid && A.kind==='ranged' && !A.spell && studioRound(h,'D2-ARC-ABL-03'))
     await studioMove(h,1,'Quick Draw');
@@ -2674,9 +2507,6 @@ function puTiming(id) {
   return 'anytime';
 }
 const isReactPU = id => { const w = FX[id]?.when || ''; return w.startsWith('react') || w === 'initiative'; };
-function heroWeaponAttack(A) {
-  return !!(A?.weapon && !A.spell && !isCompWpn(A.weapon) && !A.tok?.mode?.noWeaponBonus);
-}
 function rangedWeaponAttack(A) {
   return !!(A?.weapon && !A.spell && !isCompWpn(A.weapon) && A.kind === 'ranged');
 }
@@ -2853,7 +2683,7 @@ function studioRound(h,id) {
   if(!has(h,id)||h.usedRound.has(id))return false;
   h.usedRound.add(id);return true;
 }
-const studioPowers=new Set(['WAR-PWR-10','WAR-PWR-21','WAR-PWR-16','WAR-PWR-07','DRU-PWR-14','FTR-PWR-05','D2-DRU-PWR-04','D2-DRU-PWR-05','D2-WIZ-PWR-05','D2-UNI-PWR-11','D2-UNI-PWR-12','D2-BAR-PWR-04','D2-ARC-PWR-05','D2-BRD-PWR-03','D2-BRD-PWR-04','D2-PAL-PWR-04','D2-CLR-PWR-01','D2-CLR-PWR-02','D2-CLR-PWR-03','D2-RNG-PWR-01','D2-RNG-PWR-02','D2-RNG-PWR-03','D2-RNG-PWR-04','D2-RNG-PWR-05','FTR-PWR-04','ARC-PWR-06','FTR-PWR-09','FTR-PWR-10','ARC-PWR-01',
+const studioPowers=new Set(['WAR-PWR-16','WAR-PWR-07','DRU-PWR-14','FTR-PWR-05','D2-DRU-PWR-04','D2-DRU-PWR-05','D2-WIZ-PWR-05','D2-UNI-PWR-11','D2-UNI-PWR-12','D2-BAR-PWR-04','D2-ARC-PWR-05','D2-BRD-PWR-03','D2-BRD-PWR-04','D2-PAL-PWR-04','D2-CLR-PWR-01','D2-CLR-PWR-02','D2-CLR-PWR-03','D2-RNG-PWR-01','D2-RNG-PWR-02','D2-RNG-PWR-03','D2-RNG-PWR-04','D2-RNG-PWR-05','FTR-PWR-04','ARC-PWR-06','FTR-PWR-09','FTR-PWR-10','ARC-PWR-01',
 'L1X-015','L1X-016','L1X-017','L1X-018','L1X-020','L1X-021','L1X-023','L1X-024','L1X-025','L1X-026',
   'D2-UNI-PWR-07','D2-UNI-PWR-09','D2-UNI-PWR-10','D2-BAR-PWR-05','D2-ARC-PWR-03','D2-ARC-PWR-04','D2-ASN-PWR-04','D2-PAL-PWR-01','D2-PAL-PWR-02']);
 // Resolve one card move separately from normal movement and free movement.
@@ -2880,7 +2710,6 @@ function powerTargets(h,id,A){
   switch(id){
     case 'WAR-PWR-16':return nearbyFoes(h,5).filter(t => powerCells(h,id,t).length);
     case 'WAR-PWR-07':return grabbable(h).filter(t => canSee(h,t));
-    case 'WAR-PWR-10':return nearbyFoes(h).filter(t=>!t.fx.some(f=>f.immovable||f.grabbedBy===h.id) && !npcHas(t,'unstoppable'));
     case 'FTR-PWR-05':return nearbyFoes(h,3);
     case 'D2-UNI-PWR-12':return nearbyAllies(h);
     case 'D2-CLR-PWR-01':return helpHeroes().filter(t=>t!==h && t.life<t.maxLife && dist(h,t)<=4);
@@ -2903,33 +2732,9 @@ function swapPlaces(x,y){
   const a={c:x.c,r:x.r},b={c:y.c,r:y.r};
   Object.assign(x,b);Object.assign(y,a);afterMove(x,a);afterMove(y,b);
 }
-// Heavy Lift follows a single cube direction. A blocked lane cannot bend around an obstacle.
-function heavyLift(h,t,n) {
-  if(forceMoveBlocked(h,t,1))return;
-  const origin=cube(h.c,h.r), start=cube(t.c,t.r);
-  const alignment=dir=>dir.reduce((sum,v,i)=>sum+v*(start[i]-origin[i]),0);
-  const dir=NB[0].map(([c,r])=>cube(c,r)).sort((a,b)=>alignment(b)-alignment(a))[0];
-  for(let step=1;step<=n;step++){
-    const r=start[2]+step*dir[2], c=start[0]+step*dir[0]+(r-(r&1))/2;
-    const blocked=edgeBlocked(t.c,t.r,c,r);
-    if(blocked || !fits(t,c,r)){
-      if(blocked || footprint(t,{c,r}).some(p=>isWall(p.c,p.r)||occupied(p.c,p.r,t)))
-        dmgNoRoll(t,1,'Heavy Lift collision');
-      break;
-    }
-    t.c=c;t.r=r;
-    if(studioZone(t))break;
-  }
-  releaseGrabs();
-}
-async function studioPower(h,id,A,t,steps){
+async function studioPower(h,id,A,t){
   const label=CARD[id].name;
   switch(id){
-    case 'WAR-PWR-10':heavyLift(h,t,steps);break;
-    case 'WAR-PWR-21':
-      for(const ally of [h,...nearbyAllies(h)])
-        addFx(ally,{tough:1,immovable:ally===h},'ownerNextTurn',h,label);
-      break;
     case 'DRU-PWR-14':break; // Movement already resolved.
     case 'WAR-PWR-07':studioBuff(h,t,id,{speedZero:true,held:true,grabbedBy:h.id});break;
     case 'WAR-PWR-16':
@@ -3029,9 +2834,7 @@ function studioAttack(h,A,parts,wid){
   if(wid==='D2-CLR-EQP-01' && woundedNear(h))parts.push(['Temple Mace',1]);
   if(wid==='D2-PAL-EQP-03' && h.steps>=2)parts.push(['Cavalry Lance',1]);
   if(has(h,'D2-PAL-ABL-03') && h.steps>=3 && !h.mountUsed && A.kind==='melee')parts.push(['Mount',1]);
-  if(t?.fx.some(f=>f.guiding))parts.push(['Guiding Light',1]);
   for(const f of h.fx){
-    if(f.rhythm || (f.priest && heroWeaponAttack(A))) parts.push([f.label,1]);
     if(f.inspired)parts.push(['Inspiration',1]);
     if(f.huntTarget && f.huntTarget===t?.id)parts.push(['Call the Hunt',1]);
     if(f.song || (f.trail && f.trail===t?.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell))parts.push([f.label,1]);
@@ -3050,7 +2853,7 @@ async function studioHit(h,A,t,dealt){
   if(w && !A.spell && studioRound(h,'L1X-011'))studioBuff(h,h,'L1X-011',{weave:true},'ownerEndNextTurn');
   for(const hit of A.studioHits||[]){
     if(hit.id==='D2-ARC-PWR-03')studioBuff(h,t,hit.id,{speedZero:true},'bearerEndNextTurn');
-    else dmgNoRoll(byId(hit.target),1,CARD[hit.id].name);
+    else if ((hit.id!=='L1X-024'||dealt>0) && others().includes(byId(hit.target))) dmgNoRoll(byId(hit.target),1,CARD[hit.id].name);
   }
   if(id==='L1X-027'){
     const target=await E.pickUnit('Storm Fork',others(),h);
@@ -3074,9 +2877,8 @@ async function studioHit(h,A,t,dealt){
   if(t.life<=0)return;
   if(id==='D2-CLR-SPL-03')studioBuff(h,t,id,{guiding:true},'fight');
   if(id==='L1X-028')studioBuff(h,t,id,{speed:-2},'bearerEndNextTurn');
-  if(id==='L1X-033')pushUnit(h,t,2,1);
-  if(w==='BAR-EQP-02' && (ragingCond(h)||isRaging(h)))pushUnit(h,t,1,1);
-  if(id==='L1X-039'||w==='D2-BAR-EQP-03')pushUnit(h,t,1,1);
+  if(id==='L1X-033'||id==='L1X-039')pushUnit(h,t,id==='L1X-033'?2:1,1,true);
+  else if(w==='D2-BAR-EQP-03')pushUnit(h,t,1,1);
   if(w==='D2-DRU-EQP-02')pushUnit(h,t,1,-1);
   if(w==='D2-WAR-EQP-03' && await askAs(h,()=>ask('War Hammer','Push '+esc(t.name)+' 1 hex?',[{label:'Push',value:true},{label:'Pass',value:false}])))pushUnit(h,t,1,1);
   if(id==='DRU-SPL-01')pushUnit(h,t,3,-1);
@@ -3130,8 +2932,8 @@ function playOptions(h, id) {
   if(['L1X-015','D2-UNI-PWR-10'].includes(id))label='Reroll and keep the new result';
   if(id==='D2-UNI-PWR-10' && A?.hit)w='Only after a miss.';
   if(id==='D2-ASN-PWR-05' && A?.target && byId(A.target).life>2)w='Target must have 2 Life or less.';
-  if(id==='L1X-022' && (!A?.weapon||A.spell))w='Needs a weapon hit.';
-  if(id==='L1X-024' && (!A?.spell||!A.dmg||A.tok.mode?.area||A.tok.mode?.line))w='Needs a damaging single-target Spell Attack.';
+  if(id==='L1X-022' && (!A?.weapon||A.spell||isCompWpn(A.weapon)))w='Needs a weapon hit.';
+  if(id==='L1X-024' && (!A?.spell||!A.dmg||A.tok.mode?.multipleTargets||A.tok.mode?.distinct||A.tok.mode?.count>1))w='Needs a damaging single-target Spell Attack.';
   if(['D2-ARC-PWR-03','D2-ARC-PWR-04'].includes(id) && (!A?.weapon||A.spell||A.kind!=='ranged'))w='Needs a ranged weapon hit.';
   if(id==='L1X-020' && (!h.castThisTurn||!h.deck.length))w='Cast first and have a card to draw.';
   if(id==='L1X-018' && h.surge)w='Arcane Surge is already active.';
@@ -3150,12 +2952,6 @@ async function playCard(h, id) {
   const candidates=powerTargets(h,id,G.atk);
   const selected=candidates && await E.pickUnit(c.name,candidates,h);
   if(candidates && !selected)return;
-  let steps=2;
-  if(id==='WAR-PWR-10' && humanPicks(h)){
-    steps=await askAs(h,()=>ask(c.name,'Push how far?',[
-      {label:'2 hexes',value:2},{label:'1 hex',value:1},{label:'Cancel',value:0}]));
-    if(!steps)return;
-  }
   const moving = id==='WAR-PWR-16' || id==='DRU-PWR-14';
   const dest = moving && await pickPowerCell(h,id,selected);
   if (moving && !dest) return;
@@ -3170,7 +2966,7 @@ async function playCard(h, id) {
     afterMove(h,from);
     log(c.name+' • '+h.name+' moves '+dist(from,h)+' spaces.','play');
   }
-  if(studioPowers.has(id))await studioPower(h,id,A,selected,steps);
+  if(studioPowers.has(id))await studioPower(h,id,A,selected);
   else if (fx.when === 'onHit' || fx.when === 'onCrit') {
     A.played.push(c.name); A.locked = true;
     for (const op of fx.do || []) { if (['hitDmg', 'chooseOne', 'attackMode', 'thisAttack'].includes(op[0])) await KW.run(E, x, op); else A.onHitOps.push([c, op]); }
@@ -3257,13 +3053,6 @@ async function useActivation(h, id) {
     }
     renderTable();return;
   }
-  if(id==='CLR-ABL-02'){
-    if(current()!==h || G.phase!=='battle' || G.over || G.atk?.d6!=null || !activations(h,'turn').includes(id))return;
-    markUsed(h,id+':act','fight');
-    for(const t of helpHeroes().filter(x=>dist(h,x)<=2 && x.life<x.maxLife))
-      await studioHeal(h,t,1,id,false);
-    renderTable();return;
-  }
   if (id === FLUTE_ID) return useSilverFlute(h);
   const a = FX[id].activate;
   if(['L1X-007','D2-UNI-EQP-12'].includes(id)){
@@ -3283,7 +3072,6 @@ async function useActivation(h, id) {
 function activations(h, phase) {
   return h.cards.equipment.concat(h.cards.abilities).filter(id => {
     const a = FX[id]?.activate; if (!a || a.phase !== phase) return false;
-    if(id==='CLR-ABL-02' && (h.life<=0 || !helpHeroes().some(x=>dist(h,x)<=2 && x.life<x.maxLife)))return false;
     if(id==='D2-BRD-ABL-03')return !h.danceUsed && h.steps>0 && hasAlly(h);
     if(id==='D2-UNI-ABL-03'&&!isProne(h))return false;
     if (id === FLUTE_ID) return !fluteOnCooldown(h);
@@ -3632,7 +3420,7 @@ async function castSpell(h, id, opts = {}) {
   else if (area) await resolveAreaSave(h, id, area);
   else if (sp.kind === 'manual') log(`${c.name} is a text-only card (v0.3): apply its text by hand.`, 'sys');
   else if (sp.kind === 'attack') {
-    const mode = { surge, fixedDmg:id==='L1X-041'?1:undefined, label: c.name, card: c.id, spell: !sp.weaponAttack, kind: sp.melee ? 'melee' : 'ranged', range: sp.range, atk: sp.atk, dmg: sp.dmg, noDamage: !!sp.noDamage, onHit: sp.onHit, after: sp.after, school: c.school, add: true, multi: sp.weaponAttack };
+    const mode = { surge, multipleTargets:!!(sp.area || sp.line || id==='L1X-027'), fixedDmg:id==='L1X-041'?1:undefined, label: c.name, card: c.id, spell: !sp.weaponAttack, kind: sp.melee ? 'melee' : 'ranged', range: sp.range, atk: sp.atk, dmg: sp.dmg, noDamage: !!sp.noDamage, onHit: sp.onHit, after: sp.after, school: c.school, add: true, multi: sp.weaponAttack };
     let fixed = null;
     if (sp.area) { const ctr = await pick(inR(sp.range), 'centre on which enemy?'); if (ctr) fixed = liveMonsters().filter(m => hexDist(m, ctr) <= sp.area); }
     else if (sp.line) { const dir = await pick(inR(sp.range), 'aim the line at which enemy?'); if (dir) { const line = hexLine(h, dir, sp.line); fixed = liveMonsters().filter(m => line.some(p => p.c === m.c && p.r === m.r)); } }
@@ -3711,8 +3499,6 @@ async function castSpell(h, id, opts = {}) {
   }
   else if (sp.kind === 'shape') { addFx(h, { tough: 2, bear: true }, 'fight', h, 'Bear form'); log(`${h.name} becomes a Bear: +2 Toughness, Touch Attack +1 Damage, no spells.`, 'play'); }
   h.surge=false;h.widen=null;
-  if(current()===h && studioRound(h,'SHH-ABL-01'))
-    studioBuff(h,h,'SHH-ABL-01',{priest:true},'endTurn');
   if(has(h,'L1X-005'))studioBuff(h,h,'L1X-005',{rune:true},'ownerEndNextTurn');
   if(has(h,'L1X-009') && !h.usedFight.has('reservoir') && h.spellDown.has(id) && !h.spellSpent.has(id) &&
     await askAs(h,()=>ask('Arcane Reservoir','Ready '+esc(c.name)+' now? Once per battle.',[{label:'Ready',value:true},{label:'Save it',value:false}]))){
@@ -3998,16 +3784,6 @@ async function offerReaction(h, when, title, body, ctx = {}) {
     if (yes) { spendReaction(h, CARD[id].name); return id; }
   }
   return null;
-}
-async function offerCleavePowerUp(h, t) {
-  if (!h || !t || !(h.hand || []).includes('FTR-PWR-07') || !canPlay(h)) return null;
-  if (!liveMonsters().some(mm => mm !== t && adjacent(h, mm))) return null;
-  const yes = await askAs(h, () => ask('Cleave?', `${cardImg('FTR-PWR-07', 'small')}<p>${esc(h.name)} defeated ${esc(t.name)}. Play <b>Cleave</b> to attack a different adjacent enemy?</p>`, [{ label: 'Play Cleave', value: true, cls: 'primary' }, { label: 'No', value: false }]));
-  if (!yes) return null;
-  discardPowerUp(h, 'FTR-PWR-07'); h.playsUsed++;
-  log(`${h.name} plays Cleave.`, 'play');
-  await KW.run(E, { h, t, card: CARD['FTR-PWR-07'] }, ['cleavePu114']);
-  return 'FTR-PWR-07';
 }
 // An Opening (ASN-PWR-04): resolve a normal melee attack against the attacker. Does not consume the hero's normal attack token or end the monster's turn.
 async function resolveAnOpening(h, m, opt = {}) {
@@ -4910,7 +4686,6 @@ async function autoHeroTurn(h) {
     // 0) free heals: Lay on Hands, potions / poultices when hurt
     if (h.style === 'Paladin' && h.lohLeft > 0) { const t = mostHurt([h, ...helpHeroes().filter(u => adjacent(u, h))]); if (t && t.maxLife - t.life >= 2) await layOnHands(h); }
     for (const id of activations(h, 'turn')) { const a = FX[id].activate; if (a.usesAction || a.do.some(o => o[0] === 'attackMode')) continue;
-      if (id==='CLR-ABL-02' && helpHeroes().some(x=>x.life<=2 && x.life<x.maxLife && dist(h,x)<=2))await useActivation(h,id);
       if (a.do.some(o => /heal/i.test(o[0]) || (o[0] === 'pickAlly')) && h.maxLife - h.life >= 2) await useActivation(h, id); }
     // Resolve urgent aid before combat movement can take the healer out of range.
     const aid = h.spells.length && aiPickSpell(h);
@@ -5474,8 +5249,6 @@ function actionDock() {
 // =====================================================================
 // v1.13.2 / v1.15.2 GAME SCREEN: map top-left, Character area + Game Log on the right (Initiative list removed), card tray at the bottom
 // =====================================================================
-const LEGACYUI = () => { try { return ['1', '2'].includes(localStorage.getItem('adventuresInc.legacyPool')); } catch (_) { return false; } };   // test-only: '2' = the v1.11.1 step creator on the v0.3 pools, '1' = also the pre-v0.3 Style decks
-const LEGACYPOOL = () => { try { return localStorage.getItem('adventuresInc.legacyPool') === '1'; } catch (_) { return false; } };   // test-only (older regression tests): creator picks from the pre-v0.3 Style decks
 const AUTOARM = () => { try { return localStorage.getItem('adventuresInc.autoArm') === '1'; } catch (_) { return false; } };   // test-only: skip "select a card, then Attack"
 const CMD = { on: false };
 UI.sel = {}; UI.armed = {}; UI.dmPop = null; UI.fullLog = false;
@@ -6096,16 +5869,14 @@ endBearForm = mpWrap('endBearForm', endBearForm); renameHero = mpWrap('renameHer
   const mp_ = missPuff; missPuff = u => { fx('miss', [u?.id]); return mp_(u); };
   const pw = playWalk; playWalk = m => { const pts = WALK[m.id]; if (pts && pts.length > 1) fx('walk', [m.id, pts]); return pw(m); }; }
 { const pu = pushUndo; pushUndo = (label, force) => { if (MP.remote) { MP.lastLabel = typeof label === 'string' ? label : ''; return false; } const ok = pu(label, force); if (ok && G) G.seq = (G.seq || 0) + 1; return ok; }; }
-window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], migrateV03, V03_MIGRATED: () => V03_MIGRATED, levelBase, t: { occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
-    setGrid, poison, heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
+window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
+    heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
     damage: (t, n, o) => damage(t, n, o), mitigateHit: (t, n, o, apply) => mitigateHit(t, n, o, apply), evalAttack: () => evalAttack(), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
-    nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, speedDoubledOnce, speedDoubleCount, flatSpeed, hasDoubleSpeedGear, hasSpeedBoost, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },
+    nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, flatSpeed, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },
   get G() { return G; }, UNDO, UI, VIEW, viewer: () => viewer(), setView: v => setView(v), isMine: (v, u) => isMine(v, u), openGallery, openHeroCategory: (h, c, s) => openHeroCategory(h, c, s), openNpcCategory: s => openNpcCategory(s), capRange, applyRangeRule, npcScaleAtk: m => npcScaleAtk(m), partyLevelG: () => partyLevelG(), ANIM, HURT, autoMonsterTurn: m => autoMonsterTurn(m), narrate: (k, d) => narrate(k, d), applySettings, openSettings, paceMs, npcModes: m => npcModes(m), npcModeFor: (m, h, k) => npcModeFor(m, h, k), monsterAttack: (m, h, k) => monsterAttack(m, h, k), moveBlockReason: u => moveBlockReason(u), dashBlock: h => dashBlock(h), FX, CARD, store, MON, creatureToken, current: () => G && current(), hexPx, hexDist, reachable: (u, n) => reachable(u, n), tryMove: (u, h) => tryMove(u, h), byId, renderTable: () => renderTable(), syncLife: () => syncLife() };
 
 applyRangeRule();
 applySettings();
-const V03_MIGRATED = migrateV03();
-const V112_MIGRATED = migrateV112();   // v1.12: every saved character gets a level-by-level build (cards unchanged)
+const V112_MIGRATED = migrateV112();
 if (MP.boot && MP.boot()) { /* online table: net.js shows the join screen or reconnects */ } else if (store.current && store.players.includes(store.current)) showLobby(); else showStart();
-if (V03_MIGRATED.length) setTimeout(() => toast(`Updated ${V03_MIGRATED.length} saved character${V03_MIGRATED.length > 1 ? 's' : ''} to the v0.3 decks (cut cards swapped; see Edit).`), 300);
 })();

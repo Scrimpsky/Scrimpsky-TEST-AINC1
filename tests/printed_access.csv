@@ -43,7 +43,6 @@ FTR-PWR-03,powerups,Fighter / Hybrid,1
 FTR-PWR-09,powerups,Fighter,1
 FTR-PWR-10,powerups,Fighter / Hybrid,1
 WAR-PWR-15,powerups,Warrior / Hybrid,1
-D2-SET-EQP-01,equipment,Warrior / Paladin / Cleric,2
 L1X-001,equipment,Universal,1
 L1X-002,equipment,Universal,1
 L1X-007,abilities,Universal,1
@@ -65,7 +64,6 @@ WAR-PWR-07,powerups,Barbarian,1
 D2-BAR-PWR-03,powerups,Barbarian,1
 D2-BAR-PWR-04,powerups,Barbarian,1
 D2-BAR-PWR-05,powerups,Barbarian,1
-D2-SET-EQP-02,equipment,Barbarian / Ranger / Archer / Assassin,2
 ARC-EQP-01,equipment,Archer / Hybrid,1
 D2-ARC-EQP-02,equipment,Archer,1
 WAR-EQP-15,equipment,Fighter,1
@@ -115,7 +113,6 @@ WIZ-SPL-01,spells,Wizard,1
 WIZ-SPL-02,spells,Wizard,1
 D2-WIZ-SPL-03,spells,Wizard,1
 WIZ-SPL-07,spells,Caster / Hybrid,1
-D2-SET-EQP-03,equipment,Wizard / Druid / Bard,2
 L1X-003,equipment,Caster,1
 L1X-004,equipment,Caster,1
 L1X-009,abilities,Caster,1

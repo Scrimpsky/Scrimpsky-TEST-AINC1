@@ -44,7 +44,7 @@ with sync_playwright() as p:
  assert ev("window.at=T.newAttack(h);!T.targetCheck(h,at,m)")
  assert ev("g.groups[at.tok.group].push(m.id);!!T.targetCheck(h,at,m)")
  # Same IDs work in older saves. The gallery and table must share the same face.
- assert ev("""STUDIO_CARDS.length===218 && STUDIO_CARDS.every(([code,id])=>
+ assert ev("""STUDIO_CARDS.length===215 && STUDIO_CARDS.every(([code,id])=>
    CREATOR_POOLS.cards.some(row=>row.id===id) && A.CARD[id].studio===code &&
    A.CARD[id].img.split('?')[0]===STUDIO_FACES[id] && A.CARD[id].imgFull===A.CARD[id].img)""")
  assert ev("""CREATOR_POOLS.cards.filter(r=>r.level===1).every(r=>STUDIO_FACES[r.id])""")

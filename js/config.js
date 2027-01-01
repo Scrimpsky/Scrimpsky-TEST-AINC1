@@ -76,7 +76,6 @@ window.CONFIG = {
   // Q100 FINAL (user 2026-11-29): Buckler Riposte and Glaive count as the reaction.
   reaction: { onePerHeroUntilOwnTurn: true, equipmentUsesReaction: true, equipmentUsesReactionFinal: true },
 
-  // Q95–Q97, Q99, Q100 decided (user 2026-11-29). Q98: L3 Ability Cleave (WAR-ABL-10) is removed; L1 Power-Up Cleave (FTR-PWR-07) stays.
   openQuestions: {
     thrownQtyUnlimited: true,        // Q95 DECIDED: thrown weapons are unlimited; no QTY tracking. Hand Axe no longer displays QTY-3 (v1.16.1).
     reactionIgnoresToughCap: true,   // Q96 DECIDED: Shield Up and Brace may go over the L1 +2 always-on Toughness cap
@@ -113,7 +112,7 @@ window.CONFIG = {
   // from the user's answers in Adventure_Inc_Maps.xlsx, e.g. 'MAP-CITY-04': { hexRadius: 30 }.
   mapGrids: {},
   // v1.11.1 (user rule, note 6): Power-up timings are read from each card's text (app.js puTiming); list a card here only to override the reading.
-  puTiming: { 'BRD-PWR-02': 'anytime' },   // Inspire Valor: another hero attacks; doesn't use your action
+  puTiming: { 'WAR-PWR-15': 'before' },
 
   enforceMoveAndRange: true,          // the "Free move" toggle on the table turns this off (override)
   moveAwayFromAdjacent: 'free',       // OPEN placeholder (Malcom): moving away from an adjacent enemy is a free move
@@ -291,10 +290,7 @@ window.CONFIG = {
   // each creature in it (allies too; never the caster, never Down heroes) rolls 1d6 + Resilience vs DC = dcBase + caster Skill.
   // Meet or beat = half Damage rounded down (can be 0; the minimum-1 rule is only for hits); fail = full Damage + the effect.
   areaSpells: { enabled: true, minSpellLevel: 2, dcBase: 3, saveDie: 6, successFraction: 0.5, hitsAllies: true, provisional: true,
-    // which spell cards use the save system (Level 2+ area spells in the decks)
-    // v1.10.2: the Wizard L2/L3 spells (USER-APPROVED 2026-10-21): Fireball II, Lightning Bolt, Frost Nova II, Chain Lightning II, Ice Storm.
-    // WIZ-SPL-14L = the OLD Fireball, cast only by the Fire Scroll (scroll upgrade still OPEN), unchanged from v1.10.1.
-    cards: ['WIZ-SPL-14', 'WIZ-SPL-21', 'WIZ-SPL-15', 'WIZ-SPL-18', 'WIZ-SPL-23', 'WIZ-SPL-14L', 'DRU-SPL-20', 'DRU-SPL-19', 'RNG-SPL-09', 'RNG-SPL-10'] },
+    cards: [] },
   // USER-APPROVED rule (user, 2026-10-17 playtest): Double move / Dash. Before attacking, a hero may give up
   // its attack to move up to 2 x Speed this turn. After a Dash it can ONLY move: no attack, spell, power-up or
   // item activation. Speed 0 still applies (2 x 0 = 0). NPC heroes Dash when no enemy is reachable.
@@ -323,3 +319,30 @@ window.CONFIG = {
   },
   maxHeroes: 6, // v1.11 user rule (2026-10-27): the Staging Area holds up to 6 characters
 };
+// Current combat and class settings.
+Object.assign(window.CONFIG,{
+  "styles": {"Fighter":["Warrior","Archer","Assassin","Barbarian"],"Caster":["Wizard","Druid","Bard"],"Hybrid":["Paladin","Ranger","Cleric"]},
+  "picks": {"Fighter":{"1":{"equipment":2,"abilities":2,"spells":0,"deck":10,"slots":3,"draw":2,"play":2},"2":{"equipment":3,"abilities":4,"spells":0,"deck":10,"slots":4,"draw":3,"play":3},"3":{"equipment":4,"abilities":5,"spells":0,"deck":10,"slots":5,"draw":4,"play":4}},"Caster":{"1":{"equipment":2,"abilities":2,"spells":3,"deck":10,"slots":2,"draw":1,"play":1},"2":{"equipment":3,"abilities":3,"spells":4,"deck":10,"slots":3,"draw":2,"play":2},"3":{"equipment":4,"abilities":4,"spells":5,"deck":10,"slots":4,"draw":3,"play":3}},"Hybrid":{"1":{"equipment":2,"abilities":2,"spells":2,"deck":10,"slots":2,"draw":1,"play":1},"2":{"equipment":3,"abilities":3,"spells":3,"deck":10,"slots":3,"draw":2,"play":2},"3":{"equipment":4,"abilities":4,"spells":4,"deck":10,"slots":4,"draw":3,"play":3}}},
+  "creatureTokens": {"Goblin":{"tag":"GB","color":"#5f7d2a"},"Hob-Goblin":{"tag":"HG","color":"#8a4b1c"},"Goblin Mage":{"tag":"GM","color":"#5a3d8a"},"Woodlan Creature":{"tag":"WC","color":"#2f6b4a"},"Beast":{"tag":"BE","color":"#7a5a2e"},"Bandit":{"tag":"BA","color":"#4a4a52"},"Soldier/Mecernary":{"tag":"SM","color":"#6b2a2a"},"Mage":{"tag":"MG","color":"#2e4f8a"},"Elemental Spirit":{"tag":"ES","color":"#1f7f8a"},"Troll":{"tag":"TR","color":"#4e6b3a"},"Birds of Prey":{"tag":"BP","color":"#8a6d1f"},"Goblin Warchief":{"tag":"GW","color":"#3f5a1a"},"Bandit Captain":{"tag":"BC","color":"#2f2f3a"},"Dire Wolf":{"tag":"DW","color":"#5b5b5b"},"Thornwood Stalker":{"tag":"TS","color":"#3b5e2b"},"Battle Mage":{"tag":"BM","color":"#29468a"},"Greater Elemental":{"tag":"GE","color":"#16707a"},"Troll Brute":{"tag":"TB","color":"#3e5a2c"},"Swamp Witch":{"tag":"SW","color":"#4b6b2e"},"Dragon Wyrmling":{"tag":"DY","color":"#9a3418"},"Dark Knight":{"tag":"DK","color":"#26262e"},"Young Dragon":{"tag":"YD","color":"#b02a12"},"Stone Giant":{"tag":"SG","color":"#6d6a60"},"Lich":{"tag":"LI","color":"#4a2f6b"},"Archmage":{"tag":"AM","color":"#22408f"},"Crime Boss":{"tag":"SB","color":"#3a2a2a"},"Ash Demon":{"tag":"AD","color":"#7a1f12"},"Troll Chieftain":{"tag":"TC","color":"#35502a"},"Roc":{"tag":"RC","color":"#8a6a2a"},"Elder Treant":{"tag":"WA","color":"#1f5a5a"},"Storm Lord":{"tag":"SL","color":"#2b5f9a"}},
+  "viciousMockery": {"range":5,"applySpellDmg":false,"boostedBy":["WIZ-ABL-02"]},
+  "styleStats": {"Barbarian":{"life":6,"speed":4,"tough":3,"atk":1,"res":1,"skill":1},"Bard":{"life":3,"speed":3,"tough":2,"atk":1,"res":1,"skill":1},"Cleric":{"life":5,"speed":3,"tough":3,"atk":1,"res":1,"skill":1},"Warrior":{"life":5,"speed":4,"tough":4,"atk":1,"res":1,"skill":1},"Archer":{"life":5,"speed":4,"tough":4,"atk":1,"res":1,"skill":1},"Assassin":{"life":5,"speed":5,"tough":4,"atk":1,"res":1,"skill":1},"Wizard":{"life":3,"speed":3,"tough":2,"atk":1,"res":1,"skill":1},"Druid":{"life":3,"speed":3,"tough":2,"atk":1,"res":1,"skill":1},"Paladin":{"life":4,"speed":4,"tough":3,"atk":1,"res":1,"skill":1},"Ranger":{"life":4,"speed":5,"tough":3,"atk":1,"res":1,"skill":1}},
+  "maxLevel": 1,
+  "v114": {"rules":"§19 Fighter L1 rulings (2026-11-01)","grabGiantsImmune":true,"imposeOn":4,"imposePush":3},
+  "deckBacks": {"Fighter":"img/decks/backs/fighter.webp","Caster":"img/decks/backs/caster.webp","Hybrid":"img/decks/backs/hybrid.webp"},
+  "v116": {"rules":"§20 Fighter L1 reviewed pool (2026-11-29)"},
+  "v1161": {"silverFlute":true,"fluteRange":5},
+  "v1163": {"countercharm":true,"aura":3},
+  "v117": {"rules":"§21 Caster L1 reviewed pool (2026-11-30)"},
+  "companion": {"placeRange":3,"attacksInstead":true,"noReactions":true},
+  "cuttingWords": {"range":5},
+  "naturalMovement": {"move":5,"dmg":1,"noAtkBonus":true,"usesAttack":false},
+  "v118": {"rules":"class cards L1 + NPC L1-L3 locks (user 2026-12-06..09)","heroCreation":"Level 1 only","dmCards":"all NPCs, all Levels"},
+  "dmMaxLevel": 3,
+  "ragingConditionAlwaysOn": true,
+  "classFeatures": {"layOnHands":false,"skirmish":false},
+  "barbarianRage": false,
+  "v119": {"rules":"Spell Blaster -> Vicious Mockery; Hybrid L1 deck; Crypt walls; click-to-target spells (user 2026-12-12)"},
+  "spellClickTargeting": true,
+  "walls": {"enabled":true,"blocksMovement":true,"blocksSight":false,"blocksRange":false,"invisible":true},
+  "hybridL1": {"enabled":true,"spellPicks":2,"note":"Hybrid L1 spell picks: 2 is the deck-grid assumption (Caster has 3); the user has not confirmed it."}
+});

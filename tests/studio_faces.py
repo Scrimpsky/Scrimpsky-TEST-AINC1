@@ -71,7 +71,7 @@ with sync_playwright() as w:
             let i=new Image(); i.src=url; try{await i.decode();return null}catch{return url}
         }))).filter(Boolean)""",urls[k:k+10])
         assert not bad,bad
-    missing=set(page.evaluate("STUDIO_CARDS.filter(r=>!r[0].startsWith('D2-SET-')).map(r=>r[1])"))-offered
+    missing=set(page.evaluate("STUDIO_CARDS.map(r=>r[1])"))-offered
     assert not missing,missing
     print('PASS',len(offered),'unique options, 24 Universal per hero')
     assert not errors,errors

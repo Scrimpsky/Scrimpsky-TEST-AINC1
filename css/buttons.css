@@ -1,0 +1,38 @@
+/* Shared hero preview finish. Keep artwork, thumbnails and seat hitboxes intact.
+   Each screen continues to control its button sizes and segmented corners. */
+html body .name-picker label,
+html body :is(button,select,input[type=button],input[type=submit],input[type=reset],.btn):not(.chair,.deckback,.herofig,.gal-th) {
+  --face: linear-gradient(#503524,#26160f);
+  --rim: #cf9e55;
+  --ink: #ffeac1;
+  --depth: inset 0 1px #ffe4ab44,0 3px 6px #0007;
+  background: var(--face) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--rim) !important;
+  box-shadow: var(--depth) !important;
+  font-family: Georgia,serif !important;
+  font-weight: bold !important;
+  text-shadow: none !important;
+  transition: filter .12s, box-shadow .12s;
+}
+html body :is(button,input,.btn):is(.primary,.ready,.on,.on-warn,[aria-pressed=true],[aria-selected=true]):not(:disabled) {
+  --face: linear-gradient(#fff0aa,#f4bd50 55%,#d6962f);
+  --ink: #321805;
+  --rim: #ffe4a0;
+  --depth: inset 0 0 0 2px #a06623,0 4px 0 #724116;
+}
+html body :is(button,input,.btn):is(.danger,.rm):not(:disabled) {
+  --face: linear-gradient(#73392b,#381810);
+}
+html body :is(button,input,select,.btn):not(.chair,.deckback,.herofig,.gal-th):enabled:hover {
+  filter: brightness(1.15);
+}
+html body :is(button,input,select,.btn):focus-visible {
+  outline: 2px solid #ffdc81 !important;
+  outline-offset: 2px;
+}
+html body :is(button,input,select,.btn):disabled {
+  opacity: .62 !important;
+  cursor: not-allowed;
+}
+html body select option { background: #301e14; color: #ffeac1; }

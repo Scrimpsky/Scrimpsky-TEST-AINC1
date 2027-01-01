@@ -1,0 +1,3381 @@
+{
+  "source": "53dabe3 (see git for original handlers)",
+  "scrollSpells": [
+    "WIZ-SPL-14L",
+    "WIZ-SPL-18L"
+  ],
+  "cards": {
+    "ARC-ABL-09": {
+      "card": {
+        "id": "ARC-ABL-09",
+        "type": "Ability",
+        "name": "Eagle Eye",
+        "level": 2,
+        "text": "Your ranged attacks have Range +2 and ignore cover. Enemy stealth (hiding, invisibility, ambush) doesn't work against you.",
+        "flavor": "Nothing moves on the field without you seeing it.",
+        "stats": "Range +2; ignore cover and enemy stealth",
+        "img": "img/cards/ARC-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": "partial",
+        "mods": {
+          "rangedRange": 2
+        },
+        "note": "Cover and enemy stealth rules don't exist yet, so only Range +2 applies."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-ABL-10": {
+      "card": {
+        "id": "ARC-ABL-10",
+        "type": "Ability",
+        "name": "Deadeye",
+        "level": 3,
+        "text": "Once per round, when your ranged attack misses by exactly 1, it hits instead.",
+        "flavor": "Close is good enough.",
+        "stats": "1/round: ranged miss by 1 = hit",
+        "img": "img/cards/ARC-ABL-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "mods": {
+          "deadeye": true
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-ABL-11": {
+      "card": {
+        "id": "ARC-ABL-11",
+        "type": "Ability",
+        "name": "Called Shot",
+        "level": 2,
+        "style": "Archer",
+        "text": "Once per round, before you roll a ranged attack, you may call it: it gets −1 Attack. If it hits, it deals +1 Damage and the target gets −1 Attack until the end of its next turn.",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/ARC-ABL-11.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/ARC-ABL-11.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-EQP-09": {
+      "card": {
+        "id": "ARC-EQP-09",
+        "type": "Equipment",
+        "name": "Barbed Arrows",
+        "level": 2,
+        "text": "Quiver. When you score a Critical hit with a ranged attack, deal +1 Damage and the target gets -1 Attack until the end of its next turn.",
+        "flavor": "Going in is easy. Coming out is not.",
+        "stats": "Critical: +1 Damage; target -1 Attack",
+        "img": "img/cards/ARC-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "triggers": [
+          {
+            "on": "crit",
+            "kind": "ranged",
+            "dmg": 1,
+            "do": [
+              [
+                "weakenT"
+              ]
+            ]
+          }
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-EQP-10": {
+      "card": {
+        "id": "ARC-EQP-10",
+        "type": "Equipment",
+        "name": "Heartseeker Bow",
+        "level": 3,
+        "text": "Weapon, two-handed. Ranged, Range 5. Attacks with this weapon get +1 Attack. Hits against an enemy that isn't Engaged with any hero deal +1 Damage. Close Quarters: -1 Attack with this weapon while you are Engaged.",
+        "flavor": "It has never once missed a heart that was running.",
+        "stats": "Range 5; +1 Attack; +1 Damage (see text)",
+        "img": "img/cards/ARC-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "weapon": {
+          "kind": "ranged",
+          "range": 5,
+          "atk": 1,
+          "dmgVsUnengaged": 1,
+          "closeQuarters": true
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-PWR-22": {
+      "card": {
+        "id": "ARC-PWR-22",
+        "type": "Power-up",
+        "name": "Rain of Arrows",
+        "level": 2,
+        "text": "Play on your turn: make a ranged attack against each of up to 3 different enemies in range, each at -1 Attack. This replaces your normal attack this turn.",
+        "flavor": "The sky goes dark with shafts.",
+        "stats": "3 ranged attacks at -1 Attack (replace)",
+        "img": "img/cards/ARC-PWR-22.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/ARC-PWR-22.jpg?v=1.21.0"
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "req": [
+          "rangedWeapon"
+        ],
+        "do": [
+          [
+            "attackMode",
+            {
+              "label": "Rain of Arrows",
+              "count": 3,
+              "distinct": true,
+              "kind": "ranged",
+              "atk": -1,
+              "multi": true
+            }
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-PWR-23": {
+      "card": {
+        "id": "ARC-PWR-23",
+        "type": "Power-up",
+        "name": "Kill Shot",
+        "level": 2,
+        "text": "Play on your turn: make a ranged attack with +2 Attack against an enemy with 2 Life or less. If it hits, the enemy drops to 0 Life. This replaces your normal attack this turn.",
+        "flavor": "One arrow. One less problem.",
+        "stats": "+2 Attack; hit kills (2 Life or less)",
+        "img": "img/cards/ARC-PWR-23.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/ARC-PWR-23.jpg?v=1.21.0"
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "req": [
+          "rangedWeapon",
+          "enemyLife2"
+        ],
+        "do": [
+          [
+            "attackMode",
+            {
+              "label": "Kill Shot",
+              "count": 1,
+              "kind": "ranged",
+              "atk": 2,
+              "targetLifeMax": 2,
+              "killOnHit": true
+            }
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ARC-PWR-24": {
+      "card": {
+        "id": "ARC-PWR-24",
+        "type": "Power-up",
+        "name": "Driving Volley",
+        "level": 3,
+        "text": "Play on your turn: make a ranged attack against each of up to 2 different enemies in range. Push each one you hit 1 space away from you. This replaces your normal attack this turn.",
+        "flavor": "Back, all of you.",
+        "stats": "2 ranged attacks; push hits 1 (replace)",
+        "img": "img/cards/ARC-PWR-24.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/ARC-PWR-24.jpg?v=1.21.0"
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "req": [
+          "rangedWeapon"
+        ],
+        "do": [
+          [
+            "attackMode",
+            {
+              "label": "Driving Volley",
+              "count": 2,
+              "distinct": true,
+              "kind": "ranged",
+              "multi": true,
+              "onHit": [
+                [
+                  "pushT",
+                  1
+                ]
+              ]
+            }
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-ABL-09": {
+      "card": {
+        "id": "ASN-ABL-09",
+        "type": "Ability",
+        "name": "Slip Away",
+        "level": 2,
+        "text": "Once per round, when an enemy's attack misses you, you become Hidden.",
+        "flavor": "Too slippery to pin down.",
+        "stats": "1/round: enemy misses you = Hidden",
+        "img": "img/cards/ASN-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "triggers": [
+          {
+            "on": "enemyMissedMe",
+            "per": "round",
+            "do": [
+              [
+                "hidden"
+              ]
+            ]
+          }
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-ABL-10": {
+      "card": {
+        "id": "ASN-ABL-10",
+        "type": "Ability",
+        "name": "Killing Edge",
+        "level": 3,
+        "text": "Your attacks are Critical hits on a d6 of 5 or 6 (if they hit).",
+        "flavor": "Every opening is a fatal one.",
+        "stats": "Critical on 5-6",
+        "img": "img/cards/ASN-ABL-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "mods": {
+          "critMin": 5
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-EQP-08": {
+      "card": {
+        "id": "ASN-EQP-08",
+        "type": "Equipment",
+        "name": "Invisibility Potion",
+        "level": 2,
+        "text": "Once per fight, on your turn (does not use your attack): you become Hidden.",
+        "flavor": "Tastes like nothing. Looks like nothing. You look like nothing.",
+        "stats": "1/fight: become Hidden",
+        "img": "img/cards/ASN-EQP-08.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "activate": {
+          "phase": "turn",
+          "per": "fight",
+          "label": "Drink: become Hidden",
+          "do": [
+            [
+              "hidden"
+            ]
+          ]
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-EQP-09": {
+      "card": {
+        "id": "ASN-EQP-09",
+        "type": "Equipment",
+        "name": "Winged Boots",
+        "level": 2,
+        "text": "Boots. +1 Speed. You may move through spaces with enemies in them (you can't end your move there).",
+        "flavor": "Light enough to run on rooftops.",
+        "stats": "+1 Speed; move through enemies",
+        "img": "img/cards/ASN-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "stats": {
+          "speed": 1
+        },
+        "mods": {
+          "moveThroughEnemies": true
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-EQP-10": {
+      "card": {
+        "id": "ASN-EQP-10",
+        "type": "Equipment",
+        "name": "Shadow Blade",
+        "level": 3,
+        "text": "Weapon, one-handed. Melee. Attacks with this weapon get +1 Attack. Hits with it against an Off Guard enemy deal +1 Damage.",
+        "flavor": "Forged at midnight, quenched in silence.",
+        "stats": "+1 Attack; +1 Damage vs Off Guard",
+        "img": "img/cards/ASN-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "weapon": {
+          "kind": "melee",
+          "atk": 1,
+          "dmgVsOffGuard": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-PWR-23": {
+      "card": {
+        "id": "ASN-PWR-23",
+        "type": "Power-up",
+        "name": "Assassinate",
+        "level": 2,
+        "text": "Play on your turn: make a melee attack against an Off Guard enemy, or while Hidden. If it hits, it deals 3 Damage (Damage bonuses don't add). This replaces your normal attack this turn.",
+        "flavor": "One cut. No witnesses.",
+        "stats": "Off Guard/Hidden: 3 Damage (replace)",
+        "img": "img/cards/ASN-PWR-23.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/ASN-PWR-23.jpg?v=1.21.0"
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "req": [
+          "offGuardOrHiddenAny"
+        ],
+        "do": [
+          [
+            "attackMode",
+            {
+              "label": "Assassinate",
+              "count": 1,
+              "kind": "melee",
+              "needOffGuardOrHidden": true,
+              "fixedDmg": 3
+            }
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "ASN-PWR-24": {
+      "card": {
+        "id": "ASN-PWR-24",
+        "type": "Power-up",
+        "name": "Mark for Death",
+        "level": 3,
+        "text": "Play on your turn: choose an enemy. For the rest of the fight, your attacks against it are Critical hits on a d6 of 5 or 6 (4-6 if you have Killing Edge).",
+        "flavor": "You have been chosen.",
+        "stats": "Rest of fight: Critical on 5-6 vs target",
+        "img": "img/cards/ASN-PWR-24.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/ASN-PWR-24.jpg?v=1.21.0"
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "do": [
+          [
+            "chooseEnemies",
+            {
+              "max": 1
+            },
+            [
+              [
+                "markForDeath"
+              ]
+            ]
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-ABL-02": {
+      "card": {
+        "id": "BAR-ABL-02",
+        "type": "Ability",
+        "name": "Savage Frenzy",
+        "level": 2,
+        "style": "Barbarian",
+        "text": "While you are Raging, the second attack you make each turn deals +1 Damage on a hit.",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BAR-ABL-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-ABL-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-ABL-03": {
+      "card": {
+        "id": "BAR-ABL-03",
+        "type": "Ability",
+        "name": "Undying Rage",
+        "level": 3,
+        "style": "Barbarian",
+        "text": "Once per fight, while you are Raging, when you would drop to 0 Life, you stay at 1 Life instead and keep Raging.",
+        "group": "Fighter",
+        "shared": "",
+        "img": "img/cards/BAR-ABL-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-ABL-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "auto": true,
+        "undyingRage": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-EQP-01": {
+      "card": {
+        "id": "BAR-EQP-01",
+        "type": "Equipment",
+        "name": "Spiked Hide",
+        "level": 2,
+        "style": "Barbarian",
+        "text": "Armor. +1 Toughness. While you are Raging, once per round, when an adjacent enemy hits you with a melee attack, it takes 1 Damage (not an attack).",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BAR-EQP-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-EQP-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-EQP-02": {
+      "card": {
+        "id": "BAR-EQP-02",
+        "type": "Equipment",
+        "name": "Worldbreaker Maul",
+        "level": 3,
+        "style": "Barbarian",
+        "text": "Weapon, two-handed. Melee. Attacks with this weapon get +1 Attack. While you are Raging, a hit with it also pushes the target 1 hex away from you.",
+        "group": "Fighter",
+        "shared": "",
+        "img": "img/cards/BAR-EQP-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-EQP-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "auto": true,
+        "weapon": {
+          "kind": "melee",
+          "hands": 2,
+          "atk": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-PWR-02": {
+      "card": {
+        "id": "BAR-PWR-02",
+        "type": "Power-up",
+        "name": "Second Rage",
+        "level": 2,
+        "style": "Barbarian",
+        "text": "Play on your turn if you are not Raging: start Raging again, even if you already Raged this fight. Doesn't use your attack.",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BAR-PWR-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-PWR-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-PWR-03": {
+      "card": {
+        "id": "BAR-PWR-03",
+        "type": "Power-up",
+        "name": "Earthshaker",
+        "level": 3,
+        "style": "Barbarian",
+        "text": "Play on your turn while Raging: make one melee attack against each enemy adjacent to you (roll for each). Each enemy you hit gets −1 Attack until the end of its next turn. This replaces one of your attacks this turn.",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BAR-PWR-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-PWR-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BAR-PWR-04": {
+      "card": {
+        "id": "BAR-PWR-04",
+        "type": "Power-up",
+        "name": "Bloodlust",
+        "level": 2,
+        "style": "Barbarian",
+        "text": "Play when your attack hits: it deals +1 Damage, and you heal 1 Life.",
+        "flavor": "",
+        "img": "img/cards/BAR-PWR-04.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BAR-PWR-04.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": false,
+        "v04new": true
+      },
+      "rule": {
+        "when": "onHit",
+        "auto": true,
+        "do": [
+          [
+            "hitDmg",
+            1
+          ],
+          [
+            "heal",
+            1
+          ]
+        ],
+        "note": "Always on in battle — no Rage toggle."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-ABL-02": {
+      "card": {
+        "id": "BRD-ABL-02",
+        "type": "Ability",
+        "name": "Encore",
+        "level": 2,
+        "style": "Bard",
+        "text": "You can use Inspiration twice per round, on different rolls.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BRD-ABL-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-ABL-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-ABL-03": {
+      "card": {
+        "id": "BRD-ABL-03",
+        "type": "Ability",
+        "name": "Song of Legends",
+        "level": 3,
+        "style": "Bard",
+        "text": "Your Inspiration gives +2 instead of +1.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BRD-ABL-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-ABL-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-EQP-02": {
+      "card": {
+        "id": "BRD-EQP-02",
+        "type": "Equipment",
+        "name": "Horn of Valor",
+        "level": 2,
+        "style": "Bard",
+        "text": "Instrument. Once per fight, on your turn (doesn't use your action): each hero within 3 hexes may move 1 hex (counts as a Disengage) and gets +1 Toughness until the start of your next turn.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BRD-EQP-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-EQP-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-EQP-03": {
+      "card": {
+        "id": "BRD-EQP-03",
+        "type": "Equipment",
+        "name": "Harp of the Muses",
+        "level": 3,
+        "style": "Bard",
+        "text": "Instrument. Your Inspiration reaches heroes within 5 hexes, and you may use it on your own rolls.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BRD-EQP-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-EQP-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-EQP-04": {
+      "card": {
+        "id": "BRD-EQP-04",
+        "name": "Silver Lute",
+        "text": "Instrument, one-handed. Once per round, when you cast a spell that targets one hero other than you, it also targets a second hero within its range.",
+        "stats": "Parked for L2",
+        "flavor": "",
+        "type": "Equipment",
+        "level": 2,
+        "imgFull": "img/decks/r16/caster/BRD-EQP-04.jpg?v=1.21.0",
+        "img": "img/decks/r16/caster/BRD-EQP-04.jpg?v=1.21.0",
+        "r16": true,
+        "hasArt": true,
+        "textOnly": false
+      },
+      "rule": null,
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-PWR-02": {
+      "card": {
+        "id": "BRD-PWR-02",
+        "type": "Power-up",
+        "name": "Inspire Valor",
+        "level": 2,
+        "style": "Bard",
+        "text": "Play on your turn: one other hero within 3 hexes may make one attack right now, at −1 Attack. Doesn't use your action.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BRD-PWR-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-PWR-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-PWR-04": {
+      "card": {
+        "id": "BRD-PWR-04",
+        "type": "Power-up",
+        "name": "Crescendo",
+        "level": 3,
+        "style": "Bard",
+        "text": "Play on your turn: you and each hero within 3 hexes heal 1 Life and get +1 Attack until the end of your next turn. Doesn't use your action.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": false,
+        "img": "img/cards/BRD-PWR-04.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-PWR-04.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "do": [
+          [
+            "heroesWithin",
+            3,
+            [
+              [
+                "healT",
+                1
+              ],
+              [
+                "target",
+                {
+                  "atk": 1
+                },
+                "ownerEndNextTurn",
+                "Crescendo"
+              ]
+            ]
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-PWR-05": {
+      "card": {
+        "id": "BRD-PWR-05",
+        "type": "Power-up",
+        "name": "Mocking Refrain",
+        "level": 2,
+        "style": "Bard",
+        "text": "Reaction: play when an enemy within 5 hexes hits a hero: that hit deals 1 less Damage (min 1), and the enemy gets −1 Attack on its next attack.",
+        "flavor": "",
+        "img": "img/cards/BRD-PWR-05.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-PWR-05.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-SPL-02": {
+      "card": {
+        "id": "BRD-SPL-02",
+        "type": "Spell",
+        "name": "Song of Courage",
+        "level": 2,
+        "style": "Bard",
+        "text": "You and each hero within 2 hexes of you get +1 Attack and +1 Toughness until the end of your next turn. Once per fight.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": false,
+        "img": "img/cards/BRD-SPL-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-SPL-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": "",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "allWithin",
+          "range": 2,
+          "do": [
+            [
+              "target",
+              {
+                "atk": 1,
+                "tough": 1
+              },
+              "ownerEndNextTurn",
+              "Song of Courage"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-SPL-03": {
+      "card": {
+        "id": "BRD-SPL-03",
+        "type": "Spell",
+        "name": "Hypnotic Pattern",
+        "level": 3,
+        "style": "Bard",
+        "text": "Choose a hex within Range 5. Area: that hex and every hex within 1 (Burst 1, 7 hexes), enemies only. Each enemy rolls 1d6 + Resilience vs 3 + your Skill. Fail: it can't attack on its next turn. Save: −1 Attack on its next attack. Once per fight.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/BRD-SPL-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-SPL-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": "",
+        "flip": 2
+      },
+      "rule": {
+        "spell": {
+          "kind": "manual",
+          "flip": 2
+        },
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-SPL-04": {
+      "card": {
+        "id": "BRD-SPL-04",
+        "type": "Spell",
+        "name": "Shatter",
+        "level": 2,
+        "style": "Bard",
+        "text": "Choose a hex within Range 5. The area is that hex and the 6 hexes around it (Burst 1, 7 hexes). Each creature in the area other than you rolls 1d6 + Resilience vs 3 + your Skill. Fail: 2 Damage. Save: 1 Damage (half, rounded down). Hits allies in the area too.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": false,
+        "img": "img/cards/BRD-SPL-04.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-SPL-04.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": "",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 5,
+          "dmg": 2,
+          "area": 1,
+          "flip": 2
+        },
+        "note": "Shatter: Burst 1 area save (fail 2, save 1); hits allies."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "BRD-SPL-05": {
+      "card": {
+        "id": "BRD-SPL-05",
+        "type": "Spell",
+        "name": "Dirge of Ruin",
+        "level": 3,
+        "style": "Bard",
+        "text": "Spell Attack, Range 5: 1d6 + Attack vs Toughness. Hit: 3 Damage, and the target gets −1 Attack until the end of its next turn.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": false,
+        "img": "img/cards/BRD-SPL-05.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/BRD-SPL-05.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": "",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 5,
+          "dmg": 3,
+          "onHit": [
+            [
+              "weakenT"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-ABL-01": {
+      "card": {
+        "id": "CLR-ABL-01",
+        "type": "Ability",
+        "name": "Beacon of Hope",
+        "level": 3,
+        "style": "Cleric",
+        "text": "Aura 2: once per round each, when a hero in your aura (you too) is healed, it heals +1 more.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/CLR-ABL-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-ABL-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-ABL-03": {
+      "card": {
+        "id": "CLR-ABL-03",
+        "type": "Ability",
+        "name": "Blessed Healer",
+        "level": 2,
+        "style": "Cleric",
+        "text": "Ability: once per round, when you heal another hero, you heal 1 too.",
+        "flavor": "",
+        "img": "img/cards/CLR-ABL-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-ABL-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-EQP-01": {
+      "card": {
+        "id": "CLR-EQP-01",
+        "type": "Equipment",
+        "name": "Mace of Dawn",
+        "level": 2,
+        "style": "Cleric",
+        "text": "Weapon, one-handed. Melee. Attacks with this weapon get +1 Attack. When your Smite with it hits, you or a hero within 2 hexes heals 1 Life.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/CLR-EQP-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-EQP-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-EQP-02": {
+      "card": {
+        "id": "CLR-EQP-02",
+        "type": "Equipment",
+        "name": "Sunlit Morningstar",
+        "level": 3,
+        "style": "Cleric",
+        "text": "Weapon, one-handed. Melee. Attacks with this weapon get +1 Attack. Once per round, a hit with it against an enemy that damaged a hero since your last turn heals that hero 1 Life.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/CLR-EQP-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-EQP-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-EQP-04": {
+      "card": {
+        "id": "CLR-EQP-04",
+        "type": "Equipment",
+        "name": "Sacred Chain Shirt",
+        "level": 2,
+        "style": "Cleric",
+        "text": "Armor (martial): +1 Toughness; after you cast a healing spell, +1 more Toughness until the start of your next turn.",
+        "flavor": "",
+        "img": "img/cards/CLR-EQP-04.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-EQP-04.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-PWR-02": {
+      "card": {
+        "id": "CLR-PWR-02",
+        "type": "Power-up",
+        "name": "Miracle",
+        "level": 3,
+        "style": "Cleric",
+        "text": "Play when a hero within 3 hexes would drop to 0 Life: that hero heals 3 Life instead.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/CLR-PWR-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-PWR-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-PWR-03": {
+      "card": {
+        "id": "CLR-PWR-03",
+        "type": "Power-up",
+        "name": "Prayer of Healing",
+        "level": 2,
+        "style": "Cleric",
+        "text": "Play on your turn (doesn't use your action): up to 2 heroes within 3 hexes heal 2. Healing-ceiling watch (Q43).",
+        "flavor": "",
+        "img": "img/cards/CLR-PWR-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-PWR-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-SPL-01": {
+      "card": {
+        "id": "CLR-SPL-01",
+        "type": "Spell",
+        "name": "Guiding Smite",
+        "level": 2,
+        "style": "Cleric",
+        "text": "Smite: when your melee attack hits, it deals +1 Damage, and the next attack against the target before the end of your next turn gets +1 Attack.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": false,
+        "img": "img/cards/CLR-SPL-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-SPL-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": "",
+        "flip": 1
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "smite",
+          "do": [
+            [
+              "hitDmg",
+              1
+            ],
+            [
+              "target",
+              {
+                "atkVsMe": 1,
+                "consume": true
+              },
+              "ownerEndNextTurn",
+              "Guiding Smite"
+            ]
+          ],
+          "flip": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "CLR-SPL-02": {
+      "card": {
+        "id": "CLR-SPL-02",
+        "type": "Spell",
+        "name": "Mass Healing Word",
+        "level": 3,
+        "style": "Cleric",
+        "text": "You and each hero within 3 hexes of you heal 2 Life. Once per fight.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": false,
+        "img": "img/cards/CLR-SPL-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/CLR-SPL-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": "",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "allWithin",
+          "range": 3,
+          "do": [
+            [
+              "healT",
+              2
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "D2-SET-EQP-01": {
+      "card": {
+        "id": "D2-SET-EQP-01",
+        "name": "Plate Mail",
+        "type": "Equipment",
+        "school": null,
+        "level": 2,
+        "studio": "D2-SET-EQP-01",
+        "text": "Armor. +2 Toughness. Costs 2 equipment slots.",
+        "flavor": "The squire finished the last buckle just as the gates fell.",
+        "stats": "Armor. +2 Toughness. Costs 2 equipment slots.",
+        "statsLine": "Armor. +2 Toughness. Costs 2 equipment slots.",
+        "img": "img/level1-v23/D2-SET-EQP-01.webp",
+        "imgFull": "img/level1-v23/D2-SET-EQP-01.webp",
+        "hasArt": true
+      },
+      "rule": {
+        "stats": {
+          "tough": 2
+        },
+        "auto": true,
+        "note": "Armor. +2 Toughness. Costs 2 equipment slots."
+      },
+      "face": "img/level1-v23/D2-SET-EQP-01.webp",
+      "offers": [
+        {
+          "id": "D2-SET-EQP-01",
+          "cls": "Fighter",
+          "style": "Warrior",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Warrior / Paladin / Cleric"
+        },
+        {
+          "id": "D2-SET-EQP-01",
+          "cls": "Hybrid",
+          "style": "Paladin",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Warrior / Paladin / Cleric"
+        },
+        {
+          "id": "D2-SET-EQP-01",
+          "cls": "Hybrid",
+          "style": "Cleric",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Warrior / Paladin / Cleric"
+        }
+      ],
+      "studio": [
+        "D2-SET-EQP-01",
+        "D2-SET-EQP-01",
+        "Plate Mail",
+        "Equipment",
+        "Warrior / Paladin / Cleric",
+        "Armor. +2 Toughness. Costs 2 equipment slots.",
+        "",
+        "The squire finished the last buckle just as the gates fell."
+      ]
+    },
+    "D2-SET-EQP-02": {
+      "card": {
+        "id": "D2-SET-EQP-02",
+        "name": "Scale Coat",
+        "type": "Equipment",
+        "school": null,
+        "level": 2,
+        "studio": "D2-SET-EQP-02",
+        "text": "Armor. +1 Toughness and +1 Speed. Costs 2 equipment slots.",
+        "flavor": "A hundred little shields that bend when you do.",
+        "stats": "Armor. +1 Toughness and +1 Speed. Costs 2 equipment slots.",
+        "statsLine": "Armor. +1 Toughness and +1 Speed. Costs 2 equipment slots.",
+        "img": "img/level1-v23/D2-SET-EQP-02.webp",
+        "imgFull": "img/level1-v23/D2-SET-EQP-02.webp",
+        "hasArt": true
+      },
+      "rule": {
+        "stats": {
+          "tough": 1,
+          "speed": 1
+        },
+        "auto": true,
+        "note": "Armor. +1 Toughness and +1 Speed. Costs 2 equipment slots."
+      },
+      "face": "img/level1-v23/D2-SET-EQP-02.webp",
+      "offers": [
+        {
+          "id": "D2-SET-EQP-02",
+          "cls": "Fighter",
+          "style": "Barbarian",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Barbarian / Ranger / Archer / Assassin"
+        },
+        {
+          "id": "D2-SET-EQP-02",
+          "cls": "Fighter",
+          "style": "Archer",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Barbarian / Ranger / Archer / Assassin"
+        },
+        {
+          "id": "D2-SET-EQP-02",
+          "cls": "Fighter",
+          "style": "Assassin",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Barbarian / Ranger / Archer / Assassin"
+        },
+        {
+          "id": "D2-SET-EQP-02",
+          "cls": "Hybrid",
+          "style": "Ranger",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Barbarian / Ranger / Archer / Assassin"
+        }
+      ],
+      "studio": [
+        "D2-SET-EQP-02",
+        "D2-SET-EQP-02",
+        "Scale Coat",
+        "Equipment",
+        "Barbarian / Ranger / Archer / Assassin",
+        "Armor. +1 Toughness and +1 Speed. Costs 2 equipment slots.",
+        "",
+        "A hundred little shields that bend when you do."
+      ]
+    },
+    "D2-SET-EQP-03": {
+      "card": {
+        "id": "D2-SET-EQP-03",
+        "name": "Warded Robes",
+        "type": "Equipment",
+        "school": null,
+        "level": 2,
+        "studio": "D2-SET-EQP-03",
+        "text": "Armor. +1 Toughness and +1 Resilience. Costs 2 equipment slots.",
+        "flavor": "The seamstress stitched a prayer into every hem.",
+        "stats": "Armor. +1 Toughness and +1 Resilience. Costs 2 equipment slots.",
+        "statsLine": "Armor. +1 Toughness and +1 Resilience. Costs 2 equipment slots.",
+        "img": "img/level1-v23/D2-SET-EQP-03.webp",
+        "imgFull": "img/level1-v23/D2-SET-EQP-03.webp",
+        "hasArt": true
+      },
+      "rule": {
+        "stats": {
+          "tough": 1,
+          "res": 1
+        },
+        "auto": true,
+        "note": "Armor. +1 Toughness and +1 Resilience. Costs 2 equipment slots."
+      },
+      "face": "img/level1-v23/D2-SET-EQP-03.webp",
+      "offers": [
+        {
+          "id": "D2-SET-EQP-03",
+          "cls": "Caster",
+          "style": "Wizard",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Wizard / Druid / Bard"
+        },
+        {
+          "id": "D2-SET-EQP-03",
+          "cls": "Caster",
+          "style": "Druid",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Wizard / Druid / Bard"
+        },
+        {
+          "id": "D2-SET-EQP-03",
+          "cls": "Caster",
+          "style": "Bard",
+          "type": "equipment",
+          "level": 2,
+          "scope": "Wizard / Druid / Bard"
+        }
+      ],
+      "studio": [
+        "D2-SET-EQP-03",
+        "D2-SET-EQP-03",
+        "Warded Robes",
+        "Equipment",
+        "Wizard / Druid / Bard",
+        "Armor. +1 Toughness and +1 Resilience. Costs 2 equipment slots.",
+        "",
+        "The seamstress stitched a prayer into every hem."
+      ]
+    },
+    "DRU-ABL-09": {
+      "card": {
+        "id": "DRU-ABL-09",
+        "type": "Ability",
+        "name": "Overgrowth Mastery",
+        "level": 2,
+        "text": "Enemies in your Overgrowth get -1 Attack.",
+        "flavor": "The vines pull at every swing.",
+        "stats": "Overgrowth: enemies -1 Attack",
+        "img": "img/cards/DRU-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "mods": {
+          "overgrowthAtk": -1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-ABL-10": {
+      "card": {
+        "id": "DRU-ABL-10",
+        "type": "Ability",
+        "name": "Archdruid",
+        "level": 3,
+        "text": "Once per round, after you cast a spell, you or a hero within Range 3 heals 1.",
+        "flavor": "Every word you speak makes something grow.",
+        "stats": "1/round: cast a spell -> heal 1",
+        "img": "img/cards/DRU-ABL-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "mods": {
+          "archdruid": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-EQP-09": {
+      "card": {
+        "id": "DRU-EQP-09",
+        "type": "Equipment",
+        "name": "Frost Scroll",
+        "level": 2,
+        "text": "Scroll. Once per fight, on your turn (this is your spell for the turn): each enemy within Range 2 of you gets -1 Attack until the end of its next turn. No roll.",
+        "flavor": "Winter, folded small.",
+        "stats": "1/fight: enemies within 2 get -1 Attack",
+        "img": "img/cards/DRU-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "activate": {
+          "phase": "turn",
+          "per": "fight",
+          "label": "Frost Scroll: enemies within 2 get -1 Attack",
+          "usesAction": true,
+          "do": [
+            [
+              "enemiesWithin",
+              2,
+              [
+                [
+                  "weakenT"
+                ]
+              ]
+            ]
+          ]
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-EQP-10": {
+      "card": {
+        "id": "DRU-EQP-10",
+        "type": "Equipment",
+        "name": "World Tree Seed",
+        "level": 3,
+        "text": "Charm. Once per fight, when you or a hero within Range 3 would drop to 0 Life, that hero stays at 1 Life and heals 1.",
+        "flavor": "It hums with every heartbeat in the forest.",
+        "stats": "1/fight: ally at 0 Life -> 2 Life",
+        "img": "img/cards/DRU-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "worldTree": 3,
+        "note": "Once per fight, automatically when you or a hero within 3 would drop to 0 Life."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-PWR-13": {
+      "card": {
+        "id": "DRU-PWR-13",
+        "type": "Power-up",
+        "name": "Call of the Wild",
+        "level": 3,
+        "style": "Druid",
+        "text": "Play on your turn: your Companion acts now and makes one attack at +1 Attack (if you have no Companion, place a Wolf adjacent to you for this fight: Life 2, Toughness 3, Speed 3). Doesn't use your action.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/DRU-PWR-13.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/DRU-PWR-13.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-14": {
+      "card": {
+        "id": "DRU-SPL-14",
+        "type": "Spell",
+        "name": "Wild Shape: Bear",
+        "level": 2,
+        "text": "Shapeshift: you become a Bear until the end of the fight, or until you end it on your turn (free). As a Bear: +2 Toughness, your Touch Attack deals +1 Damage, and you can't cast spells (you can still use Touch Attack). Once per fight.",
+        "flavor": "Teeth, claws, and a very bad mood.",
+        "stats": "Bear: +2 Toughness; Touch +1 Damage",
+        "img": "img/cards/DRU-SPL-14.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-14.jpg?v=1.21.0",
+        "school": "Nature",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "shape",
+          "flip": 2
+        },
+        "note": "Bear: +2 Toughness, Touch Attack +1 Damage, no spells until the fight ends (or End Bear form)."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-15": {
+      "card": {
+        "id": "DRU-SPL-15",
+        "type": "Spell",
+        "name": "Spike Growth",
+        "level": 2,
+        "text": "Choose a space within Range 3. It and the 8 spaces around it become Thorns until the start of your next turn. An enemy takes 1 Damage the first time it enters or starts its turn in Thorns each turn.",
+        "flavor": "Every blade of grass grows a point.",
+        "stats": "Range 3; 3x3 Thorns: 1 Damage",
+        "img": "img/cards/DRU-SPL-15.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-15.jpg?v=1.21.0",
+        "school": "Earth",
+        "flip": 1
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "terrain",
+          "range": 3,
+          "terrain": "thorns",
+          "radius": 1,
+          "until": "ownerNextTurn",
+          "flip": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-16": {
+      "card": {
+        "id": "DRU-SPL-16",
+        "type": "Spell",
+        "name": "Call Lightning",
+        "level": 2,
+        "text": "Spell Attack, Range 4. Hit: 2 Damage, and each other enemy adjacent to the target takes 1 Damage (no roll).",
+        "flavor": "The storm takes your side.",
+        "stats": "Range 4; 2 Damage; +1 to adjacent",
+        "img": "img/cards/DRU-SPL-16.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-16.jpg?v=1.21.0",
+        "school": "Lightning",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 5,
+          "dmg": 2,
+          "onHit": [
+            [
+              "splash",
+              1
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-17": {
+      "card": {
+        "id": "DRU-SPL-17",
+        "type": "Spell",
+        "name": "Healing Spring",
+        "level": 2,
+        "text": "You and each hero within Range 2 of you heal 2 Life. Once per fight.",
+        "flavor": "Water wells up from the stones.",
+        "stats": "Heroes within 2: heal 2",
+        "img": "img/cards/DRU-SPL-17.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-17.jpg?v=1.21.0",
+        "school": "Healing",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "allWithin",
+          "range": 2,
+          "do": [
+            [
+              "healT",
+              2
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-18": {
+      "card": {
+        "id": "DRU-SPL-18",
+        "type": "Spell",
+        "name": "Wall of Thorns",
+        "level": 3,
+        "text": "Place a line of up to 5 connected spaces within Range 4. They become Thorns until the end of the fight. Once per fight.",
+        "flavor": "Briars as high as a house.",
+        "stats": "Range 4; 5-space Thorns line",
+        "img": "img/cards/DRU-SPL-18.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-18.jpg?v=1.21.0",
+        "school": "Nature",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "terrain",
+          "range": 4,
+          "terrain": "thorns",
+          "wall": 5,
+          "until": "fight",
+          "flip": 2
+        },
+        "note": "A straight row of 5 spaces next to the chosen enemy (OPEN)."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-19": {
+      "card": {
+        "id": "DRU-SPL-19",
+        "type": "Spell",
+        "name": "Insect Plague",
+        "level": 3,
+        "text": "Choose a space within Range 4. Spell Check against each enemy in it or adjacent to it. Success: that enemy is Poisoned 2. Once per fight.",
+        "flavor": "The sky goes black and humming.",
+        "stats": "Range 4; 3x3: check: Poisoned 2",
+        "img": "img/cards/DRU-SPL-19.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-19.jpg?v=1.21.0",
+        "school": "Poison",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "check",
+          "targets": "area",
+          "range": 4,
+          "success": [
+            [
+              "poisonTarget",
+              2
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "DRU-SPL-20": {
+      "card": {
+        "id": "DRU-SPL-20",
+        "type": "Spell",
+        "name": "Sunbeam",
+        "level": 3,
+        "text": "Spell Attack against each enemy in a straight line of 5 spaces from you (roll for each). Hit: 2 Damage.",
+        "flavor": "Midsummer noon, in a single line.",
+        "stats": "Line 5; 2 Damage each",
+        "img": "img/cards/DRU-SPL-20.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/DRU-SPL-20.jpg?v=1.21.0",
+        "school": "Holy",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "line": 5,
+          "range": 5,
+          "dmg": 2,
+          "flip": 2
+        },
+        "note": "Straight line of 5 spaces from you toward the chosen enemy."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "FTR-PWR-01": {
+      "card": {
+        "id": "FTR-PWR-01",
+        "type": "Power-up",
+        "name": "Adrenaline Surge",
+        "level": 3,
+        "style": "Shared",
+        "text": "Play on your turn: heal 2 Life, and your attacks this turn get +1 Attack.",
+        "group": "Fighter",
+        "shared": "F",
+        "textOnly": false,
+        "img": "img/cards/FTR-PWR-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/FTR-PWR-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "turn",
+        "auto": true,
+        "do": [
+          [
+            "heal",
+            2
+          ],
+          [
+            "self",
+            {
+              "atk": 1
+            },
+            "endTurn",
+            "Adrenaline Surge"
+          ]
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-ABL-09": {
+      "card": {
+        "id": "PAL-ABL-09",
+        "type": "Ability",
+        "name": "Aura of Protection",
+        "level": 2,
+        "text": "Aura 2: you and each hero in your aura get +1 Toughness against ranged attacks.",
+        "flavor": "Arrows slow as they near you.",
+        "stats": "Aura 2: +1 Toughness vs ranged",
+        "img": "img/cards/PAL-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "auraRanged": 2
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-ABL-10": {
+      "card": {
+        "id": "PAL-ABL-10",
+        "type": "Ability",
+        "name": "Oath of Vengeance",
+        "level": 3,
+        "text": "Once per round, when your melee attack hits an enemy that damaged a hero since your last turn, it deals +1 Damage.",
+        "flavor": "You struck them. Now I strike you.",
+        "stats": "1/round: +1 Damage vs an attacker",
+        "img": "img/cards/PAL-ABL-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "vengeance": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-ABL-12": {
+      "card": {
+        "id": "PAL-ABL-12",
+        "type": "Ability",
+        "name": "Divine Health",
+        "level": 2,
+        "style": "Paladin",
+        "text": "Ability: +1 Resilience, and you can't be Poisoned.",
+        "flavor": "",
+        "img": "img/cards/PAL-ABL-12.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/PAL-ABL-12.jpg?v=1.21.0",
+        "hasArt": false,
+        "v04new": true
+      },
+      "rule": {
+        "auto": true,
+        "stats": {
+          "res": 1
+        },
+        "poisonImmune": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-EQP-09": {
+      "card": {
+        "id": "PAL-EQP-09",
+        "type": "Equipment",
+        "name": "Sunforged Blade",
+        "level": 2,
+        "text": "Weapon, one-handed. Melee. Attacks with this weapon get +1 Attack. Your Smites with this weapon deal +1 Damage.",
+        "flavor": "Quenched at dawn on midsummer's day.",
+        "stats": "+1 Attack (this weapon); Smite +1 Damage",
+        "img": "img/cards/PAL-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "weapon": {
+          "kind": "melee",
+          "atk": 1,
+          "smiteDmg": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-EQP-10": {
+      "card": {
+        "id": "PAL-EQP-10",
+        "type": "Equipment",
+        "name": "Plate Armor",
+        "level": 3,
+        "text": "Armor. +1 Toughness and -1 Speed. Once per round, when you are hit, reduce that Damage by 1 (minimum 0).",
+        "flavor": "Heavy as a vow.",
+        "stats": "+1 Toughness; -1 Speed; -1 Damage/round",
+        "img": "img/cards/PAL-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "stats": {
+          "tough": 1,
+          "speed": -1
+        },
+        "plate": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-EQP-12": {
+      "card": {
+        "id": "PAL-EQP-12",
+        "type": "Equipment",
+        "name": "Oathkeeper Blade",
+        "level": 3,
+        "style": "Paladin",
+        "text": "Weapon, one-handed. Melee. Attacks with this weapon get +1 Attack. Once per fight, a Smite cast with this weapon doesn't flip face down.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/PAL-EQP-12.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/PAL-EQP-12.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-EQP-13": {
+      "card": {
+        "id": "PAL-EQP-13",
+        "type": "Equipment",
+        "name": "Oathbound Shield",
+        "level": 2,
+        "style": "Paladin",
+        "text": "Shield (martial): Block like Kite Shield, but it stops the hit on 4-6 when it protects an adjacent hero. Protector upgrade.",
+        "flavor": "",
+        "img": "img/cards/PAL-EQP-13.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/PAL-EQP-13.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-PWR-19": {
+      "card": {
+        "id": "PAL-PWR-19",
+        "type": "Power-up",
+        "name": "Divine Aegis",
+        "level": 3,
+        "style": "Paladin",
+        "text": "Play when an enemy hits a hero within 2 hexes of you: that hit deals no Damage, and you may move to a hex adjacent to that hero (counts as a Disengage).",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/PAL-PWR-19.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/PAL-PWR-19.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-SPL-07": {
+      "card": {
+        "id": "PAL-SPL-07",
+        "type": "Spell",
+        "name": "Searing Smite",
+        "level": 2,
+        "text": "Smite: when your melee attack hits, it deals +1 Damage and the target is Poisoned 2.",
+        "flavor": "The wound keeps burning with holy fire.",
+        "stats": "Smite: +1 Damage; Poisoned 2",
+        "img": "img/cards/PAL-SPL-07.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/PAL-SPL-07.jpg?v=1.21.0",
+        "school": "Fire",
+        "flip": 1
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "smite",
+          "do": [
+            [
+              "hitDmg",
+              1
+            ],
+            [
+              "poisonTarget",
+              2
+            ]
+          ],
+          "flip": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-SPL-08": {
+      "card": {
+        "id": "PAL-SPL-08",
+        "type": "Spell",
+        "name": "Sanctuary",
+        "level": 2,
+        "text": "You or a hero within Range 3: until the start of your next turn, attacks against that hero get -2 Attack.",
+        "flavor": "A circle of calm in the storm.",
+        "stats": "Range 3; attacks vs hero -2 Attack",
+        "img": "img/cards/PAL-SPL-08.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/PAL-SPL-08.jpg?v=1.21.0",
+        "school": "Holy",
+        "flip": 1
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "ally",
+          "range": 3,
+          "do": [
+            [
+              "target",
+              {
+                "atkVsMe": -2
+              },
+              "ownerNextTurn",
+              "Sanctuary"
+            ]
+          ],
+          "flip": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-SPL-09": {
+      "card": {
+        "id": "PAL-SPL-09",
+        "type": "Spell",
+        "name": "Banishing Smite",
+        "level": 3,
+        "text": "Smite: when your melee attack hits, it deals +2 Damage, and the target can't move or attack on its next turn. Once per fight.",
+        "flavor": "Begone.",
+        "stats": "Smite: +2 Damage; no move/attack",
+        "img": "img/cards/PAL-SPL-09.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/PAL-SPL-09.jpg?v=1.21.0",
+        "school": "Arcane",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "smite",
+          "do": [
+            [
+              "hitDmg",
+              2
+            ],
+            [
+              "stunFull"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "PAL-SPL-10": {
+      "card": {
+        "id": "PAL-SPL-10",
+        "type": "Spell",
+        "name": "Crusader's Mantle",
+        "level": 3,
+        "text": "Aura 2: until the end of the fight, once per round, each hero in your aura (you too) deals +1 Damage on its first melee hit. Once per fight.",
+        "flavor": "The banner rises, and so do they.",
+        "stats": "Aura 2: +1 Damage first melee hit",
+        "img": "img/cards/PAL-SPL-10.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/PAL-SPL-10.jpg?v=1.21.0",
+        "school": "Holy",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "ally",
+          "range": 0,
+          "do": [
+            [
+              "self",
+              {
+                "mantle": 2
+              },
+              "fight",
+              "Crusader's Mantle"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-ABL-09": {
+      "card": {
+        "id": "RNG-ABL-09",
+        "type": "Ability",
+        "name": "Hawk Companion",
+        "level": 2,
+        "text": "Companion: at the start of each fight, place your Hawk within 2 spaces of you (Life 1, Toughness 4, Speed 5; it Flies). It moves on your turn and never attacks. Attacks against an enemy adjacent to your Hawk get +1 Attack.",
+        "flavor": "Eyes in the sky, talons in the way.",
+        "stats": "Hawk: attacks vs adjacent enemy +1",
+        "img": "img/cards/RNG-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": "partial",
+        "companion": "hawk",
+        "note": "Hawk token (Flies, never attacks): attacks vs an enemy next to it get +1 Attack."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-ABL-10": {
+      "card": {
+        "id": "RNG-ABL-10",
+        "type": "Ability",
+        "name": "Slayer's Mark",
+        "level": 3,
+        "text": "When your Marked enemy is defeated, you may move the Mark to another enemy within Range 5 (doesn't use your action).",
+        "flavor": "The hunt never ends.",
+        "stats": "Mark jumps on a kill (free)",
+        "img": "img/cards/RNG-ABL-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "mods": {
+          "slayerMark": true
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-EQP-09": {
+      "card": {
+        "id": "RNG-EQP-09",
+        "type": "Equipment",
+        "name": "Composite Bow",
+        "level": 2,
+        "text": "Weapon, two-handed. Ranged, Range 5. Attacks with this weapon get +1 Attack. Close Quarters: -1 Attack with this weapon while you are Engaged.",
+        "flavor": "Horn, wood and glue, stronger than all three.",
+        "stats": "Range 5; +1 Attack; Close Quarters",
+        "img": "img/cards/RNG-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "weapon": {
+          "kind": "ranged",
+          "range": 5,
+          "atk": 1,
+          "closeQuarters": true
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-EQP-10": {
+      "card": {
+        "id": "RNG-EQP-10",
+        "type": "Equipment",
+        "name": "Thornwood Blades",
+        "level": 3,
+        "text": "Weapon, one-handed pair (counts as one weapon). Melee. Attacks with them get +1 Attack. Once per round, when your attack with them misses, reroll the d6.",
+        "flavor": "Grown, not forged.",
+        "stats": "Melee; +1 Attack; 1/round reroll",
+        "img": "img/cards/RNG-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "weapon": {
+          "kind": "melee",
+          "atk": 1,
+          "rerollMiss": true
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-PWR-19": {
+      "card": {
+        "id": "RNG-PWR-19",
+        "type": "Power-up",
+        "name": "Rain of Thorns",
+        "level": 3,
+        "style": "Ranger",
+        "text": "Play on your turn: make a ranged weapon attack against your Marked enemy and each enemy within 1 hex of it (roll for each). This replaces one of your attacks this turn.",
+        "group": "Hybrid",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/RNG-PWR-19.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/RNG-PWR-19.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-SPL-07": {
+      "card": {
+        "id": "RNG-SPL-07",
+        "type": "Spell",
+        "name": "Lightning Arrow",
+        "level": 2,
+        "text": "Strike: when your ranged attack hits, it deals +1 Damage, and each other enemy adjacent to the target takes 1 Damage (no roll). Once per fight.",
+        "flavor": "The arrow becomes the storm.",
+        "stats": "Strike: +1 Damage; 1 to adjacent",
+        "img": "img/cards/RNG-SPL-07.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/RNG-SPL-07.jpg?v=1.21.0",
+        "school": "Lightning",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "strike",
+          "ranged": true,
+          "do": [
+            [
+              "hitDmg",
+              1
+            ],
+            [
+              "splash",
+              1
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-SPL-08": {
+      "card": {
+        "id": "RNG-SPL-08",
+        "type": "Spell",
+        "name": "Pass without Trace",
+        "level": 2,
+        "text": "You and each hero within 2 spaces of you become Hidden. Once per fight.",
+        "flavor": "Not a broken twig. Not a footprint.",
+        "stats": "You + heroes within 2: Hidden",
+        "img": "img/cards/RNG-SPL-08.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/RNG-SPL-08.jpg?v=1.21.0",
+        "school": "Shadow",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "allWithin",
+          "range": 2,
+          "do": [
+            [
+              "hideT"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-SPL-09": {
+      "card": {
+        "id": "RNG-SPL-09",
+        "type": "Spell",
+        "name": "Conjure Volley",
+        "level": 3,
+        "text": "Choose a space within Range 5. Make a ranged weapon attack against each enemy in it or adjacent to it (roll for each). Once per fight.",
+        "flavor": "A hundred arrows from one.",
+        "stats": "Range 5; attack each enemy in 3x3",
+        "img": "img/cards/RNG-SPL-09.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/RNG-SPL-09.jpg?v=1.21.0",
+        "school": "Arcane",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 5,
+          "area": 1,
+          "weaponAttack": true,
+          "flip": 2
+        },
+        "note": "A ranged weapon attack against each enemy in a 3x3 area (needs a ranged weapon)."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "RNG-SPL-10": {
+      "card": {
+        "id": "RNG-SPL-10",
+        "type": "Spell",
+        "name": "Grasping Vines",
+        "level": 3,
+        "text": "Spell Check against each enemy within 2 spaces of you. Success: push that enemy 1 space away from you, and it gets -1 Attack until the end of its next turn. Once per fight.",
+        "flavor": "The forest drags them back.",
+        "stats": "Within 2: check: push 1, -1 Attack",
+        "img": "img/cards/RNG-SPL-10.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/RNG-SPL-10.jpg?v=1.21.0",
+        "school": "Nature",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "check",
+          "targets": "within",
+          "within": 2,
+          "success": [
+            [
+              "pushT",
+              1
+            ],
+            [
+              "weakenT"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SCH-PWR-01": {
+      "card": {
+        "id": "SCH-PWR-01",
+        "type": "Power-up",
+        "name": "Empowered Cast",
+        "level": 3,
+        "style": "Shared",
+        "text": "Play when you cast a spell that deals Damage: each target it hits, or that fails its save, takes +1 Damage.",
+        "group": "Caster",
+        "shared": "CH",
+        "textOnly": true,
+        "img": "img/cards/SCH-PWR-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SCH-PWR-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SCH-PWR-02": {
+      "card": {
+        "id": "SCH-PWR-02",
+        "type": "Power-up",
+        "name": "Warding Word",
+        "level": 3,
+        "style": "Shared",
+        "text": "Play when an enemy attack or Spell Check targets you or a hero within 3 hexes: that attack roll gets −3, or that Spell Check fails.",
+        "group": "Caster",
+        "shared": "CH",
+        "textOnly": true,
+        "img": "img/cards/SCH-PWR-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SCH-PWR-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHC-ABL-01": {
+      "card": {
+        "id": "SHC-ABL-01",
+        "type": "Ability",
+        "name": "Spell Mastery",
+        "level": 3,
+        "style": "Shared",
+        "text": "Ability: choose one L1 spell you know at the start of each fight; once per round it doesn't flip face down when cast.",
+        "flavor": "",
+        "img": "img/cards/SHC-ABL-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHC-ABL-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHC-EQP-01": {
+      "card": {
+        "id": "SHC-EQP-01",
+        "type": "Equipment",
+        "name": "Orb of Recall",
+        "level": 3,
+        "style": "Shared",
+        "text": "Focus: once per fight, on your turn, flip one face-down spell face up (not a Once per fight spell).",
+        "flavor": "",
+        "img": "img/cards/SHC-EQP-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHC-EQP-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-ABL-01": {
+      "card": {
+        "id": "SHF-ABL-01",
+        "type": "Ability",
+        "name": "Veteran's Edge",
+        "level": 3,
+        "style": "Shared",
+        "text": "Ability: your weapon attacks are Critical hits on a d6 of 5 or 6 (doesn't stack with other 5-6 widening).",
+        "flavor": "",
+        "img": "img/cards/SHF-ABL-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-ABL-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "v04new": true
+      },
+      "rule": {
+        "auto": true,
+        "weaponCrit": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-ABL-02": {
+      "card": {
+        "id": "SHF-ABL-02",
+        "type": "Ability",
+        "name": "Battle Rhythm",
+        "level": 3,
+        "style": "Shared",
+        "text": "Ability: once per round, after your weapon attack misses, your next attack this turn gets +1 Attack.",
+        "flavor": "",
+        "img": "img/cards/SHF-ABL-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-ABL-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "v04new": true
+      },
+      "rule": {
+        "auto": true,
+        "battleRhythm": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-EQP-01": {
+      "card": {
+        "id": "SHF-EQP-01",
+        "type": "Equipment",
+        "name": "Brigandine",
+        "level": 2,
+        "style": "Shared",
+        "text": "Armor: +1 Toughness; once per round a ranged hit on you deals 1 less (min 1). Mid-tier armor between Chainmail and Plate.",
+        "flavor": "",
+        "img": "img/cards/SHF-EQP-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-EQP-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-EQP-02": {
+      "card": {
+        "id": "SHF-EQP-02",
+        "type": "Equipment",
+        "name": "Gauntlets of Might",
+        "level": 2,
+        "style": "Shared",
+        "text": "Gloves: the first melee or thrown hit you make each round deals +1 Damage. The generic '+1 Damage' card the user asked Hybrids to share.",
+        "flavor": "",
+        "img": "img/cards/SHF-EQP-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-EQP-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "v04new": true
+      },
+      "rule": {
+        "auto": true,
+        "might": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-EQP-03": {
+      "card": {
+        "id": "SHF-EQP-03",
+        "type": "Equipment",
+        "name": "Champion's Plate",
+        "level": 3,
+        "style": "Shared",
+        "text": "Armor: +2 Toughness, −1 Speed; doesn't stack with other armor. L3 armor upgrade.",
+        "flavor": "",
+        "img": "img/cards/SHF-EQP-03.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-EQP-03.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-EQP-04": {
+      "card": {
+        "id": "SHF-EQP-04",
+        "type": "Equipment",
+        "name": "Boots of the Charger",
+        "level": 3,
+        "style": "Shared",
+        "text": "Boots: +1 Speed; once per round, after you attack, move 1 hex (counts as a Disengage).",
+        "flavor": "",
+        "img": "img/cards/SHF-EQP-04.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-EQP-04.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHF-PWR-01": {
+      "card": {
+        "id": "SHF-PWR-01",
+        "type": "Power-up",
+        "name": "Unstoppable Charge",
+        "level": 3,
+        "style": "Shared",
+        "text": "Play on your turn: move up to your Speed +2 (counts as a Disengage), then make a melee attack at +2 Attack; a hit deals +1 Damage. The L3 version of Charge.",
+        "flavor": "",
+        "img": "img/cards/SHF-PWR-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHF-PWR-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHH-ABL-01": {
+      "card": {
+        "id": "SHH-ABL-01",
+        "type": "Ability",
+        "name": "Warrior-Priest",
+        "level": 3,
+        "style": "Shared",
+        "text": "Ability: once per round, after you cast a spell, your next weapon attack this turn gets +1 Attack.",
+        "flavor": "",
+        "img": "img/cards/SHH-ABL-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHH-ABL-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "v04new": true
+      },
+      "rule": {
+        "auto": true,
+        "warriorPriest": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHH-EQP-01": {
+      "card": {
+        "id": "SHH-EQP-01",
+        "type": "Equipment",
+        "name": "Spellguard Shield",
+        "level": 3,
+        "style": "Shared",
+        "text": "Shield (martial): +1 Toughness; +1 to your §16 saves, and enemy Spell Checks against you get −1.",
+        "flavor": "",
+        "img": "img/cards/SHH-EQP-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHH-EQP-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "textOnly": true,
+        "v04new": true
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHR-ABL-01": {
+      "card": {
+        "id": "SHR-ABL-01",
+        "type": "Ability",
+        "name": "Battle-Hardened",
+        "level": 2,
+        "style": "Shared",
+        "text": "+1 Life and +1 Resilience. (Universal: printed in all three decks.)",
+        "group": "Fighter",
+        "shared": "ALL",
+        "textOnly": false,
+        "img": "img/cards/SHR-ABL-01.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHR-ABL-01.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "auto": true,
+        "stats": {
+          "life": 1,
+          "res": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "SHR-ABL-02": {
+      "card": {
+        "id": "SHR-ABL-02",
+        "type": "Ability",
+        "name": "Seasoned",
+        "level": 2,
+        "style": "Shared",
+        "text": "Once per round, when you roll a 1 on an attack d6 or a save d6, reroll it and use the new roll. (Universal.)",
+        "group": "Fighter",
+        "shared": "ALL",
+        "textOnly": true,
+        "img": "img/cards/SHR-ABL-02.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/SHR-ABL-02.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WAR-ABL-09": {
+      "card": {
+        "id": "WAR-ABL-09",
+        "type": "Ability",
+        "name": "Bodyguard",
+        "level": 2,
+        "text": "Once per round, when a hero adjacent to you is hit, you may take that hit instead (use your own armor and abilities against the Damage).",
+        "flavor": "Not them. Me.",
+        "stats": "Take an adjacent ally's hit, 1/round",
+        "img": "img/cards/WAR-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": false,
+        "note": "Bodyguard: move the Damage to yourself with the Life +/- buttons."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WAR-EQP-09": {
+      "card": {
+        "id": "WAR-EQP-09",
+        "type": "Equipment",
+        "name": "Warhammer",
+        "level": 2,
+        "text": "Weapon, two-handed. Melee. Attacks with this weapon get +1 Attack. On a hit, you may push the target 1 space away from you.",
+        "flavor": "Every blow lands like a falling bell.",
+        "stats": "+1 Attack (this weapon); push 1 on hit",
+        "img": "img/cards/WAR-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": "partial",
+        "weapon": {
+          "kind": "melee",
+          "atk": 1
+        },
+        "note": "Push 1 on hit: turn on \"Free move\" and drag the target."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WAR-EQP-10": {
+      "card": {
+        "id": "WAR-EQP-10",
+        "type": "Equipment",
+        "name": "Plate Armor",
+        "level": 3,
+        "text": "Armor. +1 Toughness and -1 Speed. Once per round, when you are hit, reduce that Damage by 1 (minimum 0).",
+        "flavor": "A walking fortress, if a slow one.",
+        "stats": "+1 Toughness; -1 Speed; -1 Damage/round",
+        "img": "img/cards/WAR-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "stats": {
+          "tough": 1,
+          "speed": -1
+        },
+        "plate": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WAR-EQP-12": {
+      "card": {
+        "id": "WAR-EQP-12",
+        "type": "Equipment",
+        "name": "Runed Greatsword",
+        "level": 3,
+        "style": "Warrior",
+        "text": "Weapon, two-handed. Melee. Attacks with this weapon get +1 Attack. Once per round, when you hit with it, one hero adjacent to you gets +1 Toughness until the start of your next turn.",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/WAR-EQP-12.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/WAR-EQP-12.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WAR-PWR-21": {
+      "card": {
+        "id": "WAR-PWR-21",
+        "type": "Power-up",
+        "name": "Shield Wall",
+        "level": 2,
+        "style": "Warrior",
+        "text": "Play on your turn while you have a shield: until the start of your next turn, you and each hero adjacent to you get +1 Toughness, and you can't be pushed or pulled.",
+        "group": "Fighter",
+        "shared": "",
+        "img": "img/cards/WAR-PWR-21.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/WAR-PWR-21.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "auto": true,
+        "when": "turn",
+        "req": [
+          "hasShield"
+        ],
+        "do": []
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WAR-PWR-22": {
+      "card": {
+        "id": "WAR-PWR-22",
+        "type": "Power-up",
+        "name": "Unbreakable Stand",
+        "level": 3,
+        "style": "Warrior",
+        "text": "Play on your turn: until the start of your next turn, enemies within 2 hexes of you must attack you if they can, and each hit against you deals 1 less Damage (minimum 1).",
+        "group": "Fighter",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/WAR-PWR-22.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/WAR-PWR-22.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-ABL-09": {
+      "card": {
+        "id": "WIZ-ABL-09",
+        "type": "Ability",
+        "name": "Overchannel",
+        "level": 2,
+        "text": "Once per fight, when your Spell Attack hits, it deals +2 Damage.",
+        "flavor": "Pour it all in.",
+        "stats": "1/fight: +2 Damage (Spell Attack)",
+        "img": "img/cards/WIZ-ABL-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "triggers": [
+          {
+            "on": "hitDmg",
+            "cond": "spell",
+            "per": "fight",
+            "dmg": 2
+          }
+        ]
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-ABL-10": {
+      "card": {
+        "id": "WIZ-ABL-10",
+        "type": "Ability",
+        "name": "Potent Spells",
+        "level": 3,
+        "text": "Your Spell Attacks are Critical hits on a d6 of 5 or 6. A Critical spell hit deals +1 Damage.",
+        "flavor": "Every spell lands like a promise kept.",
+        "stats": "Spell Critical on 5-6: +1 Damage",
+        "img": "img/cards/WIZ-ABL-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "mods": {
+          "spellCritMin": 5,
+          "spellCritDmg": 1
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-EQP-09": {
+      "card": {
+        "id": "WIZ-EQP-09",
+        "type": "Equipment",
+        "name": "Fire Scroll",
+        "level": 2,
+        "text": "Scroll. Once per fight, cast Fireball (WIZ-SPL-14) even if you didn't pick it. This is your spell for the turn.",
+        "flavor": "The words are already smoking.",
+        "stats": "1/fight: cast Fireball",
+        "img": "img/cards/WIZ-EQP-09.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "activate": {
+          "phase": "turn",
+          "per": "fight",
+          "label": "Fire Scroll: cast Fireball",
+          "usesAction": true,
+          "do": [
+            [
+              "castFree",
+              "WIZ-SPL-14L"
+            ]
+          ]
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-EQP-10": {
+      "card": {
+        "id": "WIZ-EQP-10",
+        "type": "Equipment",
+        "name": "Lightning Scroll",
+        "level": 3,
+        "text": "Scroll. Once per fight, cast Chain Lightning (WIZ-SPL-18) even if you didn't pick it. This is your spell for the turn.",
+        "flavor": "It hums in the case.",
+        "stats": "1/fight: cast Chain Lightning",
+        "img": "img/cards/WIZ-EQP-10.jpg?v=1.21.0",
+        "hasArt": true
+      },
+      "rule": {
+        "auto": true,
+        "activate": {
+          "phase": "turn",
+          "per": "fight",
+          "label": "Lightning Scroll: cast Chain Lightning",
+          "usesAction": true,
+          "do": [
+            [
+              "castFree",
+              "WIZ-SPL-18L"
+            ]
+          ]
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-PWR-13": {
+      "card": {
+        "id": "WIZ-PWR-13",
+        "type": "Power-up",
+        "name": "Arcane Cataclysm",
+        "level": 3,
+        "style": "Wizard",
+        "text": "Play when you cast an L2 or L3 area spell: its save DC is +2 for this cast.",
+        "group": "Caster",
+        "shared": "",
+        "textOnly": true,
+        "img": "img/cards/WIZ-PWR-13.jpg?v=1.21.0",
+        "imgFull": "img/cards/full/WIZ-PWR-13.jpg?v=1.21.0",
+        "hasArt": false,
+        "flavor": ""
+      },
+      "rule": {
+        "when": "manual",
+        "textOnly": true
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-14": {
+      "card": {
+        "id": "WIZ-SPL-14",
+        "type": "Spell",
+        "name": "Fireball II",
+        "level": 2,
+        "text": "Choose a space within Range 7. The area is that space and the 6 around it (Burst 1, 7 spaces). Each creature in the area other than you rolls 1d6 + Resilience vs 3 + your Skill. Fail: 2 Damage. Save: 1 Damage. Hits allies in the area too.",
+        "flavor": "Duck.",
+        "stats": "Range 7; Burst 1; 2 Damage (save 1)",
+        "img": "img/cards/WIZ-SPL-14.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-14.jpg?v=1.21.0",
+        "school": "Fire",
+        "upgradeOf": "Fireball",
+        "v1102": true,
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 7,
+          "ownRange": true,
+          "dmg": 2,
+          "area": 1,
+          "flip": 2
+        },
+        "note": "Fireball II: Burst 1 around any space in Range 7; hits allies; no once-per-fight limit."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-14L": {
+      "card": {
+        "id": "WIZ-SPL-14L",
+        "type": "Scroll spell",
+        "name": "Fireball",
+        "level": 2,
+        "text": "Choose a space within Range 4. Make a Spell Attack against each enemy within 1 space of it (roll for each). Hit: 1 Damage. Once per fight.",
+        "flavor": "Duck.",
+        "stats": "Range 4; enemies within 1: 1 Damage",
+        "img": "img/cards/legacy/WIZ-SPL-14L.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/legacy/WIZ-SPL-14L-full.jpg?v=1.21.0",
+        "school": "Fire",
+        "scrollOnly": true
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 5,
+          "dmg": 1,
+          "area": 1
+        },
+        "note": "The OLD Fireball (v1.10.1), cast only by the Fire Scroll (WIZ-EQP-09) until the user decides."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-15": {
+      "card": {
+        "id": "WIZ-SPL-15",
+        "type": "Spell",
+        "name": "Frost Nova II",
+        "level": 2,
+        "text": "Each enemy adjacent to you (the 6 spaces around you) rolls 1d6 + Resilience vs 3 + your Skill. Fail: 2 Damage and -1 Attack until the end of its next turn. Save: 1 Damage, no -1 Attack. Then you may move 1 space.",
+        "flavor": "The air around you shatters into ice.",
+        "stats": "Adjacent enemies: 2 Damage, -1 Attack (save 1)",
+        "img": "img/cards/WIZ-SPL-15.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-15.jpg?v=1.21.0",
+        "school": "Frost",
+        "upgradeOf": "Frost Nova",
+        "v1102": true,
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "check",
+          "targets": "within",
+          "within": 1,
+          "enemiesOnly": true,
+          "dmg": 2,
+          "success": [
+            [
+              "weakenT"
+            ]
+          ],
+          "after": [
+            [
+              "freeMove",
+              1
+            ]
+          ],
+          "flip": 2
+        },
+        "note": "Frost Nova II: every enemy next to you; fail = -1 Attack until the end of its next turn; then you may move 1."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-16": {
+      "card": {
+        "id": "WIZ-SPL-16",
+        "type": "Spell",
+        "name": "Invisibility",
+        "level": 2,
+        "text": "You or a hero within Range 3 becomes Hidden. Once per fight.",
+        "flavor": "Now you see me.",
+        "stats": "Range 3: become Hidden",
+        "img": "img/cards/WIZ-SPL-16.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-16.jpg?v=1.21.0",
+        "school": "Shadow",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "ally",
+          "range": 3,
+          "do": [
+            [
+              "hideT"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-17": {
+      "card": {
+        "id": "WIZ-SPL-17",
+        "type": "Spell",
+        "name": "Cure",
+        "level": 2,
+        "text": "You or a hero within Range 3 heals 2 Life. Once per fight.",
+        "flavor": "Warm light knits the wound closed.",
+        "stats": "Range 3; heal 2",
+        "img": "img/cards/WIZ-SPL-17.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-17.jpg?v=1.21.0",
+        "school": "Healing",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "ally",
+          "range": 3,
+          "do": [
+            [
+              "healT",
+              2
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-18": {
+      "card": {
+        "id": "WIZ-SPL-18",
+        "type": "Spell",
+        "name": "Chain Lightning II",
+        "level": 3,
+        "text": "Choose an enemy within Range 8, then up to 2 more different enemies, each within 2 spaces of the last one. Each of them rolls 1d6 + Resilience vs 3 + your Skill. Fail: 2 Damage. Save: 1 Damage.",
+        "flavor": "It jumps. And jumps. And jumps.",
+        "stats": "Range 8; up to 3 enemies; 2 Damage (save 1)",
+        "img": "img/cards/WIZ-SPL-18.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-18.jpg?v=1.21.0",
+        "school": "Lightning",
+        "upgradeOf": "Chain Lightning",
+        "v1102": true,
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 8,
+          "ownRange": true,
+          "dmg": 2,
+          "chain": {
+            "jumps": 2,
+            "within": 2
+          },
+          "enemiesOnly": true,
+          "flip": 2
+        },
+        "note": "Chain Lightning II: an enemy in Range 8, then up to 2 more, each within 2 of the one before; a save each."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-18L": {
+      "card": {
+        "id": "WIZ-SPL-18L",
+        "type": "Scroll spell",
+        "name": "Chain Lightning",
+        "level": 3,
+        "text": "Make a Spell Attack against each of up to 3 different enemies within Range 4 (roll for each). Hit: 1 Damage.",
+        "flavor": "It jumps. And jumps. And jumps.",
+        "stats": "Range 4; up to 3 enemies; 1 Damage",
+        "img": "img/cards/legacy/WIZ-SPL-18L.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/legacy/WIZ-SPL-18L-full.jpg?v=1.21.0",
+        "school": "Lightning",
+        "scrollOnly": true
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 5,
+          "dmg": 1,
+          "count": 3,
+          "distinct": true
+        },
+        "note": "The OLD Chain Lightning (v1.10.1), cast only by the Lightning Scroll (WIZ-EQP-10) until the user decides."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-19": {
+      "card": {
+        "id": "WIZ-SPL-19",
+        "type": "Spell",
+        "name": "Stone Grip",
+        "level": 3,
+        "text": "Spell Check, Range 3. Success: the target can't move or attack on its next turn. Once per fight.",
+        "flavor": "The ground closes around their feet.",
+        "stats": "Range 3; check: no move or attack",
+        "img": "img/cards/WIZ-SPL-19.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-19.jpg?v=1.21.0",
+        "school": "Earth",
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "check",
+          "range": 3,
+          "success": [
+            [
+              "stunFull"
+            ]
+          ],
+          "flip": 2
+        }
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-20": {
+      "card": {
+        "id": "WIZ-SPL-20",
+        "type": "Spell",
+        "name": "Disintegrate II",
+        "level": 3,
+        "text": "Spell Attack, Range 8, at +1 Attack. Hit: 3 Damage.",
+        "flavor": "There was an enemy there a moment ago.",
+        "stats": "Range 8; +1 Attack; 3 Damage",
+        "img": "img/cards/WIZ-SPL-20.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-20.jpg?v=1.21.0",
+        "school": "Arcane",
+        "upgradeOf": "Disintegrate",
+        "v1102": true,
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 8,
+          "ownRange": true,
+          "atk": 1,
+          "dmg": 3,
+          "flip": 2
+        },
+        "note": "Disintegrate II: Range 8 (range only change)."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-21": {
+      "card": {
+        "id": "WIZ-SPL-21",
+        "type": "Spell",
+        "name": "Lightning Bolt",
+        "level": 2,
+        "school": "Lightning",
+        "flavor": "Lightning cuts a straight road through the dark.",
+        "stats": "Line 7; 2 Damage (save 1)",
+        "text": "The area is a straight line of 7 spaces from you (Line 7). Each creature in the area other than you rolls 1d6 + Resilience vs 3 + your Skill. Fail: 2 Damage. Save: 1 Damage. Hits allies in the line.",
+        "img": "img/cards/WIZ-SPL-21.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-21.jpg?v=1.21.0",
+        "v1102": true,
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 7,
+          "ownRange": true,
+          "line": 7,
+          "dmg": 2,
+          "flip": 2
+        },
+        "note": "Lightning Bolt: a 7-space line from you, any direction; hits allies in the line."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-22": {
+      "card": {
+        "id": "WIZ-SPL-22",
+        "type": "Spell",
+        "name": "Fire Bolt II",
+        "level": 2,
+        "school": "Fire",
+        "flavor": "Same flame, a longer arm, a steadier aim.",
+        "stats": "Range 7; 2 Damage",
+        "text": "Spell Attack, Range 7. Hit: 2 Damage.",
+        "img": "img/cards/WIZ-SPL-22.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-22.jpg?v=1.21.0",
+        "v1102": true,
+        "flip": 1
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 7,
+          "ownRange": true,
+          "dmg": 2,
+          "flip": 1
+        },
+        "note": "Fire Bolt II: Spell Attack, Range 7, 2 Damage, no -1 Attack."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    },
+    "WIZ-SPL-23": {
+      "card": {
+        "id": "WIZ-SPL-23",
+        "type": "Spell",
+        "name": "Ice Storm",
+        "level": 3,
+        "school": "Frost",
+        "flavor": "The sky falls in pieces, and every piece is cold.",
+        "stats": "Range 8; Burst 2; 2 Damage, -1 Attack (save 1)",
+        "text": "Choose a space within Range 8. The area is every space within 2 of it (Burst 2, 19 spaces). Each creature in the area other than you rolls 1d6 + Resilience vs 3 + your Skill. Fail: 2 Damage and -1 Attack until the end of its next turn. Save: 1 Damage, no -1 Attack. Hits allies. Once per fight.",
+        "img": "img/cards/WIZ-SPL-23.jpg?v=1.21.0",
+        "hasArt": true,
+        "imgFull": "img/cards/full/WIZ-SPL-23.jpg?v=1.21.0",
+        "v1102": true,
+        "flip": 2
+      },
+      "rule": {
+        "auto": true,
+        "spell": {
+          "kind": "attack",
+          "range": 8,
+          "ownRange": true,
+          "dmg": 2,
+          "area": 2,
+          "onHit": [
+            [
+              "weakenT"
+            ]
+          ],
+          "flip": 2
+        },
+        "note": "Ice Storm: Burst 2 around any space in Range 8; fail = -1 Attack until the end of its next turn; hits allies; once per fight."
+      },
+      "face": null,
+      "offers": [],
+      "studio": null
+    }
+  }
+}

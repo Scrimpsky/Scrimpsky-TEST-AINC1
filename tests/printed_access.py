@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 
 with Path(__file__).with_suffix('.csv').open() as f:
     faces = list(csv.DictReader(f))
-assert len({r['id'] for r in faces}) == 230
+assert len({r['id'] for r in faces}) == 227
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'), args=['--disable-gpu'])
     t = browser.new_page(viewport={'width':1600,'height':900})
