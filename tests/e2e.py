@@ -824,7 +824,8 @@ with sync_playwright() as p:
     # --- 2b. NPC hero Dashes when nothing is reachable ---
     vex = make_turn('Vex'); place({vex: [2, 9], mer: [2, 13], mon[0]: [25, 3], mon[1]: [26, 6], mon[2]: [26, 10], mon[3]: [25, 14]})
     J(page, "CONFIG.heroAI.delayMs=30;")
-    page.click(f'[data-hctl="{vex}"]')
+    check(not page.locator('[data-hctl]').count(), 'Controller assignments are locked in combat')
+    J(page, f"const h=A.byId('{vex}');h.control='npc';A.mp.autoHeroTurn(h);")
     for _ in range(100):
         page.wait_for_timeout(100)
         if answer_modals(page): continue

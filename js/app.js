@@ -325,7 +325,77 @@ if (store.pool === 'Basic Goblins only') store.pool = 'Skeleton Warriors only';
 for (const enc of [store.custom, ...Object.values(store.savedEncounters || {})]) {
   for (const it of enc?.items || []) if (oldCreatures.has(it.kind)) it.kind = oldCreatures.get(it.kind);
 }
-const save = () => { localStorage.setItem(KEY, JSON.stringify(store)); if (MP.onSave) MP.onSave(); };   // M3: an online table shares the map / encounter setup
+// Generated heroes live in this tab. Only explicit saves put them in the catalog.
+const partyKey=KEY+'.temporary';
+const temporary=JSON.parse(sessionStorage.getItem(partyKey)||'[]');
+for(const {hero,index} of temporary){
+  if(!store.characters.some(c=>c.id===hero.id) && store.seats.length<C.maxHeroes){
+    store.characters.push(hero);
+    store.seats.splice(index,0,hero.id);
+  }
+}
+function persistParty(){
+  const guests=store.characters.filter(c=>c.temporary && store.seats.includes(c.id));
+  const saved=store.characters.filter(c=>!c.temporary);
+  sessionStorage.setItem(partyKey,JSON.stringify(guests.map(hero=>({hero,index:store.seats.indexOf(hero.id)})).sort((a,b)=>a.index-b.index)));
+  localStorage.setItem(KEY,JSON.stringify({...store,characters:saved,seats:store.seats.filter(id=>saved.some(c=>c.id===id))}));
+}
+function openPartyRoll(){
+  const remote=()=>MP.extraChars?.()||[];
+  const local=store.seats.map(id=>store.characters.find(c=>c.id===id));
+  if(partyInfo().n>C.maxHeroes){toast("Remove extra seats before generating a party.");return;}
+  const stamp=()=>JSON.stringify([store.seats.map(id=>[id,!!MP.reserved?.(id)]),remote().map(c=>[c.id,c.style])]);
+  const initial=stamp(), visitors=remote();
+  const fixed=c=>c && (!c.temporary || c.control==='user' || MP.reserved?.(c.id));
+  const slots=local.slice();
+  while(slots.length+visitors.length<C.maxHeroes)slots.push(null);
+  const locked=new Set(slots.flatMap((c,i)=>c?.locked?[i]:[]));
+  const key=()=>slots.map(c=>c?.style).sort().join('|');
+  function roll(one){
+    const before=key();
+    const free=slots.flatMap((c,i)=>!fixed(c)&&!locked.has(i)&&(one==null||one===i)?[i]:[]);
+    if(!free.length)return;
+    const taken=new Set([...visitors,...slots.filter((_,i)=>!free.includes(i))].map(c=>c.style));
+    const pool=window.QUICK_PLAY.heroes.filter(h=>!taken.has(h.style));
+    const old=new Set(slots.map(c=>c?.style));
+    // Choose at least one class outside the previous lineup, even for a single reroll.
+    const fresh=pool.filter(h=>!old.has(h.style));
+    if(!fresh.length || pool.length<free.length)return;
+    const pick=a=>a[Math.floor(Math.random()*a.length)];
+    free.forEach((i,j)=>{
+      const h=pick(j?pool:fresh);
+      pool.splice(pool.indexOf(h),1);
+      const c={id:uid(),temporary:true,owner:store.current,control:'npc',level:1,
+        name:h.name,style:h.style,type:typeOfStyle(h.style),classCard:classCardOf(h.style).id};
+      for(const g of CGROUPS)c[g]=h[g].slice();
+      c.build=buildFromChar(c);
+      slots[i]=c;
+    });
+    if(key()!==before)draw();
+  }
+  const dlg=quickDialog(document.body,'Adventure Party',
+    '<p>Saved and assigned heroes stay seated. Lock a favorite or reroll a single seat.</p><div id="partyRoll"></div><button id="rerollAll">Reroll unlocked</button>',()=>{
+      if(initial!==stamp()||MP.remote){toast('The party changed. Open Generate Party again.');return;}
+      store.characters=store.characters.filter(c=>!c.temporary).concat(slots.filter(c=>c.temporary));
+      slots.forEach((c,i)=>{if(c.temporary)c.locked=locked.has(i);});
+      store.seats=slots.map(c=>c.id);
+      save();showLobby();
+    },'Seat Party');
+  function draw(){
+    $('#partyRoll',dlg).innerHTML=[...slots,...visitors].map((c,i)=>{
+      const pinned=fixed(c)||i>=slots.length;
+      return `<div class="roll-row"><img alt="" src="${esc(heroPortrait(c.classCard))}"><span><b>${esc(c.name)}</b><br>${esc(c.style)}</span>
+        ${pinned?'Seated':`<button data-lock="${i}" aria-pressed="${locked.has(i)}" class="${locked.has(i)?'on':''}">${locked.has(i)?'Unlock':'Lock'}</button>
+        <button data-roll="${i}" ${locked.has(i)?'disabled':''}>Reroll</button>`}</div>`;
+    }).join('');
+    $$('[data-lock]',dlg).forEach(b=>b.onclick=()=>{const i=+b.dataset.lock; if(locked.has(i))locked.delete(i);else locked.add(i);draw();});
+    $$('[data-roll]',dlg).forEach(b=>b.onclick=()=>roll(+b.dataset.roll));
+    $('#rerollAll',dlg).disabled=slots.every((c,i)=>fixed(c)||locked.has(i));
+  }
+  $('#rerollAll',dlg).onclick=()=>roll();
+  if(slots.includes(null))roll();else draw();
+}
+const save = () => { persistParty(); if (MP.onSave) MP.onSave(); };   // M3: an online table shares the map / encounter setup
 
 // ---------------- modal helpers ----------------
 function modal(html, cls = '') {
@@ -653,12 +723,13 @@ function lobbyBg() {
 window.addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return;
   try { const o = JSON.parse(e.newValue); if (o.mapId && o.mapId !== store.mapId) { store.mapId = o.mapId; if (document.body.classList.contains('lobby')) { lobbyBg(); const sel = $('#mapSel'); if (sel) sel.value = o.mapId; } } } catch (_) {} });
 function showLobby(flashId) {
+  store.characters=store.characters.filter(c=>!c.temporary||store.seats.includes(c.id));
   document.body.className = 'lobby tavern';
   store.seats = store.seats.filter(id => store.characters.some(c => c.id === id && isPlayable(c.style))).slice(0, C.maxHeroes || 99);
   const staged = store.seats.map(id => store.characters.find(c => c.id === id));
   const lvl = Math.max(1, ...staged.map(c => c.level)), PI = partyInfo();
   const ctl = c => c.control === 'npc' ? 'npc' : 'user';
-  const catalog = store.characters.map(c => { const on = store.seats.includes(c.id), ok = isPlayable(c.style);
+  const catalog = store.characters.filter(c=>!c.temporary).map(c => { const on = store.seats.includes(c.id), ok = isPlayable(c.style);
     return `<div class="cat-tile ${on ? 'staged' : ''} ${flashId === c.id ? 'flash' : ''}" data-char="${c.id}" draggable="${ok && !on}" title="${ok ? (on ? 'At the table' : 'Drag to the table or choose Join') : 'This deck is not playable yet'}">
       ${CARD[c.classCard] ? cardImg(c.classCard) : ''}
       <div class="cat-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)} · ${esc(c.type || typeOfStyle(c.style))}</div><div class="muted small">by ${esc(c.owner)}</div>
@@ -668,12 +739,14 @@ function showLobby(flashId) {
   const stagedHtml = staged.map(c => `<div class="stg ${ctl(c)}" data-char="${c.id}" draggable="true" title="Drag back to the catalog to leave the table">
       ${CARD[c.classCard] ? `<img class="cardimg" data-zoom="${esc(c.classCard)}" src="${esc(heroPortrait(c.classCard))}" alt="${esc(c.style)}">` : ''}
       <div class="stg-info"><b>${esc(c.name)}</b><div class="muted small">L${c.level} ${esc(c.style)}</div>
-        <div class="toggle ctl"><button data-ctl="${c.id}|user" aria-pressed="${ctl(c) === 'user'}" class="${ctl(c) === 'user' ? 'on' : ''}" title="You control this hero">Player</button><button data-ctl="${c.id}|npc" aria-pressed="${ctl(c) === 'npc'}" class="${ctl(c) === 'npc' ? 'on' : ''}" title="An AI controls this hero.">NPC</button></div></div>
+        ${MP.active&&!MP.remote?`<div class="ctl"><button data-manage title="Assign controller">${esc(MP.controllerName(c))} ▾</button></div>`:`        <div class="toggle ctl"><button data-ctl="${c.id}|user" aria-pressed="${ctl(c) === 'user'}" class="${ctl(c) === 'user' ? 'on' : ''}" title="You control this hero">Player</button><button data-ctl="${c.id}|npc" aria-pressed="${ctl(c) === 'npc'}" class="${ctl(c) === 'npc' ? 'on' : ''}" title="An AI controls this hero.">NPC</button></div>`}</div>
+      ${c.temporary?`<button class="saveGuest" data-saveguest="${c.id}">Save to Catalog</button>`:''}
       <button class="unstage" data-unstage="${c.id}" title="Leave the table">Leave Table</button></div>`).join('');
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><i title="${esc(C.version)}">The Tavern</i><span>Signed in as <b>${esc(store.current)}</b></span><button id="signout">Switch player</button></header>
   <div class="lobby-grid three">
-    <section class="panel catpanel" id="catalog"><h2>Character Catalog <small>${store.characters.length}</small></h2>
+    <section class="panel catpanel" id="catalog"><h2>Character Catalog <small>${store.characters.filter(c=>!c.temporary).length}</small></h2>
       <button id="create">Create Character</button>
+      ${MP.remote?'':'<button id="generateParty">Generate Party</button>'}
       <div class="catalog">${catalog}</div><div id="charView"></div>
     </section>
     <main class="inn">
@@ -703,9 +776,16 @@ function showLobby(flashId) {
   const unstage = id => { store.seats = store.seats.filter(x => x !== id); save(); showLobby(); };
   $('#signout').onclick = showStart;
   $('#create').onclick = () => openCreator();
+  if($('#generateParty'))$('#generateParty').onclick=openPartyRoll;
+  $$('[data-saveguest]').forEach(b=>b.onclick=()=>{
+    const c=staged.find(x=>x.id===b.dataset.saveguest);
+    delete c.temporary; delete c.locked; c.created=new Date().toISOString();
+    save();showLobby(c.id);
+  });
   $$('[data-stage]').forEach(b => b.onclick = () => stage(b.dataset.stage));
   $$('[data-unstage]').forEach(b => b.onclick = () => unstage(b.dataset.unstage));
   $$('[data-edit]').forEach(b => b.onclick = () => openCreator(store.characters.find(c => c.id === b.dataset.edit)));
+  $$('[data-manage]').forEach(b=>b.onclick=MP.manage);
   $$('[data-ctl]').forEach(b => b.onclick = () => { const [id, v] = b.dataset.ctl.split('|'); const c = store.characters.find(x => x.id === id); c.control = v; save(); showLobby(); });
   // drag and drop: catalog tile -> Adventure Party; staged tile -> back to the catalog
   $$('[draggable="true"][data-char]').forEach(el => el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', (el.classList.contains('stg') ? 'out:' : 'in:') + el.dataset.char); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); }));
@@ -2046,12 +2126,17 @@ function buildEncounter(nHeroes, level) {
   return { list: best, ep: bestEp, budget };
 }
 function baseUnit(extra) { return { fx: [], poison: 0, turnCount: 0, usedFight: new Set(), usedRound: new Set(), ...extra }; }
-function makeHero(ch, i) {
+function heroStats(ch) {
   ch = { ...ch, equipment: (ch.equipment || []).filter(id => CARD[id]), abilities: (ch.abilities || []).filter(id => CARD[id]), powerups: (ch.powerups || []).filter(id => CARD[id]) };   // v1.18: older saves may name a card id that no longer exists — skip it instead of crashing
   const type = ch.type || typeOfStyle(ch.style);
   const base = levelBase(type, ch.level, ch.style), b = cardBonuses([...ch.equipment, ...ch.abilities]);
   if (C.v114 && C.statCap[ch.level] != null) Object.keys(b).forEach(k => { if (b[k] > C.statCap[ch.level]) b[k] = C.statCap[ch.level]; });   // v1.14 §19: the L1 +2 cap (Equipment + Abilities) also caps Toughness
   const s = {}; Object.keys(base).forEach(k => s[k] = base[k] + b[k]);
+  return s;
+}
+function makeHero(ch,i){
+  const type=ch.type||typeOfStyle(ch.style),s=heroStats(ch);
+  ch={...ch,equipment:(ch.equipment||[]).filter(id=>CARD[id]),abilities:(ch.abilities||[]).filter(id=>CARD[id]),powerups:ch.powerups||[]};
   return baseUnit({ id: 'h' + i, side: 'pc', name: ch.name, owner: ch.owner, charId: ch.id, control: ch.control === 'npc' ? 'npc' : 'user', style: ch.style, type, level: ch.level, classCard: ch.classCard,
     cards: { equipment: [...ch.equipment], abilities: [...ch.abilities] }, picks: {...C.picks[type][ch.level],slots:C.picks[type][ch.level].slots+Number(ch.equipment.includes('L1X-001'))},
     stats: s, life: s.life, maxLife: s.life, deck: shuffle(ch.powerups.filter(id => CARD[id])), hand: [], discard: [], playsUsed: 0, preplays: 0, attacks: [], thrown: {}, moveLeft: 0, freeMove: 0,
@@ -2122,6 +2207,9 @@ function placeArea(list, area) {
   list.forEach(u => { u.c = -9; u.r = -9; const h = spaced.find(h => !occupied(h.c, h.r, u)) || { c: Math.round(17 * GK), r: Math.round(9 * GK) }; u.c = h.c; u.r = h.r; });
 }
 function startTable() {
+  if(MP.remote)return;
+  if(MP.pendingOffer?.()){MP.manage();return;}
+  if(partyInfo().n>C.maxHeroes){toast('Remove extra heroes before starting.');return;}
   Object.assign(camera, { x: 0, y: 0, zoom: 1, log: true });
   UNDO.stack = []; UI.open.clear();
   const chars = [...store.seats.map(id => store.characters.find(c => c.id === id)), ...(MP.extraChars ? MP.extraChars() : [])].filter(c => c && isPlayable(c.style)).slice(0, C.maxHeroes || 99);
@@ -2132,7 +2220,7 @@ function startTable() {
   const enc = custom.length ? { list: custom.map(it => ({ ...MON[it.kind], label: it.label })), ep: encEp(custom, lvl), budget, custom: true, area: store.custom.area }
     : buildEncounter(chars.length, lvl);
   const count = {};
-  G = { heroes: chars.map((c, i) => makeHero(c, i)), monsters: [], log: [], round: 0, order: [], turn: -1, phase: 'setup', acted: new Set(), groups: {},
+  G = { heroes: chars.map((c, i) => makeHero(MP.forAdventure(c), i)), monsters: [], log: [], round: 0, order: [], turn: -1, phase: 'setup', acted: new Set(), groups: {},
     dmMode: store.dmMode, map: C.maps.find(m => m.id === store.mapId) || C.maps[0], atk: null, busy: false, over: null, enc, freeMove: false };
   setGrid(G.map);
   G.monsters = enc.list.map((t, i) => { count[t.name] = (count[t.name] || 0) + 1; return makeMonster(t, i, count[t.name]); });
@@ -2287,6 +2375,7 @@ function draw(h, n, first) {
 
 // ---- turns ----
 async function nextTurn() {
+  MP.returnOnlineHeroes?.();
   delete G.aiPlay;
   if (checkEnd()) return;
   for (let guard = 0; guard < 60; guard++) {
@@ -5757,7 +5846,7 @@ function heroPanel(h, extra = '') {
       <span class="party-chevron">${cur ? '◆' : open ? '▾' : '▸'}</span>
       <div class="party-life"><strong>♥ ${h.life}/${h.maxLife}</strong>${lifeBar(h)}${lifeBtns(h)}</div>
       <div class="party-meta">
-        <button class="small ctlbtn ${h.control === 'npc' ? 'npc' : ''}" data-hctl="${h.id}" title="Change who controls this hero">${h.control === 'npc' ? 'NPC' : 'Player'}</button>
+        <span class="fixed-controller">${h.control === 'npc' ? 'NPC' : 'Player'}</span>
         <span title="${esc(h.owner)}">${esc(h.owner)}</span>${reactionBoxHtml(h)}
       </div>
     </div>
@@ -5920,7 +6009,7 @@ function setAtkWeapon(v) { if (!G.atk || G.atk.d6 != null) return; G.atk.weapon 
 function adjDmg(d) { if (!G.atk) return; G.atk.adjust += d < 0 ? -1 : 1; evalAttack(); renderTable(); }
 function endBearForm(h) { h.fx = h.fx.filter(f => !f.bear); log(`${h.name} ends Bear form.`, 'play'); renderTable(); }
 function renameHero(h, v) { v = String(v || '').trim().slice(0, 50); if (!h || !v) { renderTable(); return; }
-  const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch) { ch.name = v; delete ch.baseName; delete ch.nameTitle; save(); } renderTable(); }
+  const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch && !MP.active) { ch.name = v; delete ch.baseName; delete ch.nameTitle; save(); } renderTable(); }
 function playFromHand(h, id) { const fx = FX[id] || {}; if (fx.when === 'beforeRoll' && !G.atk) G.atk = newAttack(h); return playCard(h, id); }
 function dashNow(h) { doDash(h); renderTable(); }
 // v1.13 (notes 2, 6, 7): the selected weapon or spell drives the range highlight. Selecting a weapon card also switches the
@@ -5985,7 +6074,7 @@ function heroSheet(h, heroView) {
       <div><input id="heroName" class="${h.name.length > 16 ? 'long-name' : ''}" aria-label="Character name" maxlength="50" value="${esc(h.name)}" title="Edit name">
         <div>Level ${h.level} · ${esc(h.style)}</div>
         <small>${esc(h.owner || '')}</small>
-        ${heroView ? `<button class="small ctlbtn" data-hctl="${h.id}">${h.control === 'npc' ? 'NPC' : 'Player'}</button>` : ''}
+        ${heroView ? `<span class="fixed-controller">${h.control === 'npc' ? 'NPC' : 'Player'}</span>` : ''}
       </div>
     </div>
     <div class="sheet-line"><b>Life &nbsp; ${h.life} / ${h.maxLife}</b>${heroView ? lifeBtns(h) : ''}</div>${lifeBar(h)}
@@ -6506,10 +6595,6 @@ function wire() {
   on('#dmDash', U(() => `${current()?.name} Dash`, () => { const m = current(); if (m.dashed || m.attacksMade) return; npcDash(m, 'Human DM'); renderTable(); }));
   on('#dmFog', U(() => `${current()?.name} Fog Cloud`, () => { const m = current(); if (fogCloudReady(m)) { useFogCloud(m); renderTable(); } }));
   on('#dmEnd', U(() => `end ${current()?.name}'s turn`, () => endTurn()));
-  $$('[data-hctl]').forEach(b => b.onclick = async e => { e.stopPropagation(); const h = byId(b.dataset.hctl);
-    h.control = h.control === 'npc' ? 'user' : 'npc'; const ch = store.characters.find(c => c.id === h.charId); if (ch) { ch.control = h.control; save(); }
-    log(`${h.name} is now ${h.control === 'npc' ? 'an NPC hero (computer-run)' : 'run by you'}.`, 'sys'); renderTable();
-    if (h.control === 'npc' && current() === h && G.phase === 'battle' && !G.over && !G.busy && !G.aiTurn && !(G.atk && G.atk.d6 != null)) await autoHeroTurn(h); });
   on('#dmBlink', () => { pushUndo('Blink'); const m = current(); if (canBlink(m)) { m.blinking = true; renderTable(); } });
   on('#dmBlinkCancel', () => { current().blinking = false; renderTable(); });
   $$('.token.npc').forEach(t => t.addEventListener('click', () => { if (PICK.unit) { unitPickClick(byId(t.dataset.tok)); return; } if (t.dataset.dragged || PICK.react || PICK.area) return;   // v1.9: during a hex pick the map handles the click
@@ -6629,7 +6714,7 @@ endBearForm = mpWrap('endBearForm', endBearForm); renameHero = mpWrap('renameHer
   const mp_ = missPuff; missPuff = u => { fx('miss', [u?.id]); return mp_(u); };
   const pw = playWalk; playWalk = m => { const pts = WALK[m.id]; if (pts && pts.length > 1) fx('walk', [m.id, pts]); return pw(m); }; }
 { const pu = pushUndo; pushUndo = (label, force) => { if (MP.remote) { MP.lastLabel = typeof label === 'string' ? label : ''; return false; } const ok = pu(label, force); if (ok && G) G.seq = (G.seq || 0) + 1; return ok; }; }
-window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, paused:()=>!!pausedBattle, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { autoFreeCards, heroSave, resolveNpcAttack, pullToward, expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
+window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, groupedNames, heroStats, paused:()=>!!pausedBattle, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { autoFreeCards, heroSave, resolveNpcAttack, pullToward, expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
     heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
     damage: (t, n, o) => damage(t, n, o), mitigateHit: (t, n, o, apply) => mitigateHit(t, n, o, apply), evalAttack: () => evalAttack(), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
     nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, flatSpeed, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },

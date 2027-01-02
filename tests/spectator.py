@@ -17,7 +17,7 @@ window.fixture=()=>{
   const s=store;
   s.current='Host';s.settings.narrator=false;
   s.characters=['Host','Guest'].map((owner,i)=>({
-    id:'c'+i,name:i?'Alaric':'Maeve',style:i?'Warrior':'Druid',owner,level:1,
+    id:'c'+i,name:i?'Alaric':'Maeve',style:i?'Warrior':'Druid',owner,remoteOf:i?'Guest':undefined,level:1,
     control:i?'user':'npc',classCard:i?'WAR-CLS-01':'DRU-CLS-01',
     spells:[],abilities:[],equipment:i?['WAR-EQP-01']:[],powerups:[]}));
   s.seats=['c0','c1'];s.encMode='custom';s.dmMode='auto';

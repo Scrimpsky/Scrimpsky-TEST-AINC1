@@ -12,7 +12,6 @@ const CODE_RE = /^[A-Z]{5}$/;
 let ws = null, code = null, me = null, roster = null, retry = 0, sentPhase = 'lobby', lastStaged = '', pid = 0, renderTimer = 0, closed = false;
 let autoPick, showPick, playFx, holdState, setupKey, sendSetup, applySetup, lockPanel, hostAllowBox, wireAllow, allowSetup = true, lastSetup = null;   // M3 (defined at the end)
 const asks = {};          // DM: open questions sent to players  pid -> {res, buttons, nick, title, body}
-const autoFor = {};       // DM: heroes the computer plays because their player is offline  heroId -> nick
 let dismissedTurn = null; // DM: "Wait" on the offline banner for this turn
 const KEYT = c => `adventuresInc.mp.${c}`;
 const versions = () => ({ data: window.CONFIG.version, assets: window.CONFIG.assetVersion });
@@ -40,6 +39,7 @@ function onMsg(m) {
       me = { nick: m.nick, token: m.token, role: m.role }; MP.active = true; MP.role = m.role; MP.remote = m.role === 'player';
       localStorage.setItem(KEYT(code), JSON.stringify({ nick: m.nick, token: m.token }));
       document.body.classList.toggle('mp-player', MP.remote); document.body.classList.add('mp');
+      if(host())for(const [id,nick] of JSON.parse(sessionStorage.getItem(KEYT(code)+'.controls')||'[]'))controllers.set(id,nick);
       lastSetup = setupKey(); const S = A().store; if (!S.players.includes(m.nick)) S.players.push(m.nick); S.current = m.nick; M().save();
       lastSetup = setupKey();
       if (MP.role === 'dm') { sentPhase = 'lobby'; sendSetup(); if (!G()) M().showLobby(); else publish(true); }
@@ -48,11 +48,11 @@ function onMsg(m) {
     case 'resume':   // the DM's tab reloaded: carry on from the saved state
       if (MP.role === 'dm' && !G() && m.full) { try { const g = M().restoreGame(m.full); g.busy = false; g.aiTurn = null; M().renderTable(); kickAI(); } catch (e) { M().toast('Could not resume the saved game: ' + e.message); } }
       break;
-    case 'roster': roster = m; MP.drawTavern?.(); drawRoom(); bar(); lobbyBudget(); if (MP.role === 'dm') { checkOffline(); if (document.body.classList.contains('lobby')) syncJoinBtn(); } break;
+    case 'roster': roster = m; syncAssignments(); MP.drawTavern?.(); drawRoom(); bar(); lobbyBudget(); if (MP.role === 'dm') { checkOffline(); if (document.body.classList.contains('lobby')) syncJoinBtn(); } break;
     case 'presence': if (MP.role === 'dm') { if (m.online) handBack(m.nick); checkOffline(); } break;
     case 'state': if (MP.remote) applyState(m.snap); break;
-    case 'act': if (MP.role === 'dm') runAct(m); break;
-    case 'answer': if (MP.role === 'dm') { if(M().paused()){const q=asks[m.pid];if(q)q.pendingAnswer=m;break;} const q = asks[m.pid]; if (q && q.pick) { delete asks[m.pid]; waitChip(); q.res(checkPick(q, m.v)); break; } if (q) { delete asks[m.pid]; waitChip(); q.res(q.buttons[m.i] ? q.buttons[m.i].value : q.buttons[0].value); } } break;
+    case 'act': if(host()){if(m.name==='lobbyReady')updateReady(m);else if(m.name==='controllerReply')answerOffer(m);else runAct(m);} break;
+    case 'answer': if (MP.role === 'dm') { if(asks[m.pid]?.nick!==m.from)break; if(M().paused()){const q=asks[m.pid];if(q)q.pendingAnswer=m;break;} const q = asks[m.pid]; if (q && q.pick) { delete asks[m.pid]; waitChip(); q.res(checkPick(q, m.v)); break; } if (q) { delete asks[m.pid]; waitChip(); q.res(q.buttons[m.i] ? q.buttons[m.i].value : q.buttons[0].value); } } break;
     case 'prompt': if (MP.remote) { if (m.pick) showPick(m); else showPrompt(m); } break;
     case 'unprompt': $(`.modal-back[data-pid="${m.pid}"]`)?.remove(); { const P = M().PICK; ['react', 'area'].forEach(k => { if (P[k] && P[k].pid === m.pid) { P[k] = null; M().renderTable(); } }); } break;
     case 'fx': if (MP.remote) playFx(m.fx); break;
@@ -107,29 +107,55 @@ const joinLink = () => `${location.origin}${location.pathname}?room=${code}`;
 // ---------- the waiting room (everyone sees everyone who joined, and their staged heroes) ----------
 MP.afterLobby = () => { bodyCls();
   if (!MP.active) { if (MP.serverOK) addHostButton(); return; }
-  if (MP.role === 'dm' && sentPhase === 'table' && !G()) publish(true);   // the DM left the table: everyone back to the waiting room
+  if (MP.role === 'dm' && sentPhase === 'table' && !G()) {ready.clear();reviews.clear();publish(true);}   // the DM left the table: everyone back to the waiting room
   const panel = document.createElement('section'); panel.className = 'panel parchment mproom'; panel.id = 'mpRoom';
   { const dm = $('.dmpanel'); if (dm) dm.prepend(panel); }
-  drawRoom(); stageMine(); if (MP.role === 'dm') syncJoinBtn(); lockPanel(); lobbyBudget();
+  drawRoom(); stageMine(); if(host()&&roster)syncAssignments(); if (MP.role === 'dm') syncJoinBtn(); lockPanel(); lobbyBudget();
 };
 function stageMine() {
   const S = A().store;
-  const chars = S.seats.map(id => S.characters.find(c => c.id === id)).filter(c => c && M().isPlayable(c.style)).map(c => ({ ...c }));
+  const chars = S.seats.map(id => S.characters.find(c => c.id === id)).filter(c => c && M().isPlayable(c.style)).map(({notes,...hero})=>hero);
   const key = JSON.stringify(chars); if (key === lastStaged) return; lastStaged = key;
   sendRaw({ t: 'stage', chars });
 }
 function drawRoom() {
   const el = $('#mpRoom'); if (!el) return;
   const R = roster || { members: [], staged: [] }, CARD = M().CARD;
-  const chars = nick => (R.staged.find(s => s.nick === nick) || { chars: [] }).chars;
   const mine = nick => nick === me?.nick;
-  el.innerHTML = `<h2>🌐 Online table <span class="mpcode">${esc(code)}</span></h2>
+  const seats=host()?rosterSummary():MP.seatInfo||[];
+  const players=R.members.filter(m=>m.role!=='dm'&&seats.some(c=>c.nick===m.nick));
+  const count=players.filter(m=>m.online&&ready.has(m.nick)).length;
+  const status=m=>{
+    if(!m.online)return 'Offline';
+    if(m.role==='dm')return 'DM';
+    if(!players.includes(m))return 'Spectator';
+    return ready.has(m.nick)?'Ready':'Not ready';
+  };
+  function heroes(nick){
+    return seats.filter(c=>c.nick===nick).map(c=>`<div class="mph" data-hero="${esc(c.name)}">
+      <img src="${esc(CARD[c.classCard]?.portrait||CARD[c.classCard]?.img||'')}" alt="">
+      <span><b>${esc(c.name)}</b><br><small>Lv. ${esc(c.level)} · ${esc(c.style)}</small></span></div>`).join('');
+  }
+  el.innerHTML = `<h2>Online table <span class="mpcode">${esc(code)}</span></h2>
     <div class="mplink"><input readonly id="mpLink" value="${esc(joinLink())}"><button class="small" id="mpCopy">Copy link</button></div>
-    <p class="muted small">${MP.role === 'dm' ? 'Send this link (or the code) to your players. Players choose a nickname and join with their heroes. Select <b>Start Adventure</b> when everyone is ready.' : 'Choose Join beside a hero in the catalog. Everyone at the table sees your party here. The DM starts the battle.'}</p>
-    <div class="mpmembers" id="mpMembers">${R.members.map(m => `<div class="mpm ${m.online ? 'on' : 'off'} ${m.role}" data-nick="${esc(m.nick)}">
-      <div class="mpm-head"><span class="dot" title="${m.online ? 'online' : 'offline'}"></span><b>${esc(m.nick)}</b>${m.role === 'dm' ? ' <span class="tagdm">DM</span>' : ''}${mine(m.nick) ? ' <span class="muted small">(you)</span>' : ''}</div>
-      <div class="mpm-heroes">${(m.role === 'dm' && mine(m.nick) ? localStaged() : mine(m.nick) && MP.remote ? localStaged() : chars(m.nick)).map(c => `<div class="mph" data-hero="${esc(c.name)}" title="L${c.level} ${esc(c.style)}">${CARD[c.classCard] ? `<img src="${CARD[c.classCard].img}" alt="">` : ''}<span><b>${esc(c.name)}</b><br><small>L${c.level} ${esc(c.style)}${c.control === 'npc' ? ' · NPC' : ''}</small></span></div>`).join('') || '<span class="muted small">No hero seated yet</span>'}</div></div>`).join('')}</div>`;
-  if (MP.role === 'dm') { el.querySelector('.mplink').insertAdjacentHTML('afterend', hostAllowBox()); wireAllow(el); }
+    <p class="small">${host()?'Assign seats before starting. Start Adventure locks the controllers.':'Join with your own hero or accept an invitation from the DM.'}</p>
+    <div id="readyCount" role="status">${players.length?count+' / '+players.length+(players.length===1?' player ready':' players ready'):'No player check-ins needed'}</div>
+    <div class="mpmembers" id="mpMembers">${R.members.map(m=>`<div class="mpm ${m.online?'on':'off'} ${m.role}" data-nick="${esc(m.nick)}">
+      <div class="mpm-head"><span class="dot"></span><b>${esc(m.nick)}${mine(m.nick)?' (you)':''}</b>
+      <span class="seat-state" data-state="${status(m)}">${status(m)}</span></div>
+      <div class="mpm-heroes">${heroes(m.nick)}</div></div>`).join('')}</div>
+    ${seats.some(c=>!c.nick)?`<div class="mpm npc"><b>NPCs</b><div class="mpm-heroes">${heroes(null)}</div></div>`:''}`;
+  if(host()){
+    el.querySelector('.mplink').insertAdjacentHTML('afterend',hostAllowBox());wireAllow(el);
+    $('#readyCount',el).insertAdjacentHTML('afterend','<button id="manageParty">Assign Heroes</button>');
+    $('#manageParty',el).onclick=MP.manage;
+  }else if(players.some(m=>mine(m.nick)&&m.online)){
+    const on=ready.has(me.nick);
+    $('#readyCount',el).insertAdjacentHTML('afterend',`<button id="toggleReady" aria-pressed="${on}" class="${on?'':'primary'}">${on?'Mark Not Ready':'Ready'}</button>`);
+    $('#toggleReady',el).onclick=()=>{
+      if(!G()&&!sendRaw({t:'act',name:'lobbyReady',args:[MP.readyToken,!on]}))M().toast('Reconnect before marking ready.');
+    };
+  }
   $('#mpCopy', el).onclick = () => { const i = $('#mpLink', el); i.select(); navigator.clipboard?.writeText(i.value).catch(() => {}); M().toast('Join link copied.'); };
 }
 function localStaged() { const S = A().store; return S.seats.map(id => S.characters.find(c => c.id === id)).filter(Boolean); }
@@ -145,6 +171,137 @@ MP.placeChairs = seats => {
   MP.chairs = seats;
   sendSetup();
 };
+// Lobby assignments are keyed by seat, never by player. A nickname can hold several seats.
+// The host validates each player's ready signal against their current set of heroes.
+const ready=new Set(),reviews=new Map();
+function refreshReviews(){
+  const party=roomParty();
+  for(const m of roster?.members||[]){
+    const heroes=party.filter(c=>controller(c)===m.nick);
+    if(m.role==='dm'||!m.online||!heroes.length){
+      reviews.delete(m.nick);ready.delete(m.nick);continue;
+    }
+    const key=JSON.stringify(heroes.map(c=>[c.id,c.name,c.style,c.level,c.equipment,c.abilities,c.spells,c.powerups]));
+    if(reviews.get(m.nick)?.key!==key){
+      ready.delete(m.nick);
+      reviews.set(m.nick,{key,token:crypto.randomUUID()});
+    }
+  }
+}
+function updateReady(m){
+  const review=reviews.get(m.from);
+  if(G()||!review||review.token!==m.args?.[0]||typeof m.args[1]!=='boolean')return;
+  if(m.args[1])ready.add(m.from);else ready.delete(m.from);
+  sendSetup();drawRoom();
+}
+const controllers=new Map();
+let offer=null;
+const host=()=>MP.active && MP.role==='dm';
+const roomParty=()=>[...localStaged(),...remoteChars()];
+MP.controllerName=c=>controller(c)||'NPC';
+const defaultController=c=>c.control==='npc'?null:(c.remoteOf||me.nick);
+const controller=c=>controllers.has(c.id)?controllers.get(c.id):defaultController(c);
+MP.reserved=id=>host()&&(!!controllers.get(id)||offer?.id===id);
+MP.forAdventure=c=>{
+  if(!host())return c;
+  const nick=controller(c);
+  return {...c,owner:nick||me.nick,control:nick?'user':'npc'};
+};
+MP.pendingOffer=()=>host()&&!!offer;
+function rosterSummary(){
+  return roomParty().map(c=>({id:c.id,name:c.name,style:c.style,level:c.level,classCard:c.classCard,nick:controller(c)}));
+}
+function syncAssignments(){
+  if(!host()||G())return;
+  const ids=new Set(roomParty().map(c=>c.id));
+  for(const id of controllers.keys())if(!ids.has(id))controllers.delete(id);
+  if(offer){
+    const c=roomParty().find(h=>h.id===offer.id);
+    if(!c||c.name!==offer.name||c.classCard!==offer.card||
+      JSON.stringify([c.equipment,c.abilities,c.spells,c.powerups])!==JSON.stringify(offer.groups))offer=null;
+  }
+  refreshReviews();
+  drawRoom();
+  sessionStorage.setItem(KEYT(code)+'.controls',JSON.stringify([...controllers]));
+  sendSetup();
+  if($('#controllers'))drawControllers();
+}
+function chooseController(c,nick){
+  if(!host()||G())return;
+  controllers.set(c.id,nick);
+  syncAssignments();
+  M().showLobby();
+}
+function offerHero(c,nick){
+  if(!host()||G())return;
+  if(!nick||nick===me.nick)return chooseController(c,nick);
+  if(!roster.members.some(m=>m.online&&m.nick===nick))return;
+  offer={id:c.id,to:nick,nonce:crypto.randomUUID(),name:c.name,style:c.style,card:c.classCard,
+    stats:M().heroStats(c),groups:[c.equipment,c.abilities,c.spells,c.powerups]};
+  sendSetup();drawControllers();
+}
+function answerOffer(m){
+  if(!host()||G())return;
+  if(!offer||m.from!==offer.to||m.args?.[0]!==offer.nonce)return;
+  const old=offer;
+  offer=null;
+  const c=roomParty().find(c=>c.id===old.id);
+  if(c&&m.args[1]===true)chooseController(c,old.to);
+  else {sendSetup();drawControllers();}
+  M().toast(old.to+(m.args[1]===true?' accepted ':' declined ')+old.name+'.');
+}
+function receiveOffer(o){
+  const previous=$('#heroOffer');
+  if(previous && previous.dataset.nonce===o?.nonce)return;
+  previous?.remove();
+  if(G()||!o||o.to!==me.nick)return;
+  const dlg=document.createElement('dialog');
+  dlg.id='heroOffer';dlg.dataset.nonce=o.nonce;dlg.className='party-picker quick-play';
+  const statNames={life:'Life',speed:'Speed',tough:'Toughness',atk:'Attack',res:'Resilience',skill:'Skill'};
+  const names=['Equipment','Abilities','Spells','Power-Ups'];
+  dlg.innerHTML=`<h2>Play ${esc(o.name)}?</h2><p>The DM is offering you this ${esc(o.style)} for this adventure. Your catalog stays unchanged.</p>
+    <details open><summary>View character</summary>
+    <img class="offer-card" alt="${esc(o.style)}" src="${esc(M().CARD[o.card]?.img)}">
+    <p>${Object.entries(o.stats).map(([k,v])=>esc(statNames[k]||k)+' '+esc(v)).join(' · ')}</p>
+    <dl>${o.groups.map((ids,i)=>ids?.length?`<dt>${names[i]}</dt><dd>${M().groupedNames(ids,id=>esc(M().CARD[id]?.name||id))}</dd>`:'').join('')}</dl></details>
+    <footer><button id="declineHero">Decline</button><button class="primary" id="acceptHero">Accept</button></footer>`;
+  const reply=yes=>{
+    if(sendRaw({t:'act',name:'controllerReply',args:[o.nonce,yes]}))dlg.remove();
+    else M().toast('Reconnect before replying.');
+  };
+  dlg.oncancel=e=>{e.preventDefault();reply(false);};
+  $('#acceptHero',dlg).onclick=()=>reply(true);
+  $('#declineHero',dlg).onclick=()=>reply(false);
+  document.body.append(dlg);dlg.showModal();
+}
+MP.manage=()=>{
+  if(!host()||G()||$('#controllers'))return;
+  const dlg=document.createElement('dialog');
+  dlg.id='controllers';dlg.className='party-picker quick-play';
+  dlg.onclose=()=>dlg.remove();
+  document.body.append(dlg);drawControllers();dlg.showModal();
+};
+function drawControllers(){
+  const dlg=$('#controllers');if(!dlg)return;
+  const seats=roomParty();
+  const options=[null,me.nick,...(roster?.members||[]).filter(m=>m.role!=='dm'&&m.online).map(m=>m.nick)];
+  dlg.innerHTML=`<h2>Party control</h2><p>${seats.length?'Choose who plays each hero. Players can accept multiple heroes.':'Seat a hero from the catalog or generate a party first.'}</p>
+    ${seats.map((c,i)=>{
+      const who=controller(c);
+      return `<div class="roll-row"><img src="${esc(M().CARD[c.classCard]?.portrait||M().CARD[c.classCard]?.img)}" alt="">
+      <span><b>${esc(c.name)}</b><br>${esc(c.style)}</span>
+      <select aria-label="Controller for ${esc(c.name)}" data-controller="${i}" ${offer?'disabled':''}>
+        ${options.includes(who)?'':`<option selected disabled>${esc(who)} (offline)</option>`}
+        ${options.map((nick,j)=>`<option value="${j}" ${who===nick?'selected':''}>${j===0?'NPC':j===1?'DM · '+esc(nick):esc(nick)}</option>`).join('')}
+      </select></div>`;
+    }).join('')}
+    ${offer?`<p>Waiting for ${esc(offer.to)} to accept ${esc(offer.name)}.</p><button id="cancelOffer">Withdraw offer</button>`:''}
+    <footer><button id="controlDone" class="primary">Done</button></footer>`;
+  $$('[data-controller]',dlg).forEach(el=>el.onchange=()=>offerHero(seats[+el.dataset.controller],options[+el.value]));
+  if(offer)$('#cancelOffer',dlg).onclick=()=>{offer=null;sendSetup();drawControllers();};
+  $('#controlDone',dlg).onclick=()=>dlg.close();
+}
+
 function syncJoinBtn() {
   const b = $('#joinTable'); if (!b) return;
   const n = localStaged().length + remoteChars().length;
@@ -154,7 +311,7 @@ function syncJoinBtn() {
 
 // ---------- DM: send the game to the players (each sees only their own cards) ----------
 const bodyCls = () => { if (!MP.active) return; document.body.classList.add('mp'); document.body.classList.toggle('mp-player', !!MP.remote); };   // app.js resets body.className on every screen
-MP.onRender = () => { bodyCls(); if (!MP.active || MP.role !== 'dm') return; clearTimeout(renderTimer); renderTimer = setTimeout(() => publish(false), 40); checkOffline(); };
+MP.onRender = () => { bodyCls(); if(MP.remote)bar(); if (!MP.active || MP.role !== 'dm') return; clearTimeout(renderTimer); renderTimer = setTimeout(() => publish(false), 40); checkOffline(); };
 function publish(phaseChanged) {
   const g = G(); const phase = g ? 'table' : 'lobby';
   if (!g) { if (sentPhase !== 'lobby') sendRaw({ t: 'state', phase: 'lobby', per: {}, pub: null, full: null, phaseChanged: true }); sentPhase = 'lobby'; return; }
@@ -164,7 +321,7 @@ function publish(phaseChanged) {
   for (const nick of nicks) {
     const s = JSON.parse(txt);
     const heroes = Array.isArray(s.state.heroes) ? s.state.heroes : s.state.heroes.$arr;
-    heroes.forEach(h => { if (h && h.owner !== nick) { ['hand', 'deck'].forEach(k => { if (Array.isArray(h[k])) h[k] = h[k].map(() => 'hidden'); }); } });
+    heroes.forEach(h => { if (h && (h.owner !== nick || h.control==='npc')) { ['hand', 'deck'].forEach(k => { const cards=h[k]?.$arr||h[k]; if(Array.isArray(cards)) cards.fill('hidden'); }); } });
     s.mp = { undoTop, dm: me.nick, you: nick };
     per[nick] = s;
   }
@@ -214,6 +371,7 @@ let lastSnapMp = null, lastTurnKey = null;
 function applyState(snap) {
   if (!snap) { pending=null; window.NARR?.stop(); if (G()) { M().setG(null); M().showLobby(); } return; }
   if (holdState && holdState(snap)) return;   // M3: let the walk / attack animation finish first
+  $('#heroOffer')?.remove();
   const wasTable = !!G();
   try { M().restoreGame(snap); } catch (e) { M().toast(e.message); return; }
   lastSnapMp = snap.mp || null;
@@ -227,7 +385,7 @@ function applyState(snap) {
 MP.viewer = () => {
   if (!MP.remote || !me) return null;
   const g = G(); if (!g) return null;
-  const mine = g.heroes.filter(h => h.owner === me.nick);
+  const mine = g.heroes.filter(h => h.owner === me.nick && h.control!=='npc');
   const cu = M().current();
   const h = (cu && mine.includes(cu) && cu) || mine.find(x => x.id === M().VIEW.last) || mine[0];
   if (h) { M().VIEW.last = h.id; return { kind: 'hero', id: h.id }; }
@@ -292,12 +450,31 @@ function checkOffline() {
   $$('[data-off]', d).forEach(b => b.onclick = async () => { d.remove(); const k = b.dataset.off;
     if (k === 'wait') { dismissedTurn = tk; return; }
     if (k === 'skip') { dismissedTurn = tk; await M().MP_ACTIONS.endTurn(); return; }
-    autoFor[cu.id] = cu.owner; cu.control = 'npc'; M().renderTable(); await M().autoHeroTurn(cu); });
+    if(g.busy||g.aiTurn||g.atk||Object.keys(asks).length||Object.values(M().PICK).some(Boolean)){
+      M().toast('Finish the active choice first.');checkOffline();return;
+    }
+    cu.offlineCover=true;
+    cover(cu,'npc');M().renderTable();await M().autoHeroTurn(cu); });
 }
-function handBack(nick) {
-  const g = G(); if (!g) return;
-  Object.entries(autoFor).forEach(([id, n]) => { if (n !== nick) return; const h = M().byId(id); if (h && !(M().current() === h && g.aiTurn)) { h.control = 'user'; delete autoFor[id]; M().toast(`${nick} is back: ${h.name} is theirs again.`); M().renderTable(); } });
+// Offline cover never changes the assigned owner. Finish the AI turn before resuming.
+function cover(hero,mode){
+  hero.control=mode;
+  for(const c of G().comps||[])if(c.ownerId===hero.id)c.control=mode;
 }
+function handBack(nick){
+  const g=G();
+  if(!g||g.over||!host())return;
+  for(const h of g.heroes){
+    if(!h.offlineCover||h.owner!==nick||(M().current()===h&&g.aiTurn))continue;
+    delete h.offlineCover;
+    cover(h,'user');
+    M().toast(nick+' is back and controls '+h.name+'.');
+    M().renderTable();
+  }
+}
+MP.returnOnlineHeroes=()=>{
+  if(host())for(const m of roster?.members||[])if(m.online)handBack(m.nick);
+};
 
 // ---------- the small status bar (code, who is online, take back) ----------
 function bar() {
@@ -307,6 +484,14 @@ function bar() {
   const g = G(), cu = g && M().current();
   const canTake = MP.remote && g && cu && cu.owner === me?.nick && lastSnapMp && lastSnapMp.undoTop === `move ${cu.name}`;
   b.innerHTML = `<span title="Table code">🌐 <b>${esc(code)}</b></span> <span class="${ws && ws.readyState === 1 ? '' : 'err'}">${ws && ws.readyState === 1 ? `${on}/${all} online` : 'reconnecting…'}</span> · <span>${esc(me?.nick || '')}${MP.role === 'dm' ? ' (DM)' : ''}</span>${canTake ? ' <button class="small" id="mpTakeBack" title="Take back your last move (before anything else happens)">↶ Take back move</button>' : ''}`;
+  const mine=MP.remote&&g?g.heroes.filter(h=>h.owner===me.nick&&h.control!=='npc'):[];
+  if(mine.length>1&&!mine.includes(cu)){
+    const sel=document.createElement('select');
+    sel.id='myHeroes';sel.setAttribute('aria-label','View my hero');
+    for(const h of mine)sel.add(new Option(h.name,h.id,false,h.id===M().VIEW.last));
+    sel.onchange=()=>{M().VIEW.last=sel.value;M().renderTable();};
+    b.append(sel);
+  }
   const tb = $('#mpTakeBack', b); if (tb) tb.onclick = () => MP.send('doUndo', []);
 }
 
@@ -370,7 +555,7 @@ playFx = async ([k, a]) => {
 // ---------- the map and encounter setup is shared by the whole table ----------
 allowSetup = true;   // the host can lock it (checkbox in the room panel)
 setupKey = () => { const S = A().store; return JSON.stringify({ mapId: S.mapId || null, pool: S.pool || null, encMode: S.encMode || null, dmMode: S.dmMode || null, custom: S.custom || null }); };
-sendSetup = () => { if (!MP.active || MP.role !== 'dm') return; lastSetup = setupKey(); sendRaw({ t: 'setup', setup: { ...JSON.parse(lastSetup), allow: allowSetup, chairs: MP.chairs } }); };
+sendSetup = () => { if (!MP.active || MP.role !== 'dm') return; lastSetup = setupKey(); sendRaw({ t: 'setup', setup: { ...JSON.parse(lastSetup), allow: allowSetup, chairs: MP.chairs, offer, seats:rosterSummary(), ready:[...ready], reviews:[...reviews].map(([nick,r])=>[nick,r.token]) } }); };
 MP.onSave = () => {
   if (!MP.active || applying) return; const k = setupKey(); if (k === lastSetup) return;
   if (MP.role === 'dm') { sendSetup(); return; }
@@ -380,6 +565,17 @@ MP.onSave = () => {
 let applying = false;
 applySetup = (o, fromPlayer) => {
   if (!o) return; const S = A().store;
+  if(MP.remote&&Array.isArray(o.seats)){
+    MP.seatInfo=o.seats;
+    ready.clear();
+    for(const nick of o.ready||[])ready.add(nick);
+    MP.readyToken=new Map(o.reviews||[]).get(me.nick);
+    receiveOffer(o.offer);
+    const {ready:states,reviews:tokens,offer:invite,seats,...config}=o;
+    const key=JSON.stringify(config);
+    if(key===MP.roomConfig && setupKey()===lastSetup){drawRoom();return;}
+    MP.roomConfig=key;
+  }
   if (MP.remote && Array.isArray(o.chairs)) MP.chairs = o.chairs.slice(0, 6);
   if (MP.remote && 'allow' in o) allowSetup = o.allow !== false;
   applying = true;
@@ -405,7 +601,7 @@ lockPanel = () => {   // players: the DM panel works for map and encounter when 
   let n = $('#mpSetupNote', dm); if (!n) { n = document.createElement('p'); n.id = 'mpSetupNote'; n.className = 'muted small'; dm.appendChild(n); }
   n.textContent = allowSetup ? 'Anyone at the table can change the map and the encounter; the host picks Auto or Human DM and starts the battle.' : 'The host has locked the map and the encounter.';
 };
-MP.afterDmSetup = () => { bodyCls(); if (!MP.remote) return; $('#encUse')?.remove();
+MP.afterDmSetup = () => { bodyCls(); if(host()&&!G()&&sentPhase==='table'){ready.clear();reviews.clear();publish(true);syncAssignments();} if (!MP.remote) return; $('#encUse')?.remove();
   if (!allowSetup) { $$('.dm-grid button, .dm-grid select, .dm-grid input').forEach(e => { if (!/dmBack/.test(e.id)) e.disabled = true; }); } };
 hostAllowBox = () => MP.role === 'dm' ? `<label class="small mpallow"><input type="checkbox" id="mpAllow" ${allowSetup ? 'checked' : ''}> Players may change the map and encounter</label>` : '';
 wireAllow = el => { const c = $('#mpAllow', el); if (c) c.onchange = () => { allowSetup = c.checked; sendSetup(); }; };

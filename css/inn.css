@@ -252,3 +252,28 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
   .qp-list{grid-template-columns:1fr 1fr}
   .party-picker.quick-play{padding:14px}
 }
+
+#generateParty{margin:6px 0}
+.roll-row{display:flex;align-items:center;gap:8px;border-top:1px solid #9867377d;padding:8px 0}
+.roll-row img{width:44px;height:44px;border-radius:50%;border:1px solid #d2a660}
+.roll-row span{flex:1}
+.roll-row button,#rerollAll{padding:7px}
+.tavern #staging .saveGuest{grid-column:1/-1;grid-row:5;font-size:13px;justify-self:center;padding:3px 10px}
+.tavern .lobby-grid.three .stagepanel:has(.saveGuest){overflow:auto;max-height:43vh}
+#controllers select{max-width:46%;width:auto}
+#heroOffer .offer-card{width:135px;float:left;margin:8px 14px 10px 0}
+#heroOffer footer{clear:both}
+#heroOffer summary{cursor:pointer;color:#ffda8b}
+#manageParty{margin-top:8px;width:100%}
+.tavern #staging [data-manage]{max-width:105px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+#mpRoom .mpm{color:#ffedce;background:#241810;border:1px solid #815c36;padding:8px}
+#mpRoom .mpm-head b{overflow-wrap:anywhere;flex:1}
+#mpRoom .mph{display:flex;align-items:center;color:#fae8c4;background:none;margin-top:4px}
+#mpRoom .mph img{border-radius:50%;width:34px;height:34px;object-fit:cover;border:1px solid #d1a053}
+#mpRoom .seat-state,.fixed-controller{font-size:13px;font-weight:bold;border:1px solid #846641;color:#ffdc98;border-radius:5px;padding:3px 6px;background:#291c13}
+#mpRoom [data-state="Ready"]{background:#1c482f;color:#dcffbc;border-color:#8cb06a}
+#mpRoom [data-state="Offline"],#mpRoom [data-state="Spectator"]{color:#d2c2aa;border-color:#776550}
+#mpRoom .npc{margin-top:6px}
+#toggleReady{width:100%;margin-top:10px}
+#readyCount{font-weight:bold;color:#442712;text-align:center;border-top:1px solid #a67f47;padding-top:8px}
