@@ -21,6 +21,7 @@ with sync_playwright() as pw:
         if(!q.C.maps.some(m=>m.id===p.map)||!q.C.monsterAreas[p.area]) throw Error(p.name)
         for(let n=1;n<=6;n++) for(const [d,sign] of [['Light',-1],['Standard',0],['Hard',1]]){
           const items=q.presetItems(p,n,d)
+          if(p.map==="goblin-lair" && items.filter(it=>it.kind==="Skeleton Champion").length!==Number(d==="Hard")) throw Error(d+n)
           if(!items.length || JSON.stringify(q.cleanItems(items))!==JSON.stringify(items)
             || Math.sign(q.encEp(items,1)-q.C.epBudget(n,1))!==sign)
               throw Error(p.name+' '+d+n+JSON.stringify(items))
@@ -73,7 +74,7 @@ with sync_playwright() as pw:
         t.wait_for_function('document.querySelector(".qp-land img").naturalWidth>0')
     t.click('[data-scenario="0"]')
     t.click('[data-diff="Hard"]')
-    t.wait_for_function("document.querySelectorAll('#qpRoster .ctok').length===2")
+    t.wait_for_function("document.querySelectorAll('#qpRoster .ctok').length===1")
     if os.getenv('PREVIEW'):
         t.locator('#qpRoster .ctok').evaluate_all("""els=>Promise.all(els.map(el=>{
             const img=new Image()

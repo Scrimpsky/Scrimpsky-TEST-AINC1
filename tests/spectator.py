@@ -33,6 +33,7 @@ window.fixture=()=>{
   window.attack=()=>{const m=G.monsters[0];m.c=11;h.c=10;h.r=m.r=8;
     G.turn=2;G.aiTurn=null;h.hand=[];renderTable();monsterAttack(m,h)};
   window.statusOfAI=()=>[h.life,h.hand.length,h.playsUsed];
+  resolveSpellSave(h,G.monsters[0],{name:"Entangle",d6:2,dc:5});
   VIEW.pin='dm';renderTable();
 };
 """
@@ -55,6 +56,8 @@ with sync_playwright() as pw:
     host.evaluate('fixture()')
     host.wait_for_function('window.sent?.state.phase==="battle"')
     guest.evaluate('receiveTest',host.evaluate('sent'))
+    assert "vs DC 5" in guest.inner_text(".journal .dice-line")
+    assert guest.inner_text(".journal .dice-line")==host.inner_text(".journal .dice-line")
     tray=guest.locator('.tray .hand-card').first
     before=tray.bounding_box()
     for width in [1024,1366,1720]:

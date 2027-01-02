@@ -753,7 +753,8 @@ function groupedNames(ids, render) {
 
 // Each group spends one level-one hero's budget. Keep the first group as the encounter theme.
 function presetItems(preset,n,difficulty) {
-  const kinds=preset.groups.slice(0,n).flat();
+  const groups=difficulty==='Hard'&&preset.hardGroups||preset.groups;
+  const kinds=groups.slice(0,n).flat();
   if(difficulty==='Light'){
     if(kinds.length===1) kinds.splice(0,1,...preset.reserve);
     else {
@@ -761,8 +762,8 @@ function presetItems(preset,n,difficulty) {
       kinds.splice(kinds.findLastIndex(k=>MON[k].ep===cheapest),1);
     }
   }
-  if(difficulty==='Hard'){
-    const extra=preset.heavy.find(k=>kinds.filter(x=>x===k).length<MON[k].qty);
+  if(difficulty==='Hard'&&!preset.hardGroups){
+    const extra=preset.heavy.find(k=>Object.hasOwn(MON,k));
     if(extra) kinds.push(extra);
   }
   return kinds.map(kind=>({kind,label:''}));
@@ -812,7 +813,7 @@ function showPresets(source,setup) {
       b.classList.toggle('on',on);
       b.setAttribute('aria-pressed',String(on));
     }
-    $('#qpMap',dlg).innerHTML=`<div class="qp-land"><img src="${esc(IMGV(map.img))}" alt=""><strong>${esc(map.name)}</strong></div><p>${esc(p.story)}</p>`;
+    $('#qpMap',dlg).innerHTML=`<div class="qp-land"><img src="${esc(IMGV(map.img))}" alt=""><strong>${esc(map.name)}</strong></div><p>${esc(difficulty==='Hard' && p.hardStory || p.story)}</p>`;
     $('#qpRoster',dlg).innerHTML=`<b>${n} hero${n===1?'':'es'} · ${encEp(items,party.lvl)} / ${C.epBudget(n,party.lvl)} EP</b>
       <div>${groupedNames(items.map(it=>it.kind),k=>tokenDisc(k)+' '+esc(monLabel(MON[k])))}</div>
       Deployment · ${esc(C.monsterAreas[p.area].name)}`;
@@ -971,16 +972,11 @@ function partyInfo() {
   const lvl = Math.max(1, ...seated.map(c => c.level));
   return { n: seated.length, lvl, budget: C.epBudget(seated.length, lvl) };
 }
-// keep only creatures still in the sheet and within each creature's QTY (sheet edits can shrink it)
+// Printed copy counts are inventory metadata only. Preserve all valid copies.
 function cleanItems(items) {
-  const counts = new Map();
   return (items || []).map(it => ({
     kind:oldCreatures.get(it.kind) || it.kind, label:String(it.label || '').slice(0,32)
-  })).filter(({kind}) => {
-    const count = (counts.get(kind) || 0) + 1;
-    counts.set(kind,count);
-    return count <= MON[kind]?.qty;
-  });
+  })).filter(({kind})=>Object.hasOwn(MON,kind));
 }
 // v1.8 EP pricing (Malcom, OPEN): a lower-level NPC costs +1 EP per level below the party (CONFIG.npcPricing.levelGapEp)
 const priceOf = (m, lvl) => !m ? 0 : m.ep + Math.max(0, (lvl || 1) - (m.level || 1)) * (C.npcPricing?.levelGapEp ?? 1);
@@ -1038,7 +1034,7 @@ function showDmSetup() {
           <div class="ct-badges"><span class="st lvl">L${m.level || 1}</span>${m.role && !/^L\d$/.test(m.role) ? `<span class="st role" title="${esc(m.role)}">${esc(m.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}<span class="st tac" title="Auto DM tactic">${esc(m.tactic || 'Charger')}</span>${(() => { const rc = npcRangeCat(m); return rc === 'melee' ? '<span class="st rng melee" title="Melee weapons only">⚔ Melee only</span>' : rc === 'spell' ? '<span class="st rng spell" title="Has ranged spell attack">✨ Spell Ranged</span>' : '<span class="st rng ranged" title="Has ranged weapon attack">🏹 Ranged</span>'; })()}${fxn?.la ? `<span class="st la" title="Legendary Action: ${esc(fxn.la.text)}">⚡ ${esc(fxn.la.name)}</span>` : ''}</div>
           <div class="ct-stats"><span title="Life">❤ ${m.life}</span><span title="Speed">🏃 ${m.speed}</span><span title="Toughness">🛡️ ${m.tough}</span><span title="Attack">⚔ ${m.atk}</span><span title="Resilience">✦ ${m.res}</span><span title="Skill">★ ${m.skill}</span></div>
           ${nc ? `<div class="ct-abil small">${npcAttackOptions(m.name, nc).map(o => `<b title="${esc(o.type || '')}">${o.melee ? '⚔' : o.spell ? '🔥' : '🏹'} ${esc(o.name)}</b> ${o.melee ? 'melee' : `R${o.range}`}${o.area ? ' area' : ''} ${o.noDamage ? '(no Dmg)' : o.dmg + ' Dmg'}`).join(' / ')}${nc.abilities.map(a => { const pa = parseNpcAbility(a); return ` · <span class="st ab ${pa.def.auto === false ? 'partial' : ''}" title="${esc(pa.def.note || '')}">${esc(pa.def.badge || a)}</span>`; }).join('')}</div>` : ''}
-          <div class="ct-qty"><button class="small" data-minus="${esc(m.name)}" ${n ? '' : 'disabled'}>−</button><b class="cnt">${n}</b><span class="muted">/ ${m.qty}</span><button class="small" data-plus="${esc(m.name)}" ${n >= m.qty ? 'disabled title="QTY limit reached"' : ''}>+</button></div>
+          <div class="ct-qty"><button class="small" data-minus="${esc(m.name)}" ${n ? '' : 'disabled'}>−</button><b class="cnt">${n}</b><button class="small" data-plus="${esc(m.name)}">+</button></div>
         </div>`; }).join('')}</div>
     </section>
     <section class="panel parchment encpanel"><h2>This encounter</h2><button id="presets">Preset Encounters</button>
@@ -1066,7 +1062,7 @@ function showDmSetup() {
   $('#dmBack').onclick = () => showLobby();
   $$('[data-lv]').forEach(b => b.onclick = () => { store.dmLevel = b.dataset.lv === 'all' ? 'all' : +b.dataset.lv; commit(); });
   $$('[data-rng]').forEach(b => b.onclick = () => { store.dmRangeFilter = b.dataset.rng; commit(); });
-  $$('[data-plus]').forEach(b => b.onclick = () => { const k = b.dataset.plus; if (count(k) < MON[k].qty) { items.push({ kind: k, label: '' }); store.encMode = 'custom'; } commit(); });
+  $$('[data-plus]').forEach(b => b.onclick = () => { const k = b.dataset.plus; items.push({ kind: k, label: '' }); store.encMode = 'custom'; commit(); });
   $$('[data-minus]').forEach(b => b.onclick = () => { const k = b.dataset.minus; const i = items.map(it => it.kind).lastIndexOf(k); if (i >= 0) items.splice(i, 1); commit(); });
   $$('[data-del]').forEach(b => b.onclick = () => { items.splice(+b.dataset.del, 1); commit(); });
   $$('[data-rename]').forEach(inp => inp.onchange = () => { items[+inp.dataset.rename].label = inp.value.trim(); save(); });
@@ -1080,7 +1076,7 @@ function showDmSetup() {
   if ($('#encLoad')) {
     $('#encLoad').onclick = () => { const s = store.savedEncounters[$('#encLoadSel').value]; if (!s) return;
       const before = (s.items || []).length; store.custom = { items: cleanItems(s.items), area: C.monsterAreas[s.area] ? s.area : 'east' }; store.encMode = 'custom'; commit();
-      if (store.custom.items.length < before) toast('Some creatures were dropped: no longer in the sheet or over QTY.'); };
+      if (store.custom.items.length < before) toast('Some creatures were dropped: no longer in the catalog.'); };
     $('#encDelSaved').onclick = async () => { const n = $('#encLoadSel').value;
       if (await ask('Delete saved encounter?', `Delete <b>${esc(n)}</b>?`, [{ label: 'Delete', value: true, cls: 'danger' }, { label: 'Cancel', value: false }])) { delete store.savedEncounters[n]; commit(); } };
   }
@@ -1748,7 +1744,7 @@ function briefOf(msg) {
   return null;
 }
 function log(msg, cls = '', extra) {
-  const e = { msg, cls, round: G.round }; let b = null; try { b = briefOf(msg); } catch (_) {}
+  const e = { msg, cls, round: G.round }; let b = null; try { if(!extra?.dice)b = briefOf(msg); } catch (_) {}
   if (b && b.eff) { const prev = G.log.slice(0, 6).find(x => x.abil && x.round === G.round); if (prev) (prev.effs = prev.effs || []).push(b.eff); else e.b = b.eff + '.'; }
   else if (b) Object.assign(e, b);
   if (extra) Object.assign(e, extra);
@@ -2312,20 +2308,46 @@ function rollAttackDice(A, target, opt = {}) {
   A.d6 = Math.max(a, b);
   return A.d6;
 }
-function formatAttackRoll(A) {
-  if (!A || A.d6 == null) return '';
-  if (A.advantage && A.d6s && A.d6s.length >= 2) {
-    return `d6 ${A.d6s[0]}, ${A.d6s[1]} keep ${A.d6} + ${A.atkTotal} = ${A.d6 + A.atkTotal}${formatAtkMathNote(A)} Advantage (${A.advantage})`;
-  }
-  return `d6 ${A.d6} + ${A.atkTotal} = ${A.d6 + A.atkTotal}${formatAtkMathNote(A)}`;
+// Store the resolved values on the shared log. Never recalculate a past roll
+// from a token's current equipment, effects or target.
+function formatAttackRoll(A){
+  if(A?.d6==null)return "";
+  return diceMath(A,A.parts||[['Attack',A.atkTotal]],(A.face??A.d6)+A.atkTotal,C.combat.die);
 }
-function formatNpcAttackDice(rollA, parts, tot) {
-  const p = parts.map(x => `${x[1] < 0 ? '−' : '+'} ${Math.abs(x[1])}${x[0] !== 'Attack' ? ` (${x[0]})` : ''}`).join(' ');
-  if (rollA && rollA.advantage && rollA.d6s && rollA.d6s.length >= 2) {
-    return `d6 ${rollA.d6s[0]}, ${rollA.d6s[1]} keep ${rollA.d6} ${p} = ${tot} Advantage (${rollA.advantage})`;
-  }
-  return `d6 ${rollA ? rollA.d6 : tot} ${p} = ${tot}`;
+function diceMath(die,parts,total,sides=6){
+  const faces=die.d6s?.length>1 ? die.d6s.join(', ')+' (keep '+die.d6+')' : String(die.d6);
+  const face=die.face!=null&&die.face!==die.d6?' (counts as '+die.face+')':'';
+  const terms=parts.map(([label,n])=>' '+(n<0?'−':'+')+' '+Math.abs(n)+' '+label).join('');
+  return 'd'+sides+' '+faces+face+terms+(terms?' = '+total:'');
 }
+function rollEntry(title,math,result,cls='',note='',detail=''){
+  const text=[title,math,result,note].filter(Boolean).join(' · ');
+  return log(detail||text,cls,{k:'roll',b:text,dice:{title,math,result,note}});
+}
+function attackRollEntry(a,t,label,die,parts,tough,hit,crit,detail='',reason=''){
+  const atkTotal=parts.reduce((v,p)=>v+p[1],0);
+  const total=(die.face??die.d6)+atkTotal;
+  const notes=[die.advantage&&'Advantage ('+die.advantage+')',die.deadeye&&'Deadeye',
+    crit&&total<tough&&'Automatic critical',reason].filter(Boolean);
+  return rollEntry(a.name+' → '+t.name+(label?' · '+label:''),
+    formatAttackRoll({...die,parts,atkTotal})+' vs Toughness '+tough,
+    hit?(crit?'CRITICAL HIT':'HIT'):'MISS',hit?'hit':'miss',notes.join(' · '),detail);
+}
+function heroRollEntry(h,A,reason=''){
+  const t=byId(A.target),mode=A.tok.mode||{};
+  const weapon=A.weapon?.split('|')[0];
+  const label=A.spell?mode.label:COMPANIONS[weapon]?.name||CARD[weapon]?.name||mode.label||(A.tok.kind==='normal'?'':A.tok.label);
+  const info=[A.kind,dist(originOf(h,A),t)+' sp',A.offGuard&&'Off Guard',A.hiddenAtRoll&&'from Hidden'].filter(Boolean);
+  const entry=attackRollEntry(h,t,label,A,A.parts,A.tough,A.hit,A.crit,'',reason);
+  entry.msg=h.name+' attacks '+t.name+(label?' with '+label:'')+' ('+info.join(', ')+'): '+
+    entry.dice.math+' → '+entry.dice.result+(entry.dice.note?' · '+entry.dice.note:'')+'.';
+}
+function rollHtml(l){
+  const d=l.dice;
+  return `<div class="roll dice-line ${l.cls}"><strong>${esc(d.title)}</strong><span>${esc(d.math)}</span>`+
+    (d.result?` <b>${esc(d.result)}</b>`:'')+(d.note?`<small>${esc(d.note)}</small>`:'')+'</div>';
+}
+
 function formatAtkMathNote(A) {
   if (!A) return '';
   const notes = [];
@@ -2441,11 +2463,11 @@ function buildEncounter(nHeroes, level) {
     .map(m => ({ ...m, ep: priceOf(m, level), baseEp: m.ep }));
   let best = [], bestEp = -1;
   for (let t = 0; t < 400; t++) {
-    let left = budget; const list = [], used = {};
+    let left = budget; const list = [];
     while (true) {
-      const opts = pool.filter(m => m.ep <= left && (used[m.name] || 0) < m.qty);
+      const opts = pool.filter(m => m.ep > 0 && m.ep <= left);
       if (!opts.length) break;
-      const m = opts[Math.floor(rnd() * opts.length)]; list.push(m); used[m.name] = (used[m.name] || 0) + 1; left -= m.ep;
+      const m = opts[Math.floor(rnd() * opts.length)]; list.push(m); left -= m.ep;
     }
     if (budget - left > bestEp) { best = list; bestEp = budget - left; }
     if (left === 0) break;
@@ -2512,6 +2534,21 @@ function placeStart(list, cells) {
   list.forEach(u => { u.c = -9; u.r = -9; const p = free.find(q => !occupied(q.c, q.r, u)); if (p) { u.c = p.c; u.r = p.r; } });
   return list.every(u => u.c >= 0);
 }
+// Fill the selected area first. A large custom force can spill outside it.
+// Exhausting the board must never stack units or spin forever on a full ring.
+function deployArea(list,preferred){
+  for(const u of list){u.c=-9;u.r=-9;}
+  const taken=new Set(units().filter(u=>u.c>=0).flatMap(u=>footprint(u,u).map(hk)));
+  const candidates=preferred.concat(allHexes());
+  let next=0;
+  for(const u of list){
+    while(next<candidates.length&&taken.has(hk(candidates[next])))next++;
+    if(next===candidates.length)return;
+    const p=candidates[next++];
+    u.c=p.c;u.r=p.r;
+    for(const cell of footprint(u,p))taken.add(hk(cell));
+  }
+}
 function placeArea(list, area) {
   const A0 = C.monsterAreas[area] || C.monsterAreas.east, A = A0.ring ? { ...A0, ring: Math.round(A0.ring * GK) } : { ...A0, cols: A0.cols.map(n => Math.round(n * GK)), rows: A0.rows.map(n => Math.round(n * GK)) };
   const cells = [];
@@ -2523,7 +2560,7 @@ function placeArea(list, area) {
     }
     const step = Math.max(1, Math.floor(cells.length / Math.max(1, list.length)));
     const pick = []; for (let i = 0; pick.length < list.length && i < cells.length * 2; i += step) { const h = cells[i % cells.length]; if (!pick.includes(h)) pick.push(h); }
-    list.forEach((u, i) => { u.c = -9; u.r = -9; let k = 0, h = pick[i] || cells[0]; while (occupied(h.c, h.r, u)) h = cells[(cells.indexOf(h) + 1 + k++) % cells.length]; u.c = h.c; u.r = h.r; });
+    deployArea(list,pick.concat(cells));
     return;
   }
   for (let c = A.cols[0]; c <= A.cols[1]; c++) for (let r = A.rows[0]; r <= A.rows[1]; r++) if (inMap(c, r)) cells.push({ c, r });
@@ -2531,7 +2568,7 @@ function placeArea(list, area) {
   const midC = (A.cols[0] + A.cols[1]) / 2, midR = (A.rows[0] + A.rows[1]) / 2;
   cells.sort((x, y) => (Math.abs(x.r - midR) + Math.abs(x.c - midC) * 0.6) - (Math.abs(y.r - midR) + Math.abs(y.c - midC) * 0.6));
   const spaced = cells.filter(h => (A.cols[1] - A.cols[0] > A.rows[1] - A.rows[0]) ? h.c % 2 === 0 : h.r % 2 === 1).concat(cells);
-  list.forEach(u => { u.c = -9; u.r = -9; const h = spaced.find(h => !occupied(h.c, h.r, u)) || { c: Math.round(17 * GK), r: Math.round(9 * GK) }; u.c = h.c; u.r = h.r; });
+  deployArea(list,spaced);
 }
 function startTable() {
   if(MP.remote)return;
@@ -2559,6 +2596,12 @@ function startTable() {
       if(k)G.comps.push(makeComp(h,k,G.comps.length));
     }
   });
+  function noRoom(){
+    G=null;
+    showDmSetup();
+    toast('Not enough open space for this encounter. Choose a larger map or remove creatures.');
+  }
+  if(units().reduce((sum,u)=>sum+(isGiant(u)?7:1),0)>allHexes().length)return noRoom();
   units().forEach(u => { u.c = -9; u.r = -9; });
   const SB = cells => cells && cells.map(([c, r]) => { const p = fromBase(c, r); return [p.c, p.r]; }), K = n => Math.round(n * GK);
   placeStart(G.heroes, SB(G.map.heroStart)) || placeLine(G.heroes, K(8), [K(6), K(11)]);
@@ -2573,6 +2616,7 @@ function startTable() {
   });
   if (enc.custom && enc.area !== 'east') placeArea(G.monsters, enc.area); else placeStart(G.monsters, SB(G.map.monStart)) || (enc.custom ? placeArea(G.monsters, enc.area) : placeLine(G.monsters, K(16), [K(4), K(13)]));
   fitGiants();
+  if(G.monsters.some(m=>m.c<0||!fits(m,m.c,m.r)))return noRoom();
   log(`Encounter: ${G.monsters.map(m => m.name).join(', ')} — ${enc.ep}/${enc.budget} EP (${enc.custom ? "DM's encounter" : store.pool}).`);
   if (enc.ep > enc.budget) log(`⚠ Over the EP budget by ${enc.ep - enc.budget}: a harder fight.`, 'warn');
   log('Place your tokens (they snap to the map hexes), then press Start Battle.');
@@ -2637,7 +2681,15 @@ async function startBattle() {
     if (hasFlag(h, 'quarry')) await chooseQuarry(h);
   });
   G.heroes.forEach(h => draw(h, C.firstDrawFillsSlots ? h.picks.slots-Number(has(h,'L1X-001')) : h.picks.draw, true));
-  units().filter(u => !u.comp).forEach(u => { u.initDie = roll(C.initiative.die); u.initRoll = u.initDie + (C.initiative.addSpeed ? effSpeed(u) : 0) + modSum(u, 'initBonus'); });
+  const initiativeParts=new Map();
+  for(const u of units().filter(u=>!u.comp)){
+    u.initDie=roll(C.initiative.die);
+    const parts=C.initiative.addSpeed?[['Speed',effSpeed(u)]]:[];
+    const bonus=modSum(u,'initBonus');
+    if(bonus)parts.push(['Initiative bonus',bonus]);
+    u.initRoll=u.initDie+parts.reduce((n,p)=>n+p[1],0);
+    initiativeParts.set(u,parts);
+  }
   renderTable();
   // pause: "Play when initiative is rolled" power-ups (Quick Reflexes) before the order is fixed
   for (const h of G.heroes.filter(x => x.control === 'npc')) {
@@ -2666,7 +2718,13 @@ async function startBattle() {
     return b.sp - a.sp || (a.u.side === 'pc' ? -1 : 0) - (b.u.side === 'pc' ? -1 : 0) || a.rnd - b.rnd;
   });
   G.order = list.map(x => x.u.id);
-  log(`Initiative (1d6 + Speed): ${list.map(x => `${x.u.name} ${x.u.initRoll}`).join(', ')}.`, 'sys');
+  // Log in reverse because log() prepends. Include any pre-turn adjustments.
+  for(const {u} of [...list].reverse()){
+    const parts=initiativeParts.get(u);
+    const extra=u.initRoll-u.initDie-parts.reduce((n,p)=>n+p[1],0);
+    if(extra)parts.push(['Adjustment',extra]);
+    rollEntry(u.name+' · Initiative',diceMath({d6:u.initDie},parts,u.initRoll,C.initiative.die),'','sys');
+  }
   log('— Round 1 —', 'round');
   ensureBattleRage();
   G.busy = false; G.turn = -1; await nextTurn();
@@ -3264,20 +3322,22 @@ async function rollHeroDice() {
   const h = current(), A = G.atk; const t = byId(A.target); if (!t) return;
   const why = targetCheck(h, A, t); if (why && enforce()) { toast(why); return; }
   A.hiddenAtRoll = isHidden(h);
-  rollAttackDice(A, t); evalAttack();
+  rollAttackDice(A, t); evalAttack(); heroRollEntry(h,A);
   if (A.spell && h.focusSpell) { A.savedFocus=h.focusSpell;h.focusSpell = 0; }
   const tw = A.weapon && weaponOf(A.weapon)?.rerollMiss;
-  if (!A.hit && tw && !h.usedRound.has('twin')) { h.usedRound.add('twin'); log(`${h.name} misses with a d6 ${A.d6} — ${CARD[A.weapon].name}: reroll (once per round).`, 'muted'); rollAttackDice(A, t); evalAttack(); }
+  if(!A.hit&&tw&&!h.usedRound.has('twin')){
+    h.usedRound.add('twin');
+    rollAttackDice(A,t);evalAttack();heroRollEntry(h,A,'Weapon reroll');
+  }
   if(!A.hit && liveHeroes().some(x=>x!==h && x.hand.includes('D2-BRD-PWR-05'))){
     const busy=G.busy;G.busy=true;
     try{
       if(await offerAllyReaction(h,'studioMiss','Perfect Timing','Reroll the missed attack?',{notSelf:true})){
-        rollAttackDice(A,t);evalAttack();
+        rollAttackDice(A,t);evalAttack();heroRollEntry(h,A,'Perfect Timing reroll');
       }
     }finally{G.busy=busy;}
   }
   animateAttack(originOf(h, A), t, A.spell ? 'spell' : A.kind);
-  log(`${h.name} ${A.tok.kind === 'special' ? A.tok.label + ': ' : ''}attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name + (A.weapon.endsWith('|throw') ? ' (thrown)' : '') : ''} (${A.spell ? 'Spell Attack, ' : ''}${A.kind}, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.deadeye ? ' (Deadeye)' : ''}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
   renderTable();
 }
 // v1.14 §19: extra attacks are separate rolls (Twin Daggers 2nd attack); Javelin Impose
@@ -3288,10 +3348,12 @@ async function afterAttack114(h, A, t, wid) {
     log(`${CARD[wid].name}: ${h.name} may attack a second time (-1 Attack).`, 'play'); }
   if (w?.impose && A.hit && t.life > 0) {
     if (isGiant(t)) { log(`Impose: ${t.name} is Giant — immune.`, 'muted'); return; }
-    const r = roll(6); if (r < C.v114.imposeOn) { log(`Impose (${CARD[wid].name}): d6 ${r} — no effect (needs ${C.v114.imposeOn}-6).`, 'muted'); return; }
+    const r=roll(6),ok=r>=C.v114.imposeOn;
+    rollEntry(h.name+' · '+CARD[wid].name+' · Impose','d6 '+r+' vs '+C.v114.imposeOn+'+',ok?'SUCCESS':'NO EFFECT',ok?'hit':'miss');
+    if(!ok)return;
     const pick = h.control === 'npc' ? 'prone' : await asHero(h, () => ask(`Impose (d6 ${r})`, `<p>${esc(t.name)} is knocked about. Choose one:</p>`, [{ label: 'Prone', value: 'prone', cls: 'primary' }, { label: `Push ${C.v114.imposePush}`, value: 'push', cls: 'primary' }]));
-    if (pick === 'push') { log(`Impose (d6 ${r}): ${h.name} pushes ${t.name}.`, 'play'); pushUnit(h, t, C.v114.imposePush, 1); }
-    else { log(`Impose (d6 ${r}): ${h.name} knocks ${t.name} Prone.`, 'play'); applyProne(t, h); }
+    if (pick === 'push') { log(`Impose: ${h.name} pushes ${t.name}.`, 'play'); pushUnit(h, t, C.v114.imposePush, 1); }
+    else { log(`Impose: ${h.name} knocks ${t.name} Prone.`, 'play'); applyProne(t, h); }
   }
 }
 async function finishAttack(applyIt) {
@@ -3446,8 +3508,7 @@ async function stagAction(h,n) {
     rollAttackDice(roll,target);
     const hit=roll.d6+pet.stats.atk>=effTough(target);
     animateAttack(pet,target,'melee');
-    const b=`${pet.name} attacks ${target.name} and ${hit?'hits':'misses'}.`;
-    log(`${b} Die ${roll.d6} + ${pet.stats.atk} vs ${effTough(target)}.`,hit?'hit':'miss',{k:'play',b});
+    attackRollEntry(pet,target,'Melee',roll,[['Attack',pet.stats.atk]],effTough(target),hit,false);
     if(hit) dmgNoRoll(target,1,'Stag');else missPuff(target);
   } finally {
     game.busy=busy;
@@ -3746,8 +3807,7 @@ async function studioPower(h,id,A,t){
     case 'ARC-PWR-01':E.attackMode(h,{add:true,count:1,kind:'ranged',label,differentFromLast:true},CARD[id]);break;
     case 'D2-UNI-PWR-10':case 'L1X-015':
       rollAttackDice(A,byId(A.target));evalAttack();
-      log(label+' • '+formatAttackRoll(A),'play',{k:'roll',
-        b:`${h.name} rerolls and ${A.hit ? (A.crit?'critically hits':'hits') : 'misses'} ${byId(A.target).name}.`});
+      heroRollEntry(h,A,label+' reroll');
       break;
     case 'D2-UNI-PWR-07':case 'L1X-016':heal(h,1,label);if(id==='L1X-016')draw(h,1);break;
     case 'L1X-017':await studioMove(h,3,label);break;
@@ -4426,9 +4486,14 @@ async function castSpell(h, id, opts = {}) {
     else if (t === 'area') { const ctr = await pick(inR(sp.range), 'centre on which enemy?'); list = ctr ? liveMonsters().filter(m => hexDist(m, ctr) <= 1) : []; }
     else { const n = 1 + empower(); list = n > 1 ? await E.pickUnits(`${c.name}: choose up to ${n} enemies`, inR(sp.range), n, h) : [await pick(inR(sp.range), 'target which enemy?')].filter(Boolean); }
     for (const tg of list) {
-      const d = opts.d6 != null ? +opts.d6 : roll(6), bonus = modSum(h, 'spellCheck') + (h.checkBonus || 0) + consumeCheckBonus(h), rParts = spellSaveResParts(tg), need = C.spells.spellCheckBase + rParts.reduce((s, p) => s + p[1], 0), tot = d + h.stats.skill + bonus;
+      const d = opts.d6 != null ? +opts.d6 : roll(6), baseBonus=modSum(h,'spellCheck'), weave=consumeCheckBonus(h), bonus=baseBonus+(h.checkBonus||0)+weave, rParts = spellSaveResParts(tg), need = C.spells.spellCheckBase + rParts.reduce((s, p) => s + p[1], 0), tot = d + h.stats.skill + bonus;
       const ok = tot >= need;
-      log(`${c.name} Spell Check vs ${tg.name}: d6 ${d} + Skill ${h.stats.skill}${bonus ? ' + ' + bonus : ''} = ${tot} vs ${need} (3 + ${formatResParts(rParts)}) → ${ok ? 'SUCCESS' : 'FAIL'}.`, ok ? 'hit' : 'miss');
+      const parts=[['Skill',h.stats.skill]];
+      if(baseBonus)parts.push(['Spell Check',baseBonus]);
+      if(h.checkBonus)parts.push(['Check bonus',h.checkBonus]);
+      if(weave)parts.push(['Weave',weave]);
+      rollEntry(h.name+' → '+tg.name+' · '+c.name+' Spell Check',diceMath({d6:d},parts,tot)+' vs '+need,
+        ok?'SUCCESS':'FAIL',ok?'hit':'miss',C.spells.spellCheckBase+' + '+formatResParts(rParts));
       if (ok) for (const op of sp.success) await KW.run(E, { ...x, t: tg }, op);
     }
     h.checkBonus = 0;
@@ -4535,12 +4600,12 @@ async function heroSave(caster,target,opts){
   const result=resolveSpellSave(caster,target,opts);
   if(result.ok || target.side!=='pc' || target.comp)return result;
   const coin='D2-UNI-EQP-11';
-  const retry=()=>resolveSpellSave(caster,target,{...opts,d6:undefined});
+  const retry=reroll=>resolveSpellSave(caster,target,{...opts,reroll,d6:undefined});
   if(has(target,coin) && !target.usedFight.has(coin) && await asHero(target,()=>ask('Lucky Coin','Reroll this failed save?',[{label:'Reroll',value:true},{label:'Pass',value:false}]))){
-    target.usedFight.add(coin);return retry();
+    target.usedFight.add(coin);return retry('Lucky Coin');
   }
   const aid=await offerAllyReaction(target,'studioSave','Divine Favor','Reroll the failed save?');
-  return aid?retry():result;
+  return aid?retry('Divine Favor'):result;
 }
 function resolveSpellSave(caster, target, opts = {}) {
   const name = opts.name || 'Spell', dc = opts.dc != null ? opts.dc : ((C.areaSpells && C.areaSpells.dcBase) || 3) + ((caster && caster.stats && caster.stats.skill) || 0);
@@ -4548,8 +4613,9 @@ function resolveSpellSave(caster, target, opts = {}) {
   if (caster && hasFlag(caster, 'boneWand')) parts.push(['Bone Wand', -1]);
   const res = parts.reduce((s, p) => s + p[1], 0);
   const d = opts.d6 != null ? +opts.d6 : roll((C.areaSpells && C.areaSpells.saveDie) || 6), tot = d + res, ok = tot >= dc;
-  const line = `${name} save — ${target.name}: d6 ${d} + ${formatResParts(parts)} = ${tot} vs DC ${dc} → ${ok ? 'SAVED' : 'FAILED'}.`;
-  log(line, ok ? 'miss' : 'hit');
+  const line = `${name} save — ${target.name}: d6 ${d} + ${formatResParts(parts)} = ${tot} vs DC ${dc} → ${ok ? 'SAVED' : 'FAILED'}.`+(opts.reroll?' '+opts.reroll+' reroll.':'');
+  rollEntry(target.name+' · '+name+' save',diceMath({d6:d},parts,tot,C.areaSpells?.saveDie||6)+' vs DC '+dc,
+    ok?'SAVED':'FAILED',ok?'miss':'hit',opts.reroll?opts.reroll+' reroll':'',line);
   return { d, res, tot, dc, ok, parts, line };
 }
 // ---- v1.9 AREA SPELLS (rulebook §16, provisional; CONFIG.areaSpells) ----
@@ -4633,7 +4699,7 @@ async function resolveAreaSave(h, id, area) {
     const {d,parts:rParts,res,tot,ok}=await heroSave(null,u,{name:c.name,dc});
     const dealt = ok ? Math.floor(full * (C.areaSpells.successFraction ?? 0.5)) : full;
     G.areaSaves.push({ spell: c.name, who: u.name, d, res, dc, ok, dmg: dealt, parts: rParts });
-    log(`${c.name} save — ${u.name}: d6 ${d} + ${formatResParts(rParts)} = ${tot} vs DC ${dc} → ${ok ? `SAVED${full ? `: half Damage (${dealt})` : ': no effect'}` : `FAILED${full ? `: ${full} Damage` : ''}`}.`, ok ? 'miss' : 'hit');
+    // heroSave already logged each attempt, including retries.
     if(ok&&full>0&&!dealt)outcome(u,'block');
     if (dealt > 0) damage(u, dealt, { byHero: true, fire, save: true, crit: false, parts: [[`${c.name}${ok ? ' (saved, half)' : ''}`, dealt]] });
     if (!ok && u.life > 0) for (const op of effects) await KW.run(E, { h, t: u, card: c }, op);
@@ -4803,7 +4869,7 @@ async function resolveAnOpening(h, m, opt = {}) {
     A.hiddenAtRoll = isHidden(h);
     rollAttackDice(A, t, opt); evalAttack();
     animateAttack(originOf(h, A), t, 'melee');
-    log(`${h.name} An Opening: attacks ${t.name}${A.weapon ? ' with ' + CARD[A.weapon.split('|')[0]].name : ''} (melee, ${dist(originOf(h, A), t)} sp): ${formatAttackRoll(A)} vs Toughness ${A.tough} → ${A.hit ? (A.crit ? 'CRITICAL HIT' : 'HIT') : 'MISS'}${A.offGuard ? ' · Off Guard' : ''}${A.hiddenAtRoll ? ' · from Hidden' : ''}.`, A.hit ? 'hit' : 'miss');
+    heroRollEntry(h,A,'An Opening');
   } else {
     await rollHeroDice();
   }
@@ -4840,9 +4906,9 @@ async function glaiveAttack(h, m) {
   if (!h || !m || h.life <= 0 || m.life <= 0) return null;
   const bw = cardsOf(h).filter(id => FX[id]?.weapon?.kind === 'melee').sort((a, b) => ((FX[b].weapon.reach || 1) - (FX[a].weapon.reach || 1)) || ((FX[b].weapon.atk || 0) - (FX[a].weapon.atk || 0)))[0] || 'WAR-EQP-14';
   const A = { tok: { mode: { kind: 'melee' } }, weapon: bw, kind: 'melee', mods: {}, played: [], target: m.id };
-  const atk = attackParts(h, A).reduce((s, p) => s + p[1], 0); A.atkTotal = atk; rollAttackDice(A, m);
+  A.parts=attackParts(h,A); const atk = A.parts.reduce((s, p) => s + p[1], 0); A.atkTotal = atk; rollAttackDice(A, m);
   const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= (C.combat.critOn || 6);
-  log(`${h.name} strikes with the Glaive as ${m.name} enters range: ${formatAttackRoll(A)} vs ${mt} → ${rc ? 'CRITICAL HIT' : ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
+  attackRollEntry(h,m,'Glaive',A,A.parts,mt,ok,rc);
   if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), parts = [['Glaive', C.combat.baseDamage]]; if (rc && C.combat.critBonusDamage) parts.push(['Critical', C.combat.critBonusDamage]); damage(m, n, { crit: rc, byHero: true, parts }); }
   else missPuff(m);
   return { hit: ok, crit: rc };
@@ -5091,8 +5157,9 @@ function npcTurnStart(u) {
   }
   for (const mo of npcModes(u)) if (mo.uses?.recharge && u.recharging?.[mo.key]) {
     const d = roll(6);
-    if (mo.uses.recharge.includes(d)) { u.recharging[mo.key] = false; log(`${u.name}'s ${mo.name} recharges (d6 ${d}).`, 'play'); }
-    else log(`${u.name}'s ${mo.name} does not recharge (d6 ${d}, needs ${mo.uses.recharge.join('-')}).`, 'muted');
+    const ready=mo.uses.recharge.includes(d);
+    if(ready)u.recharging[mo.key]=false;
+    rollEntry(u.name+' · '+mo.name,'d6 '+d+' · needs '+mo.uses.recharge.join(' or '),ready?'RECHARGED':'NO RECHARGE',ready?'play':'muted');
   }
   const rg = npcAbil(u, 'regenerate'); // after poison (CONFIG.npc.regenerateAfterPoison, OPEN); never revives
   if (rg && u.life >= 1 && u.life < u.maxLife) {
@@ -5264,8 +5331,7 @@ function checkBloodied(t) {
   log(`${t.name} is Bloodied (${t.life}/${t.maxLife}): its once-per-fight and recharge options are ready again.`, 'play');
   const call = b.call; if (!call) return;
   const T = MON[call.kind]; if (!T) return;
-  const have = G.monsters.filter(x => x.kind === call.kind).length, n = Math.min(call.n, Math.max(0, (T.qty || 4) - have));
-  if (n <= 0) { log(`Bloodied: no ${monLabel(T)} left in the box (QTY ${T.qty}).`, 'muted'); return; }
+  const have = G.monsters.filter(x => x.kind === call.kind).length, n = call.n;
   const spots = hexesWithin(t, 2).filter(p => !occupied(p.c, p.r) && hexDist(p, t) >= 1).sort((a, b) => hexDist(a, t) - hexDist(b, t));
   let at = G.order.indexOf(t.id); const made = [];
   for (let i = 0; i < n && spots.length; i++) {
@@ -5273,7 +5339,8 @@ function checkBloodied(t) {
     u.c = p.c; u.r = p.r; u.ep = 0; u.called = true; u.initRoll = t.initRoll; u.initDie = t.initDie;
     G.monsters.push(u); G.order.splice(++at, 0, u.id); made.push(u.name);
   }
-  log(`Bloodied: ${t.name} Calls ${made.join(' and ')} (within 2, acting right after it; no EP, count against QTY).`, 'play');
+  if(!made.length){log(`Bloodied: no room for reinforcements near ${t.name}.`, "muted");return;}
+  log(`Bloodied: ${t.name} Calls ${made.join(' and ')} (within 2, acting right after it; no EP).`, 'play');
 }
 // reaction power-ups any hero may play for a hero within the card's range (Ironbark, Sacred Shield, Regrowth, Intercept, Counter-Shot)
 async function offerAllyReaction(target, when, title, body, extra = {}) {
@@ -5297,8 +5364,8 @@ async function counterShot(h, m) {
   if (!m || m.life <= 0) return;
   const w = heroRangedWeapon(h); if (!w) return;
   const A = { tok: { mode: {} }, weapon: w, kind: 'ranged', mods: {}, played: [], extraDmg: [], target: m.id };
-  const atk = attackParts(h, A).reduce((s, p) => s + p[1], 0), d = roll(6), t = effTough(m), ok = d + atk >= t;
-  log(`${h.name} Counter-Shot at ${m.name}: d6 ${d} + ${atk} = ${d + atk} vs ${t} → ${ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
+  const parts=attackParts(h,A), atk = parts.reduce((s, p) => s + p[1], 0), d = roll(6), t = effTough(m), ok = d + atk >= t;
+  attackRollEntry(h,m,'Counter-Shot',{d6:d},parts,t,ok,false);
   if (ok) dmgNoRoll(m, C.combat.baseDamage + (weaponOf(w).dmg || 0), 'Counter-Shot');
 }
 // v1.10 USER RULE (CONFIG.npcScaling): Level 1 NPCs get a flat +1 to attack rolls when the party level is 2 or 3
@@ -5348,12 +5415,12 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   const R = { hit: false, cancel: false, survive: false, reduce: 0 };
   // a Down hero: the attack roll is made as usual; a hit counts as 1 of the 3 hits that kill (no Damage, no reactions)
   if (isDownHero(h)) {
-    const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]); if (mode.atk) parts.push([mode.name, mode.atk]);
+    const parts = [['Attack', m.stats.atk]]; if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]); for(const f of m.fx||[])if(typeof f.atk==='number'&&f.atk)parts.push([f.label||'Effect',f.atk]); if (mode.atk) parts.push([mode.name, mode.atk]);
     addChampionAura(m, parts);
     applyLeatherArmor(h,mode,parts);
     const rollA = { kind: melee ? 'melee' : 'ranged' }; rollAttackDice(rollA, h, opt); const d = rollA.d6;
     const tot = d + parts.reduce((a, p) => a + p[1], 0), tough = effTough(h), hit = tot >= tough;
-    log(`${m.name} attacks ${h.name} (Down) with ${mode.name}: ${formatNpcAttackDice(rollA, parts, tot)} vs Toughness ${tough} → ${hit ? 'HIT' : 'MISS'}.`, hit ? 'hit' : 'miss');
+    attackRollEntry(m,h,mode.name,rollA,parts,tough,hit,false,'','Down');
     renderTable(); const travel = mode.area === 'cone' ? 0 : animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
     if (hit) downHit(h, m); else missPuff(h);
     renderTable(); return { hit, crit: false };
@@ -5383,7 +5450,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (ranged && G.heroes.some(p => p.life > 0 && hasFlag(p, 'auraRanged') && dist(p, h) <= 2)) tough += 1; // Aura of Protection
   const parts = [['Attack', m.stats.atk]];
   if (npcScaleAtk(m)) parts.push([C.npcScaling.label, npcScaleAtk(m)]);
-  if (fxSum(m, 'atk')) parts.push(['effects', fxSum(m, 'atk')]);
+  for(const f of m.fx||[])if(typeof f.atk==='number'&&f.atk)parts.push([f.label||'Effect',f.atk]);
   const ch = m.fx.find(f => f.challengedBy); if (ch && ch.challengedBy !== h.id) parts.push(['Challenged', C.spells.challengedAtkPenalty]);
   if (fxSum(h, 'atkVsMe')) parts.push([h.fx.filter(f => f.atkVsMe).map(f => f.label).join(', '), fxSum(h, 'atkVsMe')]);
   if (melee && modSum(h, 'meleeAtkVsMe')) parts.push(['Dodge / shield', modSum(h, 'meleeAtkVsMe')]);
@@ -5409,24 +5476,20 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   R.hit = natCrit || tot() >= tough;
   const rolledHit=R.hit;
   const crit = R.hit && natCrit;
-  const how = opt.legendary ? `(Legendary: ${mode.name}${ranged ? `, ${dist(m, h)} sp` : ''})` : mode.area ? `(${mode.name}, area, ${dist(m, h)} sp)` : null;
-  const attackEntry=log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: ${formatNpcAttackDice(rollA, parts, tot())} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
+  const how=opt.legendary?'Legendary':mode.area?'Area':mode.spell?'Spell':'';
+  const attackEntry=attackRollEntry(m,h,mode.name,rollA,parts,tough,R.hit,crit,'',how);
   renderTable(); const travel = mode.area === 'cone' ? 0 : animateAttack(m, h, mode.spell ? 'spell' : ranged ? 'ranged' : 'melee'); { const b0 = G.busy; G.busy = true; await sleep(Math.min(travel, animMs() * 1.6)); G.busy = b0; }
   // Shield (Wizard reaction spell): +2 Toughness against this attack
   if (R.hit && !h.comp && canUseReaction(h)) for (const id of h.spells.filter(id => FX[id]?.spell?.kind === 'reaction' && FX[id].spell.on === 'hit' && !h.spellDown.has(id))) {
     if (await asHero(h, () => ask(`${esc(h.name)} is hit!`, `${cardImg(id, 'small')}<p>Cast <b>${esc(CARD[id].name)}</b> (+${FX[id].spell.tough} Toughness against this attack)?</p>`, [{ label: `Cast ${esc(CARD[id].name)}`, value: true, cls: 'primary' }, { label: 'No', value: false }]))) {
       await previewPlay(h,id); flipDown(h, id); spendReaction(h, CARD[id].name); tough += FX[id].spell.tough; R.hit = tot() >= tough;
-      log(`${h.name} casts ${CARD[id].name}: Toughness ${tough} → ${R.hit ? 'still a HIT' : 'the attack MISSES'}.`, 'play'); break; }
+      log(`${h.name} casts ${CARD[id].name}: Toughness ${tough} → ${R.hit ? 'still a HIT' : 'the attack MISSES'}.`, 'play',{b:h.name+' · '+CARD[id].name+' · '+tot()+' vs Toughness '+tough+' → '+(R.hit?'HIT':'MISS')}); break; }
   }
   if (R.hit) { const ev = await offerReaction(h, 'reactHit', `${esc(h.name)} is hit!`, 'The attack hits.');
-    if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; R.negated = true; log(`${CARD[ev].name}: the attack misses instead — ${h.name} takes no Damage.`, 'play'); } } }
+    if (ev) { const x = { h, R, card: CARD[ev] }; R.hit = true; let cancelled = false; for (const op of FX[ev].do) { if (op[0] === 'cancelHit') cancelled = true; else await KW.run(E, x, op); } if (cancelled) { R.hit = false; R.negated = true; R.stoppedBy=CARD[ev].name; log(`${CARD[ev].name}: the attack misses instead — ${h.name} takes no Damage.`, 'play'); } } }
   if (R.hit) { const ar = await offerAllyReaction(h, 'reactAllyHit', `${esc(h.name)} is hit!`, 'The attack hits.');
-    if (ar) { if(["L1X-019","D2-UNI-PWR-08","DRU-PWR-08"].includes(ar.id))R.minDamage=0; const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
-  // Keep the die roll in Full log and show the final outcome in Battle Log.
-  if (!R.hit && attackEntry.cls==='hit') {
-    attackEntry.b=`${h.name} avoids ${m.name}’s hit.`;
-    attackEntry.cls='miss';
-  }
+    if (ar) { if(["L1X-019","D2-UNI-PWR-08","DRU-PWR-08"].includes(ar.id))R.minDamage=0; const x = { h: ar.x, t: h, R, card: CARD[ar.id] }; for (const op of FX[ar.id].do) { if (op[0] === 'cancelHit') { R.hit = false; R.stoppedBy=CARD[ar.id].name; log(`${CARD[ar.id].name}: that hit deals no Damage.`, 'play'); } else await KW.run(E, x, op); } } }
+
   if (R.hit && !mode.noDamage && !h.comp) {
     const bd = await offerReaction(h, 'reactBeforeDamage', `${esc(h.name)} is hit!`, 'Before Damage:',{attacker:m,melee});
     if (bd) { if(bd==='FTR-PWR-06'){R.sidestepped=true;R.minDamage=0;} if(bd==='WAR-EQP-06')R.minDamage=0; const x = { h, m, R, card: CARD[bd] }; for (const op of FX[bd].do || []) await KW.run(E, x, op); }
@@ -5435,11 +5498,19 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     const blocker = [h, ...liveHeroes().filter(x => x !== h && adjacent(x, h))].find(x => cardsOf(x).some(id => FX[id]?.shield === 'kite') && !x.blockUsed);
     if (blocker) {
       blocker.blockUsed = true; const need = hasFlag(blocker, 'shieldExpert') ? 4 : 5, b = roll(6);
-      if (b >= need) { log(`${blocker.name} Blocks with the Kite Shield (d6 ${b} ≥ ${need}) — no Damage.`, 'play'); R.hit = false; }
-      else log(`${blocker.name} tries to Block (d6 ${b}, needs ${need}+) — fails.`, 'muted');
+      rollEntry(blocker.name+' · Kite Shield','d6 '+b+' vs '+need+'+',b>=need?'BLOCKED':'FAILED',b>=need?'play':'miss');
+      if(b>=need)R.hit=false;
     }
   }
   if (R.negated) R.hit = false;   // v1.19: a hit that a reaction negated (Arcane Shield) can never deal Damage later in the sequence
+  if(rolledHit&&!R.hit){
+    const note=h.name+' avoids '+m.name+'’s hit'+(R.stoppedBy?' with '+R.stoppedBy:'')+'.';
+    attackEntry.dice.result+=' → BLOCKED';
+    attackEntry.dice.note=[attackEntry.dice.note,note].filter(Boolean).join(' · ');
+    attackEntry.b+=' '+note;
+    attackEntry.msg+=' '+note;
+    attackEntry.cls='miss';
+  }
   if (R.hit) {
     let dmg = mode.noDamage ? 0 : (mode.dmg ?? C.combat.baseDamage);
     const cd = crit ? npcAbil(m, 'crit') : null;
@@ -6492,7 +6563,7 @@ function openNotes(h) {
 }
 function logHtml() {
   const L = UI.fullLog ? G.log : G.log.filter(l => l.b || l.k === 'roll' || l.cls === 'round');
-  return L.slice(0, 300).map(l => UI.fullLog ? `<div class="${l.cls} ${l.k === 'roll' ? 'roll' : ''}">${esc(l.msg)}</div>`
+  return L.map(l => !UI.fullLog && l.dice ? rollHtml(l) : UI.fullLog ? `<div class="${l.cls} ${l.k === 'roll' ? 'roll' : ''}">${esc(l.msg)}</div>`
     : l.cls === 'round' ? `<div class="round">${esc(l.msg)}</div>` : `<div class="${l.k === 'roll' ? 'roll' : 'brief ' + (l.k || '')}">${esc(l.b ? briefText(l) : l.msg)}</div>`).join('');
 }
 function stagPanel(R) {

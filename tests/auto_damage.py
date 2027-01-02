@@ -50,6 +50,7 @@ with sync_playwright() as pw:
         t.wait_for_timeout(400)
         assert t.evaluate('hp()[0]')==before
         assert not t.evaluate('cues')
+        assert 'd6 4 +' in t.inner_text('.dice-line') and 'vs Toughness' in t.inner_text('.dice-line')
         if choice=='Stop':
             t.click('.ask .danger')
             t.click('#resumeBattle')
@@ -84,7 +85,8 @@ with sync_playwright() as pw:
             t.click('#applyDmg')
         t.wait_for_function('!hp()[3]')
         assert t.evaluate('hp()[1]')==(6 if choice=='Power Hit' else 7),t.evaluate('hp()')
-        assert 'Toughness' not in t.locator('.log').inner_text()
+        assert 'vs Toughness' in t.locator('.log').inner_text()
+        assert 'd6 4 +' in t.locator('.dice-line').first.inner_text()
         print('PASS player hit',choice)
     t.click('#logFull')
     assert 'Toughness' in t.locator('.log').inner_text()
@@ -94,7 +96,9 @@ with sync_playwright() as pw:
     t.get_by_role('button',name='Try Again',exact=True).click()
     t.wait_for_function('!hp()[3]')
     assert t.evaluate('hp()[1]')<8
-    assert 'rerolls and' in t.locator('.log').inner_text()
+    assert 'Try Again reroll' in t.locator('.log').inner_text()
+    assert t.locator('.dice-line').count()==2
+    assert 'd6 1' in t.locator('.dice-line').last.inner_text()
     print('PASS miss, reroll and automatic hit resolution')
     t.click('#leave')
     assert 'Leave encounter?' in t.locator('#battlePause').inner_text()

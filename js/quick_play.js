@@ -80,8 +80,12 @@ window.QUICK_PLAY = (() => {
   const encounters=[
     {name:'The Silent Watch',map:'goblin-lair',area:'east',
       story:'The bells below the crypt have begun to ring. Break through the shield line and silence the archers.',
+      hardStory:"The crypt bells ring. A Skeleton Champion rises to bar the way.",
       groups:[[warrior,archer],[mage],[warrior,archer],[warrior,archer],[mage],[wizard]],
-      reserve:[archer,warrior],heavy:[warrior,'Skeleton Champion']},
+      reserve:[archer,warrior],
+      // Hard starts with the Champion. Each additional hero adds 3 EP.
+      hardGroups:[['Skeleton Champion'],[warrior,warrior,warrior],[archer,warrior],
+        [mage],[archer,warrior],[archer,warrior]]},
     {name:'Toll at the Mill',map:'MAP-RIVR-04',area:'north',
       story:'The miller paid the toll yesterday. His collectors are back with hired steel and a new price.',
       groups:[[bandit,woodland],[wizard],[bandit,woodland],[soldier,woodland],[wizard],[soldier,woodland]],
