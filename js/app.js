@@ -177,7 +177,7 @@ function missPuff(u) {
   tokEl(u)?.animate?.([0, -7, 7, -5, 5, -2, 0].map(x => ({ transform: `translate(calc(-50% + ${x}px),-50%)` })), { duration: ms * 0.7, easing: 'ease-in-out' });
   setTimeout(() => m.remove(), ms + 50);
 }
-const COND_WORDS = { poisoned: n => `poisoned${n ? ' ' + n : ''}`, pounced: () => 'pounced upon, minus one Attack', weakened: () => 'weakened, minus one Attack', held: () => 'held fast', pushed: () => 'knocked back', pulled: () => 'dragged off balance', hidden: () => 'hidden from sight' };
+const COND_WORDS = { poisoned: n => n ? 'poisoned for '+n+(n===1?' turn':' turns') : 'poisoned', pounced: () => 'pounced upon, minus one Attack', weakened: () => 'weakened, minus one Attack', held: () => 'held fast', pushed: () => 'knocked back', pulled: () => 'dragged off balance', hidden: () => 'hidden from sight' };
 function narrate(kind, d) {
   if (!window.NARR || !G) return;
   if (kind === 'attack') {
@@ -650,13 +650,28 @@ function showPresets(source,setup) {
       if(!source.isConnected || source.disabled) return;
       const now=partyInfo();
       if(now.n!==party.n || now.lvl!==party.lvl){preview();return false;}
-      if(store.custom.items.length && !confirm('Replace the current creature list and map? Unsaved encounter changes will be lost.')) return false;
       const preset=list[selected];
-      store.custom={area:preset.area,items};
-      store.mapId=preset.map;
-      store.encMode='custom';
-      save();
-      if(setup) showDmSetup(); else showLobby();
+      const load=()=>{
+        if(!source.isConnected||source.disabled||!dlg.open)return;
+        const current=partyInfo();
+        if(current.n!==party.n||current.lvl!==party.lvl){preview();return;}
+        store.custom={area:preset.area,items};
+        store.mapId=preset.map;
+        store.encMode='custom';
+        save();
+        dlg.close();
+        if(setup)showDmSetup();else showLobby();
+      };
+      if(store.custom.items.length){
+        const warning=quickDialog(dlg,'Replace encounter?',
+          `<p>Load <strong>${esc(preset.name)}</strong> and replace the current map and creatures?</p>
+           <p>Unsaved encounter changes will be lost.</p>`,load,'Replace Encounter');
+        warning.id='replaceEncounter';
+        $('[data-cancel]',warning).textContent='Keep Current';
+        return false;
+      }
+      load();
+      return false;
     },'Load Encounter');
   dlg.classList.add('qp-wide');
   function preview(){
@@ -1560,7 +1575,7 @@ function dazeApply(caster, t) {
 }
 function dazeRelease(u, why) {
   if (!u) return;
-  u.fx = (u.fx || []).filter(f => !f.dazed);
+  retainEffects(u,f => !f.dazed);
   log(why || `${u.name} is no longer Dazed.`, 'play');
 }
 function dazeRecheck(u, opts = {}) {
@@ -1619,6 +1634,136 @@ function log(msg, cls = '', extra) {
 const briefText = l => l.b + (l.effs ? ` (${l.effs.join('; ')})` : '') + (l.abil && !l.b.endsWith('.') ? '.' : '');
 const current = () => G && G.turn >= 0 ? byId(G.order[G.turn]) : null;
 
+// Display and journal entries share the combat engine's own effect clocks.
+const statusPaths={
+  poison:'M5 15a9 9 0 1 1 14 0l-2 1v5H7v-5z M8 10h1v1H8z M15 10h1v1h-1z M10 19v2 M14 19v2',
+  frost:'M12 2v20 M3 7l18 10 M3 17L21 7 M9 4l3 3 3-3 M9 20l3-3 3 3',
+  root:'M12 2v17m-5-3 5 5 5-5M2 13c0 4 3 8 10 8s10-4 10-8M8 7h8',
+  prone:'M2 20h20 M3 13l5-4 5 6h4 M20 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  stun:'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z',
+  veil:'M2 12Q12-3 22 12Q12 27 2 12 M4 3l16 18 M10 10a3 3 0 0 0 4 4',
+  shield:'M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M12 7v9 M8 11h8',
+  weak:'M4 4l16 16 M16 20h4v-4 M5 14l9-9 M11 4l9 9 M5 10l5 5',
+  mute:'M3 9h4l6-5v16l-6-5H3z M17 9l5 6m0-6-5 6',
+  mark:'M12 4a8 8 0 1 0 .01 0 M12 1v6m0 10v6M1 12h6m10 0h6 M12 11v2',
+  boon:'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
+  bane:'M12 21V3 M4 13l8 8 8-8 M5 5l7 7 7-7'
+};
+function effectClock(u,f){
+  const source=byId(f.owner), name=source?.name||'the source';
+  const next=(x,count)=>x===current()&&x.turnCount>count?'this turn':(x?.name||name)+"'s next turn";
+  if(f.dazed)return 'Until a successful Resilience check or '+Math.max(0,dazeMax()-f.dazeTurns)+' more failed checks';
+  if(f.entangleStuck)return 'Until a successful Resilience check or release';
+  if(f.guiding)return 'Until the next attack against '+u.name;
+  if(f.regenNext)return 'At the start of '+u.name+"'s next turn";
+  const clock={
+    ownerNextTurn:'At the start of '+name+"'s next turn",
+    endTurn:'At the end of '+(source===current()?'this turn':name+"'s turn"),
+    ownerEndTurn:'At the end of '+name+"'s turn",
+    bearerEndNextTurn:'At the end of '+next(u,f.appliedAt),
+    ownerEndNextTurn:'At the end of '+next(source,f.ownerAt),
+    nextAttackOrOwnerEndNextTurn:'After the next attack or at the end of '+next(source,f.ownerAt),
+    endRound:'At the end of this round',nextAttack:'After the next attack',nextHit:'After the next hit',
+    fight:'Until the fight ends or the effect is removed'
+  }[f.until]||'Until removed';
+  const early=f.grabbedBy?'when the grab breaks':f.prone?'when standing up':f.hidden||f.invisible?'when revealed':
+    f.planted?'when moving':f.vigil?'when triggered':f.song||f.inspired?'on the next qualifying attack':
+    f.hunt||f.smiteNext?'on a qualifying hit':f.trail||f.hawkEye||f.weave||f.rune?'when used':'';
+  return early?clock+' or '+early:clock;
+}
+function effectInfo(u,f){
+  const source=byId(f.owner)?.name;
+  const labels=[
+    [f.dazed,'Dazed','stun','Speed 0. Failed Resilience checks cost a turn.'],
+    [f.prone,'Prone','prone','Speed halved, rounded down. Melee attacks against this unit have advantage.'],
+    [f.grabbedBy,'Grabbed','root','Speed 0 while held.'],
+    [f.entangleStuck,'Entangled','root','Speed 0.'],
+    [f.held,'Held','root','Speed 0.'],
+    [f.speedZero,'Immobilized','root','Speed 0.'],
+    [f.speed<0,'Slowed','frost'],
+    [f.silenced,'Reactions blocked','mute','Cannot take reactions.'],
+    [f.hidden||f.invisible,f.hidden?'Hidden':'Invisible','veil','Concealed from enemies.'],
+    [f.revealed||f.preventHide,'Revealed','mark',f.preventHide?'Cannot hide.':'Concealment does not prevent targeting.'],
+    [f.taunter||f.taunt,'Taunt','mark'],
+    [f.rangerMark||f.markedBy||f.guiding,'Marked','mark',f.guiding?'The next attack against this target gets +1 Attack.':'Marked by '+source+'.'],
+    [f.atk<0||f.tough<0||f.weakened,'Weakened','weak'],
+    [f.tough>0,'Guarded','shield'],
+    [f.inspired,'Inspired','boon','+1 Attack on the next attack.']
+  ];
+  const [,kind,icon,rule]=labels.find(row=>row[0])||[true,f.label||'Effect',f.challenge||f.offGuard?'bane':'boon'];
+  const label=f.label&&f.label!=='Effect'?f.label:kind;
+  const title=f.studio||kind===label||f.weakened||f.pounce?label:
+    f.entangleStuck||f.dazed?kind:kind+' · '+label;
+  const stats=Object.entries({speed:'Speed',atk:'Attack',dmg:'Damage',tough:'Toughness',res:'Resilience',skill:'Skill'})
+    .filter(([key])=>typeof f[key]==='number'&&f[key]).map(([key,n])=>n+' '+(f[key]>0?'+':'−')+Math.abs(f[key])).join(', ');
+  const detail=[rule,stats].filter(Boolean).join(' ')||CARD[f.studio]?.text||
+    (f.offGuard?'Attacks treat this target as off guard.':f.regenNext?'Recover 1 Life.':label);
+  return {title,icon,detail,clock:effectClock(u,f),source,kind,stats};
+}
+function conditions(u){
+  if(!u||u.dead||(u.side==='npc'&&u.life<=0))return [];
+  const list=(u.fx||[]).map(f=>effectInfo(u,f));
+  if(u.skipNextAttack)list.unshift({title:'Dazed',icon:'stun',source:byId(u.dazeSource)?.name,detail:'Skips the next attack.',clock:'Ends when that attack is lost'});
+  if(u.side==='npc'&&u.life>0)for(const h of G.heroes.filter(h=>h.quarry===u.id)){
+    list.push({title:'Quarry',icon:'mark',source:h.name,detail:h.name+' gains +1 Attack against this target.',clock:'Until defeated or a new quarry is chosen'});
+  }
+  if(u.stunned)list.unshift({title:'Stunned',icon:'stun',detail:'Cannot attack.',clock:'Until the next attack phase is skipped'});
+  if(u.poison>0)list.unshift({title:'Poisoned',icon:'poison',source:byId(u.poisonSource)?.name,
+    detail:'Takes 1 damage at the start of each turn.',clock:'After '+u.poison+' more poison tick'+(u.poison===1?'':'s')});
+  return list;
+}
+function statusIcon(c){
+  return `<i class="sigil sigil-${c.icon}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${statusPaths[c.icon]}"/></svg></i>`;
+}
+function tokenConditions(u){
+  const list=conditions(u);
+  if(!list.length)return '';
+  const icons=list.length>2?statusIcon(list[0])+'<i class="sigil">+'+(list.length-1)+'</i>':list.map(statusIcon).join('');
+  return `<span class="token-effects" aria-hidden="true">${icons}</span>`;
+}
+function panelConditions(u){
+  const pets=u.comp||u.side!=='pc'?[]:(G.comps||[]).filter(c=>c.ownerId===u.id&&c.life>0);
+  const rows=[u,...pets].flatMap(unit=>conditions(unit).map(c=>{
+    const title=(unit===u?'':unit.name+' · ')+c.title;
+    const info=[title,c.detail,c.clock,c.source?'Source · '+c.source:''].filter(Boolean).join('\n');
+    return `<span tabindex="0" class="status-chip" data-condition="${esc(info)}" aria-label="${esc(info)}">${statusIcon(c)}${esc(title)}</span>`;
+  }));
+  return rows.length?`<div class="condition-row">${rows.join('')}</div>`:'';
+}
+function conditionMessage(text){ log(text,'play',{b:text,k:'effect'}); }
+function retainEffects(u,keep){
+  const removed=[];
+  u.fx=(u.fx||[]).filter(f=>{if(keep(f))return true;removed.push(f);return false;});
+  for(const f of removed){
+    const c=effectInfo(u,f);
+    if(u.fx.some(active=>effectInfo(u,active).title===c.title))continue;
+    conditionMessage(c.kind==='Prone'?u.name+' is back on their feet.':c.title+' ended for '+u.name+'.');
+  }
+}
+function wireConditions(){
+  const side=$('.side');
+  if(!side)return;
+  const detail=document.createElement('div');
+  detail.className='condition-detail';detail.hidden=true;
+  side.append(detail);
+  function show(el){
+    const [label,rule,clock,source]=el.dataset.condition.split('\n');
+    detail.innerHTML=`<strong>${esc(label)}</strong><div>${esc(rule)}</div><div class="expires">${esc(clock)}</div>${source?`<small>${esc(source)}</small>`:''}`;
+    detail.hidden=false;
+    const box=side.getBoundingClientRect(),r=el.getBoundingClientRect();
+    detail.style.width=(box.width-16)+'px';
+    detail.style.left=(box.left+8)+'px';
+    const h=detail.offsetHeight;
+    detail.style.top=(r.bottom+h+6<box.bottom?r.bottom+5:Math.max(box.top,r.top-h-5))+'px';
+  }
+  const hide=()=>{detail.hidden=true;};
+  $$('[data-condition]',side).forEach(el=>{
+    el.onmouseenter=el.onfocus=()=>show(el);
+    el.onmouseleave=el.onblur=hide;
+  });
+  side.addEventListener('scroll',hide,true);
+}
+
 function addFx(u, fx, until, owner, label) {
   if (u.side === 'npc' && (fx.atk < 0 || fx.speedZero || fx.held) && npcHas(u, 'unstoppable')) { log(`${u.name} is Unstoppable: ${label || 'that effect'} has no effect.`, 'play'); return; }
   const onTurn = G && G.phase === 'battle' && current() === u;
@@ -1627,14 +1772,18 @@ function addFx(u, fx, until, owner, label) {
   if (fx.studio) u.fx = u.fx.filter(f => f.studio !== fx.studio);
   u.fx.push({ ...fx, until, owner: owner?.id, label: label || 'Effect', appliedAt: u.turnCount || 0, ownerAt: owner?.turnCount || 0 });
   if (spent != null && (fx.speed || fx.speedZero || fx.prone)) u.moveLeft = Math.max(0, effSpeed(u) - spent);
-  const effect = fx.held ? 'held' : fx.dazed ? 'dazed, Speed 0' : fx.speedZero ? 'Speed 0' : fx.prone ? 'prone'
-    : fx.speed < 0 ? 'Speed −' + Math.abs(fx.speed) : fx.atk < 0 ? 'Attack −' + Math.abs(fx.atk)
-    : fx.tough < 0 ? 'Toughness −' + Math.abs(fx.tough) : '';
-  if (effect) {
-    const b = label && label.toLowerCase()!==effect.toLowerCase()
-      ? `${u.name} • ${label} (${effect}).` : `${u.name} is ${effect}.`;
-    log(b, 'play', { k:'effect', b });
+  const c=effectInfo(u,u.fx.at(-1));
+  const summary=c.stats&&!c.title.includes(c.stats)?' ('+c.stats+')':'';
+  if(fx.speed<0&&until==='bearerEndNextTurn'){
+    conditionMessage(c.title+' slows '+u.name+summary+' until the end of their next turn.');
+  }else if(fx.prone){
+    conditionMessage(u.name+' is prone until the end of their next turn.');
+  }else if(fx.held&&u.stunned){
+    conditionMessage(u.name+' is stunned and cannot move or attack next turn.');
+  }else{
+    conditionMessage(u.name+' · '+c.title+summary+'.');
   }
+
 }
 function hide(h) {
   if (h.fx.some(f => f.preventHide)) return;
@@ -1642,13 +1791,29 @@ function hide(h) {
   addFx(h, { hidden: true }, 'ownerEndNextTurn', h, 'Hidden');
   log(`${h.name} is Hidden.`, 'play');
 }
-function unhide(h, why) { if (isHidden(h)) { h.fx = h.fx.filter(f => !f.hidden); log(`${h.name} is no longer Hidden (${why}).`, 'muted'); } }
+function unhide(h, why) { if (isHidden(h)) { retainEffects(h,f => !f.hidden); log(`${h.name} is no longer Hidden (${why}).`, 'muted'); } }
 function unconceal(h, why) {
   unhide(h, why);
-  if (isInvisible(h)) { h.fx = h.fx.filter(f => !f.invisible); log(`${h.name} is no longer Invisible (${why}).`, 'muted'); }
+  if (isInvisible(h)) { retainEffects(h,f => !f.invisible); log(`${h.name} is no longer Invisible (${why}).`, 'muted'); }
 }
 
-function poison(t, n) { if (t.life <= 0) return; const p0 = t.poison || 0; t.poison = Math.max(p0, n); log(`${t.name} is Poisoned ${t.poison}.`, 'play'); if (t.poison > p0) narrate('cond', { t, cond: 'poisoned', n: t.poison }); }
+function poison(t,n,source){
+  if(t.life<=0||!n)return;
+  const previous=t.poison||0;
+  if(n<=previous)return;
+  t.poison=n;
+  t.poisonSource=source?.id;
+  conditionMessage(t.name+(previous?"'s poison now lasts ":" has been poisoned for ")+n+' turn'+(n===1?'':'s')+'!');
+  narrate('cond',{t,cond:'poisoned',n});
+}
+function tickPoison(u){
+  damage(u,1,{parts:[['Poison',1]],why:'Poison'});
+  u.poison=Math.max(0,u.poison-1);
+  if(!u.poison){
+    delete u.poisonSource;
+    conditionMessage(u.name+"'s poison has subsided.");
+  }
+}
 // v1.8 USER RULE: no healing unless a spell, card or ability does it. EVERY Life gain goes through gainLife(), names its source
 // in the log and is recorded in G.heals; auditLife() (every render) flags any Life increase that did not come through here.
 function gainLife(u, n, src) {
@@ -1683,7 +1848,7 @@ function downHit(h, src) {
   if (h.downHits >= C.dying.hitsToDie) heroDies(h, `${C.dying.hitsToDie} enemy hits while Down`); else narrate('dyingHit', { t: h });
 }
 function heroDies(h, why) {
-  h.dead = true; h.life = 0; h.downRounds = 0; h.fx = []; h.poison = 0;
+  h.dead = true; h.life = 0; h.downRounds = 0; retainEffects(h,()=>false); h.poison = 0; delete h.poisonSource;
   log(`☠ ${h.name} has died (${why}). They are removed from the map.`, 'down');
   narrate('dead', { t: h });
   (G.comps || []).filter(c => c.ownerId === h.id && c.life > 0).forEach(c => { c.life = 0; log(`${c.name} leaves the fight.`, 'muted'); });
@@ -1799,7 +1964,7 @@ function pushUnit(src, t, n, dir, straight = false) {
     const p = opts.sort((a, b) => line(a) - line(b))[0];
     if (straight && (!fits(t,p.c,p.r) || edgeBlocked(t.c,t.r,p.c,p.r))) break;
     t.c = p.c; t.r = p.r; moved++;
-    t.fx=t.fx.filter(f=>!f.planted);
+    retainEffects(t,f=>!f.planted);
     if(studioZone(t))break;
   }
   log(moved ? `${t.name} is ${dir > 0 ? 'pushed' : 'pulled'} ${moved} space${moved > 1 ? 's' : ''}.` : `${t.name} can't be ${dir > 0 ? 'pushed' : 'pulled'} (blocked).`, 'play');
@@ -1857,7 +2022,7 @@ function protectHero(t,n,crit,mit) {
   if (t.life > 0 && n >= t.life && t.fx.some(f => f.vigil)) {
     mit.push(['Last Vigil', t.life - 1 - n]);
     n = t.life - 1;
-    t.fx = t.fx.filter(f => !f.vigil);
+    retainEffects(t,f => !f.vigil);
     const b = `Last Vigil • ${t.name} stays at 1 Life.`;
     log(b, 'play', { k:'effect', b });
   }
@@ -1881,6 +2046,9 @@ function damage(t, n, o = {}) {
   if (t.side === 'pc') unhide(t, 'took Damage');
   if (!o.noLog) logDamageMath(t, life0, o.parts || [[o.why || 'Damage', raw]], o.adjust || 0, raw, mit, n, o.crit);
   if (t.life === 0) {
+    if(t.side==='npc')for(const hunter of G.heroes.filter(h=>h.quarry===t.id)){
+      conditionMessage(t.name+' is no longer '+hunter.name+"'s Quarry.");
+    }
     if (isDownHero(t)) { t.downRounds = C.dying.roundsToHeal; t.downHits = 0; t.downRound = G.round;
       log(`${t.name} is Down! (0 Life — the party has ${C.dying.roundsToHeal} rounds to heal them; ${C.dying.hitsToDie} enemy hits kill them)`, 'down'); }
     else log(`${t.name} is down!`, 'down');
@@ -2021,7 +2189,7 @@ function weaken(t, by, src) {
 }
 // v1.14 §19 Grab (Iron Grip): the target can't move until the start of the grabber's next turn; ends when they are no longer adjacent
 function releaseGrabs() { if (!G) return; units().forEach(t => { const g = t.fx.find(f => f.grabbedBy); if (!g) return; const by = byId(g.grabbedBy);
-  if (!by || by.life <= 0 || !adjacent(by, t)) { t.fx = t.fx.filter(f => f !== g); log(`${t.name} is no longer Grabbed.`, 'muted'); } }); }
+  if (!by || by.life <= 0 || !adjacent(by, t)) { retainEffects(t,f => f !== g); log(`${t.name} is no longer Grabbed.`, 'muted'); } }); }
 const grabbable = h => liveMonsters().filter(m => adjacent(m, h) && !isGiant(m) && !m.fx.some(f => f.grabbedBy));
 function oppositeHex(h, t) { const k = NB[t.r & 1].findIndex(([dc, dr]) => t.c + dc === h.c && t.r + dr === h.r); if (k < 0) return null;
   const [dc, dr] = NB[t.r & 1][(k + 3) % 6], p = { c: t.c + dc, r: t.r + dr }; return inMap(p.c, p.r) && !occupied(p.c, p.r, h) ? p : null; }
@@ -2346,11 +2514,14 @@ async function startBattle() {
 }
 async function chooseQuarry(h) {
   const list = liveMonsters().filter(x=>canSee(h,x));
+  const previous=h.quarry;
   h.quarry=null;
   if(!list.length)return;
   const t=await E.pickUnit(h.name+' • Choose your Quarry',list,h);
   if(!t)return;
-  h.quarry = t.id; log(`${h.name} chooses ${t.name} as Quarry.`, 'play');
+  h.quarry=t.id;
+  if(previous&&previous!==t.id&&byId(previous)?.life>0)conditionMessage(byId(previous).name+' is no longer '+h.name+"'s Quarry.");
+  if(previous!==t.id)conditionMessage(h.name+' chooses '+t.name+' as Quarry.');
 }
 // v1.13 (note 9): "At the start of your turn, draw power-ups until you hold your in-play number." Automatic, every PC.
 // An empty draw pile draws nothing (no reshuffle) and says so in the log.
@@ -2382,7 +2553,7 @@ async function nextTurn() {
     G.turn++;
     if (G.turn >= G.order.length) {
       G.turn = 0; G.round++; G.acted = new Set(); log(`— Round ${G.round} —`, 'round');
-      units().forEach(u => { u.blockUsed = false; u.plateUsed = false; u.usedRound = new Set(); u.fx = (u.fx || []).filter(f => f.until !== 'endRound'); });
+      units().forEach(u => { u.blockUsed = false; u.plateUsed = false; u.usedRound = new Set(); retainEffects(u,f => f.until !== 'endRound'); });
     }
     const u = current(); if (u && u.life > 0) break;
     if (u && isDownHero(u) && G.round > (u.downRound ?? 0) && !G.acted.has(u.id)) {   // Dying: one of the 3 rounds passes at the Down hero's turn
@@ -2396,14 +2567,14 @@ async function nextTurn() {
   const u = current();
   u.turnCount++; G.tick = (G.tick || 0) + 1;
   u.widen=null;u.danceUsed=false;u.steps=0;u.meleeKill=u.quarryKill=u.bloodlustUsed=u.crossbowUsed=u.studioRider=u.backstabUsed=u.emberUsed=u.surge=u.mountUsed=u.blindUsed=u.unarmedUsed=false;
-  units().forEach(x => x.fx = x.fx.filter(f => !(f.owner === u.id && f.until === 'ownerNextTurn')));
+  units().forEach(x => retainEffects(x,f => !(f.owner === u.id && f.until === 'ownerNextTurn')));
   for (const [k, t] of [...G.terrain]) if (t.owner === u.id && t.until === 'ownerNextTurn') G.terrain.delete(k);
   releaseEntangleWhenAreaEnds(u);
   G.atk = null;
   log(`${u.name}'s turn${u.side === 'pc' ? ` (${u.owner})` : ''}.`, 'turn');
   // Poisoned N: 1 Damage at the start of its turn, then N - 1
   if (u.poison > 0) {
-    damage(u, 1, { parts: [['Poison', 1]], why: 'Poison' }); u.poison--;
+    tickPoison(u);
     await flushAfterDamage();
     if (checkEnd()) return;
     if (u.life <= 0) { G.acted.add(u.id); renderTable(); await sleep(150); return nextTurn(); }
@@ -2460,15 +2631,15 @@ function heroTurnStart(u) {
   u.dashed = false; u.castThisTurn = false; u.extraCasts = 0; u.freeCasts = 0; u.empower = false; u.bigArea = false; u.teleportMove = false; u.checkBonus = 0; u.skirmished = false;
   u.sinceTick = u.curTick ?? 0; u.curTick = G.tick;
   // start-of-turn heals (v1.8 audit: these are the ONLY start-of-turn heals for heroes; each names its card)
-  const gb = u.fx.find(f => f.regenNext); if (gb) { u.fx = u.fx.filter(f => f !== gb); if (u.life > 0) heal(u, 1, `Goodberry (${byId(gb.owner)?.name || 'Ranger'}'s spell, second heal at the start of the next turn)`); }
+  const gb = u.fx.find(f => f.regenNext); if (gb) { retainEffects(u,f => f !== gb); if (u.life > 0) heal(u, 1, `Goodberry (${byId(gb.owner)?.name || 'Ranger'}'s spell, second heal at the start of the next turn)`); }
   if (hasFlag(u, 'auraHeal')) { const t = mostHurt(helpHeroes().filter(x => dist(x, u) <= 2 && x.life < x.maxLife)); if (t) heal(t, 1, `Aura of Vitality (${u.name}'s Paladin ability, start of ${u.name}'s turn)`); }
   (G.comps || []).filter(c => c.ownerId === u.id && c.life > 0).forEach(c => { c.moveLeft = c.comp==='stag'?0:effSpeed(c); c.control = u.control; });
 }
 function expireEndOfTurn(u) {
   // effects that end at the end of this unit's turn
-  units().forEach(x => x.fx = x.fx.filter(f => {
+  units().forEach(x => retainEffects(x,f => {
     if (f.owner === u.id && (f.until === 'endTurn' || f.until === 'ownerEndTurn')) return false;
-    if (f.owner === u.id && (f.until === 'ownerEndNextTurn' || f.until === 'nextAttackOrOwnerEndNextTurn') && u.turnCount > f.ownerAt) { if (f.hidden) log(`${x.name}'s Hidden ends (end of next turn).`, 'muted'); return false; }
+    if (f.owner === u.id && (f.until === 'ownerEndNextTurn' || f.until === 'nextAttackOrOwnerEndNextTurn') && u.turnCount > f.ownerAt) { return false; }
     if (x === u && f.until === 'bearerEndNextTurn' && u.turnCount > f.appliedAt) return false;
     return true;
   }));
@@ -2628,7 +2799,7 @@ function tryMove(u, to) {
 function afterMove(u, from) {
   if(from && hexDist(u,from)>0){
     u.steps=(u.steps||0)+hexDist(u,from);
-    u.fx=u.fx.filter(f=>!f.planted);
+    retainEffects(u,f=>!f.planted);
   }
   maybeEntangleEnter(u, from);
   if (C.v114) releaseGrabs();
@@ -2973,7 +3144,7 @@ async function finishAttack(applyIt) {
   if (!(A.hit && applyIt) && t) missPuff(t);
   HOLD.n++;
   // Spend the prior mark before this hit can create a new one.
-  if (t) t.fx=t.fx.filter(f=>!f.guiding);
+  if (t) retainEffects(t,f=>!f.guiding);
   if (A.hit && applyIt) {
     if (A.deadeye) h.usedRound.add('deadeye');
     if (t && !isCompWpn(A.weapon) && hasFlag(h, 'trackingArrows') && !(h.trackedIds || (h.trackedIds = [])).includes(t.id)) { h.trackedIds.push(t.id); log(`Tracking Arrows: ${h.name}'s attacks against ${t.name} get +1 Attack for the rest of the battle.`, 'play'); }
@@ -2988,7 +3159,7 @@ async function finishAttack(applyIt) {
     const wh = A.weapon && weaponOf(A.weapon);
     if (wh?.healOnD6 && A.face >= wh.healOnD6) { const ht = mostHurt([h, ...liveHeroes().filter(u => adjacent(u, h))]); if (ht) heal(ht, 1, `${CARD[A.weapon].name} (${h.name}'s weapon, d6 ${A.face})`); }
     if (t.life === 0 && h.markId === t.id) { h.markId = null; if (hasMod(h, 'slayerMark')) { const nx = liveMonsters().filter(mm => dist(mm, h) <= 5); if (nx.length) { const n2 = await asHero(h, () => E.pickUnit(`${h.name}: Slayer's Mark — move the Mark`, nx)); if (n2) markEnemy(h, n2); } } }
-    h.fx = h.fx.filter(f => f.until !== 'nextHit');
+    retainEffects(h,f => f.until !== 'nextHit');
   }
   // thrown weapons land in the target's space
   const wid = A.weapon ? A.weapon.split('|')[0] : '';
@@ -3004,13 +3175,13 @@ async function finishAttack(applyIt) {
     if(label==='Sure Strike')h.unarmedUsed=true;
     if(label==='Mount')h.mountUsed=true;
   }
-  h.fx=h.fx.filter(f=>{
+  retainEffects(h,f=>{
     if(!f.inspired)return true;
     const bard=byId(f.owner);
     if(A.hit||f.encore||!bard||!has(bard,'D2-BRD-ABL-02'))return false;
     f.encore=true;f.until='endRound';return true;
   });
-  h.fx=h.fx.filter(f=>!(f.song || (f.hawkEye && wid && A.kind==='ranged' && !A.spell) ||
+  retainEffects(h,f=>!(f.song || (f.hawkEye && wid && A.kind==='ranged' && !A.spell) ||
     (f.trail===t.id && wid && !A.spell) || (f.rune && wid==='L1X-005') || (f.weave && A.spell) ||
     (A.hit && applyIt && ((f.smiteNext && A.kind==='melee') || (f.hunt && wid && !A.spell && h.quarry===t.id)))));
 
@@ -3018,7 +3189,7 @@ async function finishAttack(applyIt) {
   if(!A.hit && wid && A.kind==='ranged' && !A.spell && studioRound(h,'D2-ARC-ABL-03'))
     await studioMove(h,1,'Quick Draw');
   if (C.v114 && t) await afterAttack114(h, A, t, wid);
-  h.fx = h.fx.filter(f => f.until !== 'nextAttack' && f.until !== 'nextAttackOrOwnerEndNextTurn');
+  retainEffects(h,f => f.until !== 'nextAttack' && f.until !== 'nextAttackOrOwnerEndNextTurn');
   if (m.distinct || A.tok.group) (G.groups[A.tok.group] = G.groups[A.tok.group] || []).push(t.id);
   G.lastTarget = t.id;
   h.attacks = h.attacks.filter(x => x.uid !== A.tok.uid);
@@ -3198,7 +3369,10 @@ async function studioPlan(h,id) {
     case 'D2-CLR-SPL-01':return one(patients(),t=>studioHeal(h,t,1,id));
     case 'D2-CLR-SPL-04':return one(patients(),t=>studioHeal(h,t,2,id));
     case 'D2-CLR-SPL-02':return async()=>{for(const t of patients()) await studioHeal(h,t,1,id);};
-    case 'WIZ-SPL-09':return one(foes,t=>{if(!save(t)) t.skipNextAttack=true;});
+    case 'WIZ-SPL-09':return one(foes,t=>{if(!save(t)){
+      t.skipNextAttack=true;t.dazeSource=h.id;
+      conditionMessage(t.name+' is dazed and will skip the next attack.');
+    }});
     case 'BRD-SPL-01':return one(foes,t=>{dmgNoRoll(t,1,label);if(t.life && !save(t)) buff(t,{atk:-1},'nextAttack');});
     case 'D2-BRD-SPL-03':case 'L1X-036':return one(foes,async t=>{
       if(!save(t))await optionalDisplacement(h,t,id,id==='L1X-036'?3:2,-1,id==='L1X-036');
@@ -3232,8 +3406,8 @@ async function studioPlan(h,id) {
       if(index==null)return;
       return async()=>{
         const chosen=effects[index];
-        if(index===-1 || chosen?.held)t.stunned=false;
-        if(chosen)t.fx=t.fx.filter(f=>f!==chosen);
+        if(t.stunned&&(index===-1 || chosen?.held)){t.stunned=false;conditionMessage(t.name+' is no longer stunned.');}
+        if(chosen)retainEffects(t,f=>f!==chosen);
         await studioMove(t,1,label);
       };
     }
@@ -3265,7 +3439,7 @@ function studioZone(m,from) {
   for(const h of G.heroes) for(const f of h.fx.filter(x=>x.zone)){
     const d=hexDist(m,f.zone);
     if(f.studio==='L1X-038' && d===0){
-      h.fx=h.fx.filter(x=>x!==f);dmgNoRoll(m,1,'Bramble Snare');
+      retainEffects(h,x=>x!==f);dmgNoRoll(m,1,'Bramble Snare');
       m.moveLeft=m.freeMove=0; m.snaredTick=G.tick; return true;
     }
     if(f.studio==='L1X-029' && d===1 && !f.entered.includes(m.id)){
@@ -3388,7 +3562,7 @@ async function studioPower(h,id,A,t){
     case 'D2-CLR-PWR-01':await studioMove(h,3,label,t);if(adjacent(h,t))await studioHeal(h,t,1,id,false);break;
     case 'D2-CLR-PWR-02': {
       const before=effSpeed(t);
-      t.fx=t.fx.filter(f=>!(f.speedZero||f.speed<0||f.prone||f.held||f.grabbedBy));
+      retainEffects(t,f=>!(f.speedZero||f.speed<0||f.prone||f.held||f.grabbedBy));
       if(current()===t)t.moveLeft+=effSpeed(t)-before;
       break;
     }
@@ -3404,7 +3578,7 @@ async function studioPower(h,id,A,t){
     case 'D2-RNG-PWR-04':
       h.attacks.unshift({uid:uid(),kind:'extra',label,mode:{kind:'ranged',label},onlyTarget:t.id});break;
     case 'D2-RNG-PWR-05':
-      h.quarry=t.id;h.quarryKill=false;
+      h.quarry=t.id;h.quarryKill=false;conditionMessage(h.name+' chooses '+t.name+' as Quarry.');
       if(h.quarry)h.attacks.unshift({uid:uid(),kind:'extra',label,requiresWeapon:true,mode:{label},onlyTarget:h.quarry});break;
     case 'FTR-PWR-04':await optionalDisplacement(h,t,id,2,1);break;
     case 'ARC-PWR-06':h.freeMove=(h.freeMove||0)+3;break;
@@ -3680,7 +3854,7 @@ function selectWolfAttack(h) {
 }
 function standFree(h) {
   const prev=effSpeed(h);
-  h.fx=h.fx.filter(f=>!f.prone);
+  retainEffects(h,f=>!f.prone);
   if (current()===h) h.moveLeft+=effSpeed(h)-prev;
 }
 function flaskPatients(h) {
@@ -3829,7 +4003,7 @@ async function flipOneUp(h, already) {
   return id;
 }
 function markEnemy(h, t) {
-  G.monsters.forEach(m => { m.fx = m.fx.filter(f => f.rangerMark !== h.id); });
+  G.monsters.forEach(m => { retainEffects(m,f => f.rangerMark !== h.id); });
   h.markId = t.id; addFx(t, { rangerMark: h.id }, 'fight', h, `Marked (${h.name})`); log(`${t.name} is ${h.name}'s Marked enemy.`, 'play');
 }
 async function pickAlly(h, range, title) {
@@ -3881,7 +4055,7 @@ function entangleStick(caster, t) {
 }
 function entangleRelease(t, why) {
   if (!(t.fx || []).some(f => f.entangleStuck)) return false;
-  t.fx = t.fx.filter(f => !f.entangleStuck);
+  retainEffects(t,f => !f.entangleStuck);
   if (t.life > 0) t.moveLeft = Math.max(t.moveLeft || 0, effSpeed(t));
   log(why || `${t.name} is no longer entangled and can move again.`, 'play');
   return true;
@@ -4037,7 +4211,7 @@ function spendCast(h, opts, id) {
 function consumeCheckBonus(h) {
   const weave=h.fx.find(f=>f.weave);
   if(!weave)return 0;
-  h.fx=h.fx.filter(f=>f!==weave);
+  retainEffects(h,f=>f!==weave);
   return 1;
 }
 async function castSpell(h, id, opts = {}) {
@@ -5068,7 +5242,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (mode.spell) await offerManaCharm(m, parts);
   rollAttackDice(rollA, h, opt); const d = rollA.d6;
   const tot = () => d + parts.reduce((a, p) => a + p[1], 0);
-  if (!opt.area) m.fx = m.fx.filter(f => f.until !== 'nextAttack');
+  if (!opt.area) retainEffects(m,f => f.until !== 'nextAttack');
   const natCrit = d >= C.npc.critOn;
   R.hit = natCrit || tot() >= tough;
   const crit = R.hit && natCrit;
@@ -5155,11 +5329,11 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     if (h.life > 0) {
       const pz = npcAbil(m, 'hit')?.atkDebuff;   // v1.7 Pounce (David v0.1.3, OPEN): a hit gives the target -1 Attack until the end of its next turn (no stacking)
       if (pz && !opt.legendary) { h.fx = h.fx.filter(f => !f.pounce); addFx(h, { atk: pz, pounce: true }, 'bearerEndNextTurn', m, `Pounced ${pz} Attack`); log(`Pounce: ${h.name} gets ${pz} Attack until the end of ${h.name}'s next turn (${m.name}).`, 'play'); narrate('cond', { t: h, cond: 'pounced', by: m }); }
-      if (cd?.poison && mode.key === 'main') { log('Dirty Blade: Critical hit.', 'play'); poison(h, cd.poison); }
-      if (crit && mode.critPoison) { log(`${mode.name}: Critical hit — Poisoned ${mode.critPoison}.`, 'play'); poison(h, mode.critPoison); }
+      if (cd?.poison && mode.key === 'main') { log('Dirty Blade: Critical hit.', 'play'); poison(h, cd.poison, m); }
+      if (crit && mode.critPoison) { log(`${mode.name}: Critical hit — Poisoned ${mode.critPoison}.`, 'play'); poison(h, mode.critPoison, m); }
       if (crit && cd?.weaken) weaken(h, m, `Takedown (${m.name})`);
       if (crit && cd?.prone) { log(`Takedown: Critical hit — ${h.name} is knocked Prone.`, 'play'); applyProne(h, m); }
-      if (mode.poison) poison(h, mode.poison);
+      if (mode.poison) poison(h, mode.poison, m);
       if (mode.push) pushUnit(m, h, mode.push, 1);
       if (mode.prone && h.life > 0) { log(`${m.name}'s ${mode.name}: ${h.name} is knocked Prone.`, 'play'); applyProne(h, m); }
     }
@@ -5212,8 +5386,8 @@ async function monsterAttack(m, h, key) {
   if (!m.skipNextAttack && !m.stunned) await previewPlay(m,m.card,mode.name,mode.area?null:h);
   if (!m.attacked && !(m.attacksLeft > 0)) m.attacksLeft = 1;
   m.attacksLeft = Math.max(0, m.attacksLeft - 1); m.attacked = m.attacksLeft <= 0; m.attacksMade = (m.attacksMade || 0) + 1;
-  if(m.skipNextAttack){delete m.skipNextAttack;log('Daze • '+m.name+' loses an attack.','play');return;}
-  if (m.stunned) { m.stunned = false; m.attacksLeft = 0; m.attacked = true; log(`${m.name} can't attack this turn (stunned).`, 'muted'); renderTable(); return; }
+  if(m.skipNextAttack){delete m.skipNextAttack;delete m.dazeSource;conditionMessage(m.name+' loses an attack. Daze ends.');renderTable();return;}
+  if (m.stunned) { m.stunned = false; conditionMessage(m.name+' is no longer stunned.'); m.attacksLeft = 0; m.attacked = true; log(`${m.name} can't attack this turn (stunned).`, 'muted'); renderTable(); return; }
   m.lastMode = mode.key;
   if (mode.area) {
     const ts = areaTargets(m, mode, h);
@@ -5224,7 +5398,7 @@ async function monsterAttack(m, h, key) {
       try{await sleep(animateAttack(m,h,'dragonBreath'));}finally{G.busy=busy;}
     }
     log(`${m.name} uses ${mode.name} (${mode.area === 'cone' ? `${mode.range}-hex cone toward ${h.name}` : mode.area === 'burst' ? `every hero within ${mode.radius}` : mode.area === 'engaged' ? 'every hero Engaged with it' : mode.area === 'chain' ? `${ts[0].name} + ${mode.extra || 1} hero within ${mode.radius} of it` : `${ts[0].name} + every hero within ${mode.radius} of it`}): ${ts.map(x => x.name).join(', ')} — one roll per hero.`, 'play');
-    m.fx = m.fx.filter(f => f.until !== 'nextAttack');
+    retainEffects(m,f => f.until !== 'nextAttack');
     for (const t of ts) { if (m.life <= 0 || G.over) break;
       if (mode.check != null) { await npcAreaCheck(m, t, mode); continue; }
       await resolveNpcAttack(m, t, mode, { area: true }); }
@@ -5626,7 +5800,6 @@ function publicBadges(u, viewerHero) {
   if (u.stunned) b.push('<span class="st stun">Stunned</span>');
   if (G.phase === 'battle' && offGuard(u, viewerHero)) b.push('<span class="st og">Off Guard</span>');
   if (G.heroes.some(h => h.quarry === u.id)) b.push('<span class="st mark">Quarry</span>');
-  if (u.fx.some(f => f.markedBy)) b.push('<span class="st mark">Marked</span>');
   if (engaged(u) && G.phase === 'battle') b.push('<span class="st eng">Engaged</span>');
   if (u.bloodiedDone) b.push('<span class="st downb">Bloodied</span>');
   return b.join('');
@@ -5808,15 +5981,7 @@ function statusBadges(u, viewer) {
   if (u.dead) return '<span class="st dead">☠ Dead</span>';
   if (isDownHero(u)) b.push(`<span class="st downb" title="Any heal brings them back up. ${C.dying.hitsToDie} enemy hits or ${C.dying.roundsToHeal} rounds without a heal kill them.">${downBadge(u)}</span>`);
   if (u.side === 'npc') b.push(`<span class="st lvl" title="NPC Level">L${u.level || 1}</span><span class="st tac" title="Tactic (Auto DM): ${/skirm/i.test(u.tactic) ? 'keeps at range, not adjacent' : 'charges into melee'}">${esc(u.tactic || 'Charger')}</span>${u.role && !/^L\d$/.test(u.role) ? `<span class="st role" title="Role">${esc(u.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}`);
-  if (isHidden(u)) b.push('<span class="st hidden">Hidden</span>');
-  if (u.poison > 0) b.push(`<span class="st poison">Poisoned ${u.poison}</span>`);
-  if (u.fx.some(f => f.speed < 0)) b.push(`<span class="st pin">Slowed · Speed ${effSpeed(u)}</span>`);
-  if (u.fx.some(f => f.prone)) b.push('<span class="st pin">Prone</span>');
-  if (u.fx.some(f => f.speedZero && !f.prone)) b.push(`<span class="st pin">${u.fx.some(f => f.held) ? 'Held: Speed 0' : 'Speed 0'}</span>`);
-  if (u.stunned) b.push('<span class="st stun">Stunned</span>');
   if (u.side === 'npc' && G.phase === 'battle' && offGuard(u, viewer)) b.push('<span class="st og">Off Guard</span>');
-  if (u.side === 'npc' && G.heroes.some(h => h.quarry === u.id)) b.push('<span class="st mark">Quarry</span>');
-  if (u.fx.some(f => f.markedBy)) b.push('<span class="st mark">Marked</span>');
   if (u.side === 'pc' && engaged(u) && G.phase === 'battle') b.push('<span class="st eng">Engaged</span>');
   if (u.side === 'npc') {
     if (u.atkKind === 'ranged') b.push(`<span class="st ranged" title="${esc(u.atkName)}: Range ${u.range}, ${npcModes(u)[0].dmg} Damage">Ranged R${u.range}</span>`);
@@ -5832,7 +5997,6 @@ function statusBadges(u, viewer) {
   }
   return b.join('');
 }
-const fxList = u => { const l = u.fx.filter(f => !f.hidden && !f.markedBy); return l.length ? `<div class="fx">${l.map(f => `<span>${esc(f.label)}${f.atk ? ` ${f.atk > 0 ? '+' : ''}${f.atk} Atk` : ''}${f.tough ? ` ${f.tough > 0 ? '+' : ''}${f.tough} Tough` : ''}${f.dmg ? ` +${f.dmg} Dmg` : ''}${f.speed ? ` ${f.speed>0?'+':''}${f.speed} Spd` : ''}${f.speedZero ? ' Speed 0' : ''}${f.offGuard ? ' Off Guard' : ''}${f.targetsOffGuard ? ' targets Off Guard' : ''}${f.taunt ? ' Taunt' : ''}</span>`).join('')}</div>` : ''; };
 
 function heroPanel(h, extra = '') {
   const cur = current() === h, open = cur || UI.open.has(h.id) || extra.includes('solo'), mine = isMine(viewer(), h);
@@ -5850,9 +6014,9 @@ function heroPanel(h, extra = '') {
         <span title="${esc(h.owner)}">${esc(h.owner)}</span>${reactionBoxHtml(h)}
       </div>
     </div>
-    <div class="badges hp-status">${statusBadges(h)}</div>
+    ${panelConditions(h)}<div class="badges hp-status">${statusBadges(h)}</div>
     <div class="hp-body">
-    ${statChips(h)}${fxList(h)}
+    ${statChips(h)}
     ${compOf(h,'stag') ? `<div class="hp-row"><span class="lbl">Companion</span>${cardImg(STAG_CARD,'tiny')} Stag</div>` : ''}
     <div class="hp-row" data-cat="equip" data-h="${h.id}" title="Click to see all Equipment cards large"><span class="lbl">Equipment</span>${h.cards.equipment.map(id => cardImg(id, 'tiny' + (h.thrown[id] && !usableW(h, id) ? ' thrown' : ''))).join('')}</div>
     <div class="hp-row" data-cat="abil" data-h="${h.id}" title="Click to see all Ability cards large"><span class="lbl">Abilities</span>${h.cards.abilities.map(id => cardImg(id, 'tiny', h)).join('')}</div>
@@ -5906,8 +6070,8 @@ function monsterRow(m, mode = '') {
       <div class="party-life"><strong>♥ ${m.life}/${m.maxLife}</strong>${lifeBar(m)}${lifeBtns(m)}</div>
       <div class="party-meta"><span>${esc(m.tactic || 'Charger')}</span><strong>${esc(range)}</strong></div>
     </div>
-    <div class="badges" data-ncat="${m.id}" title="View stat block and abilities">${statusBadges(m, viewHero)}</div>
-    <div class="hp-body">${statChips(m)}${fxList(m)}${act}</div>
+    ${panelConditions(m)}<div class="badges" data-ncat="${m.id}" title="View stat block and abilities">${statusBadges(m, viewHero)}</div>
+    <div class="hp-body">${statChips(m)}${act}</div>
   </div>`;
 }
 function actionDock() {
@@ -5920,7 +6084,7 @@ function actionDock() {
   if (!u) return '';
   if (u.side === 'npc') return `<div class="dock-msg"><h3>${esc(u.name)}'s turn</h3><p>${G.dmMode === 'auto' ? 'Auto DM is moving and attacking…' : 'Human DM: click a green hex (or drag the token) to move the NPC; click a hero token to pick its target; then use the DM area below to attack, Dash, Blink and End turn. Undo works for every step.'}</p></div>`;
   const h = u;
-  if (h.control === 'npc') return `<div class="dock-msg"><h3>🤖 ${esc(h.name)} (NPC hero) is taking its turn…</h3><p class="muted">The computer moves, plays power-ups and attacks for this hero. Switch it to 🎮 in its panel to take over from its next turn.</p></div>`;
+  if (h.control === 'npc') return '';
   if (!G.atk && h.attacks.length) G.atk = newAttack(h);
   const A = G.atk; const t = A && byId(A.target);
   let atkHtml = '';
@@ -6007,7 +6171,7 @@ function selectFor(h, s) { if (!h) return; if (s) UI.sel[h.id] = s; else delete 
 function setAtkTarget(tid) { if (!G.atk || G.atk.d6 != null) return; G.atk.target = tid; renderTable(); }
 function setAtkWeapon(v) { if (!G.atk || G.atk.d6 != null) return; G.atk.weapon = v; G.atk.kind = attackKind(G.atk.tok, G.atk.weapon); const hh = current(); if (hh && hh.side === 'pc') UI.sel[hh.id] = { kind: 'weapon', id: !v ? 'basic' : v.split('|')[0] }; renderTable(); }
 function adjDmg(d) { if (!G.atk) return; G.atk.adjust += d < 0 ? -1 : 1; evalAttack(); renderTable(); }
-function endBearForm(h) { h.fx = h.fx.filter(f => !f.bear); log(`${h.name} ends Bear form.`, 'play'); renderTable(); }
+function endBearForm(h) { retainEffects(h,f => !f.bear); log(`${h.name} ends Bear form.`, 'play'); renderTable(); }
 function renameHero(h, v) { v = String(v || '').trim().slice(0, 50); if (!h || !v) { renderTable(); return; }
   const ch = store.characters.find(c => c.id === h.charId); log(`${h.name} is now called ${v}.`, 'sys'); h.name = v; if (ch && !MP.active) { ch.name = v; delete ch.baseName; delete ch.nameTitle; save(); } renderTable(); }
 function playFromHand(h, id) { const fx = FX[id] || {}; if (fx.when === 'beforeRoll' && !G.atk) G.atk = newAttack(h); return playCard(h, id); }
@@ -6083,7 +6247,7 @@ function heroSheet(h, heroView) {
       <div title="${esc(stats.map(x => x.k + ' +' + x.v).join(', '))}"><dt>Attack</dt><dd>${best}</dd></div>
       ${pair('Resilience',h.stats.res)}${pair('Skill',h.stats.skill)}${pair('Initiative',h.initRoll ?? '—')}
     </dl>
-    <div class="badges">${statusBadges(h)}</div>${fxList(h)}
+    <div class="badges">${statusBadges(h)}</div>${panelConditions(h)}
     ${h.lohLeft > 0 && h.style === 'Paladin' ? `<small>Lay on Hands · ${h.lohLeft} left</small>` : ''}
     ${h.markId && byId(h.markId)?.life > 0 ? `<small>Marked · ${esc(byId(h.markId).name)}</small>` : ''}
     ${h.freeMove > 0 && current() !== h ? `<small>Free move · ${h.freeMove} spaces</small>` : ''}
@@ -6208,7 +6372,7 @@ function overlaySvg() {
   if (G.phase === 'battle' && !G.over && u && enforce() && !PICK.react?.stag) {
     const hvw = heroViewOf();
     const mover = u.side === 'pc' ? (hvw && hvw !== u ? null : u) : G.dmMode === 'human' && !hvw ? u : null;
-    if (mover && moveBudget(mover) > 0 && !G.busy) for (const [k, cost] of reachable(mover, moveBudget(mover))) { if (!cost) continue; const [c, r] = k.split(',').map(Number); polys.push(`<polygon class="mv" points="${hexPoly(c, r)}"><title>${cost}</title></polygon>`); }
+    if (mover && moveBudget(mover) > 0 && !G.busy) for (const [k, cost] of reachable(mover, moveBudget(mover))) { if (!cost) continue; const [c, r] = k.split(',').map(Number); polys.push(`<polygon class="mv" points="${hexPoly(c, r)}"></polygon>`); }
     if (u.side === 'pc' && !G.atk && u.attacks.length) G.atk = newAttack(u);
     if (u.side === 'pc' && !(G.atk && G.atk.d6 != null) && !(hvw && hvw !== u)) {
       const HR = highlightRange(u), rng = HR ? HR.n : 0; G.hlRange = HR ? { n: rng, spell: HR.spell, by: u.id } : null;
@@ -6219,11 +6383,11 @@ function overlaySvg() {
       else if (npcAnyRanged(u) && !u.attacked && !u.dashed) for (let r = 0; r <= GMAX.r; r++) for (let c = 0; c <= GMAX.c; c++) { if (!inBounds(c, r)) continue; const d = hexDist(u, { c, r }); if (d >= 1 && d <= npcMaxRange(u)) polys.push(`<polygon class="rg${d === npcMaxRange(u) ? ' edge' : ''}" points="${hexPoly(c, r)}"/>`); }
     }
   }
-  for (const [k, t] of G.terrain || []) { const [c, r] = k.split(',').map(Number); polys.push(`<polygon class="terr ${t.type}" points="${hexPoly(c, r)}"><title>${t.type} (${esc(byId(t.owner)?.name || '')})</title></polygon>`); }
-  Object.entries(G.snares || {}).forEach(([hid, p]) => polys.push(`<polygon class="snare" points="${hexPoly(p.c, p.r)}"><title>Snare (${esc(byId(hid)?.name || '')})</title></polygon>`));
+  for (const [k, t] of G.terrain || []) { const [c, r] = k.split(',').map(Number); polys.push(`<polygon class="terr ${t.type}" points="${hexPoly(c, r)}"></polygon>`); }
+  Object.entries(G.snares || {}).forEach(([hid, p]) => polys.push(`<polygon class="snare" points="${hexPoly(p.c, p.r)}"></polygon>`));
   if (G.phase === 'battle' && !G.over && u && u.side === 'pc' && u.control !== 'npc' && !G.busy) liveComps().filter(c => c.ownerId === u.id && c.moveLeft > 0).forEach(c => { for (const [k, cost] of reachable(c, c.moveLeft)) { if (!cost) continue; const [cc, r] = k.split(',').map(Number); polys.push(`<polygon class="mv comp" points="${hexPoly(cc, r)}"/>`); } });
-  heroesThrown().forEach(({ h, w, pos }) => polys.push(`<polygon class="thrown" points="${hexPoly(pos.c, pos.r)}"><title>${esc(CARD[w].name)} (${esc(h.name)})</title></polygon>`));
-  if (PICK.react && PICK.react.stag!=='attack') PICK.react.cells.forEach(p => polys.push(`<polygon class="react" points="${hexPoly(p.c, p.r)}"><title>${p.cost} sp</title></polygon>`));
+  heroesThrown().forEach(({ h, w, pos }) => polys.push(`<polygon class="thrown" points="${hexPoly(pos.c, pos.r)}"></polygon>`));
+  if (PICK.react && PICK.react.stag!=='attack') PICK.react.cells.forEach(p => polys.push(`<polygon class="react" points="${hexPoly(p.c, p.r)}"></polygon>`));
   if (PICK.area) { const A = PICK.area, h = byId(A.h);
     if (A.shape.kind !== 'self') (A.shape.kind === 'chain' ? chainNext(h, A.shape, A.chain || []) : A.centres).forEach(p => polys.push(`<polygon class="area-c" points="${hexPoly(p.c, p.r)}"/>`));
     if (A.at && h) areaCellsAt(h, A.shape, A.at).forEach(p => polys.push(`<polygon class="area" points="${hexPoly(p.c, p.r)}"/>`)); }
@@ -6231,11 +6395,18 @@ function overlaySvg() {
 }
 const heroesThrown = () => G.heroes.flatMap(h => Object.keys(h.thrown).flatMap(w => thrownAt(h, w).map(pos => ({ h, w, pos }))));
 function tokensHtml() {
-  const W0 = HW / GR.imgW * 100, hv = heroViewOf();
+  const W0 = HW / GR.imgW * 100;
   return units().filter(u => !u.dead && !(u.comp && u.life <= 0 && compOwner(u)?.dead)).map(u => { const p = hexPx(u.c, u.r);
     const W = W0 * (u.side !== 'npc' ? 1 : u.size === 'Giant' ? 2.9 : u.size === 'Large' ? 1.25 : 1), sz = u.side === 'npc' ? 'sz-' + (u.size || 'Medium').toLowerCase() : '';
     return `<div class="token ${u.side} ${sz} ${u.comp ? 'comp' : ''} ${u.life <= 0 ? 'down' : ''} ${isDownHero(u) ? 'dying' : ''} ${u.flashLA > Date.now() - 1500 ? 'la-flash' : ''} ${current() === u ? 'active' : ''} ${HURT[u.id] > Date.now() ? 'hurt' : ''} ${G.atk && G.atk.target === u.id ? 'targeted' : ''} ${(PICK.unit?.ids.includes(u.id) || PICK.react?.cells.some(p=>p.target===u.id)) ? 'pickable' : ''} ${PICK.unit && PICK.unit.chosen.includes(u.id) ? 'picked' : ''} ${isHidden(u) ? 'is-hidden' : ''} ${canDrag(u) ? 'draggable' : ''}" data-tok="${u.id}" style="left:${p.x / GR.imgW * 100}%;top:${p.y / GR.imgH * 100}%;width:${W}%${u.color ? ';--tc:' + u.color : ''}"
-     title="${esc(u.name)}${u.kindLabel && !u.name.startsWith(u.kindLabel) ? ' (' + esc(u.kindLabel) + ')' : ''} ${u.life}/${u.maxLife}${u.card && CARD[u.card] && !hv ? ' — ' + esc(CARD[u.card].text) : ''}">${u.comp === 'stag' ? `<span class="portrait stag" style="${portraitStyle(STAG_CARD)}"></span><span class="tcard ${p.x > GR.imgW * .6 ? 'left' : ''} ${p.y > GR.imgH * .5 ? 'up' : ''}"><img src="${CARD[STAG_CARD].img}" alt="Stag"></span>` : u.comp ? `<span class="mlabel comp">${u.icon}</span>` : u.side === 'pc' ? `<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>` : `${u.card ? `<span class="portrait npcp" style="${portraitStyle(u.card)}"></span><span class="mbadge" title="${esc(u.name)}">${u.num ?? ''}</span>` : `<span class="mlabel">${esc(u.tag)}</span>`}${u.card && CARD[u.card] && !hv ? `<span class="tcard ${p.x > GR.imgW * 0.6 ? 'left' : ''} ${p.y > GR.imgH * 0.5 ? 'up' : ''}"><img src="${CARD[u.card].img}" alt=""></span>` : ''}`}<i class="tlife">${u.life}</i>${u.poison > 0 ? '<i class="tpois" title="Poisoned">☠</i>' : ''}${u.fx.some(f => f.speedZero) ? `<i class="tpin" title="${u.fx.some(f => f.pinned) ? 'Pinned: can\'t move' : 'Speed 0'}">⚓</i>` : ''}</div>`; }).join('');
+     aria-label="${esc(u.name)} · ${u.life}/${u.maxLife} Life">
+      ${u.comp==='stag'?`<span class="portrait stag" style="${portraitStyle(STAG_CARD)}"></span>`:
+        u.comp?`<span class="mlabel comp">${u.icon}</span>`:
+        u.side==='pc'?`<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>`:
+        u.card?`<span class="portrait npcp" style="${portraitStyle(u.card)}"></span><span class="mbadge">${u.num??''}</span>`:
+        `<span class="mlabel">${esc(u.tag)}</span>`}
+      <i class="tlife">${u.life}</i>${tokenConditions(u)}</div>`;
+  }).join('');
 }
 // Per-device view only. Reapply after table renders without changing G or the multiplayer snapshot.
 const camera = { x: 0, y: 0, zoom: 1, log: true };
@@ -6462,6 +6633,11 @@ function renderTable() {
   G.flash = null;
   wire();
   wireCamera();
+  wireConditions();
+  const auto=cu && (cu.side==='npc'?G.dmMode==='auto':cu.control==='npc');
+  if(auto&&!stag&&!PICK.react&&!PICK.area&&!PICK.unit){
+    $('.sheet-scroll').classList.add('watching');
+  }
   const changed = previous !== $('.side').dataset.actor;
   for (const [sel,top] of offsets) {
     const panel=$(sel);

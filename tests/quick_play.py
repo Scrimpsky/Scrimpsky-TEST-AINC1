@@ -32,6 +32,7 @@ with sync_playwright() as pw:
     assert len(set(h['name'] for h in heroes))==len(set(h['style'] for h in heroes))==10
     def shot(name):
         if os.getenv('PREVIEW'):t.locator('dialog[open]').screenshot(path='/tmp/'+name+'.png')
+    assert all(len(h['name'].split())==1 for h in heroes)
     for i,h in enumerate(heroes):
         t.click('#create')
         t.click(f'[data-deck="{h["type"]}"]')
@@ -85,11 +86,12 @@ with sync_playwright() as pw:
     t.click('#dmSetup')
     t.click('#presets')
     t.click('[data-scenario="1"]')
-    t.once('dialog',lambda d:d.dismiss())
-    t.click('[data-load]')
+    t.click('.qp-wide > footer [data-load]')
+    if os.getenv('PREVIEW'):t.locator('#replaceEncounter').screenshot(path='/tmp/Replace-Encounter.png')
+    t.click('#replaceEncounter [data-cancel]')
     assert t.evaluate('q.store.mapId==="goblin-lair"')
-    t.once('dialog',lambda d:d.accept())
-    t.click('[data-load]')
+    t.click('.qp-wide > footer [data-load]')
+    t.click('#replaceEncounter [data-load]')
     assert t.evaluate('q.store.mapId==="MAP-RIVR-04" && q.store.custom.area==="north"')
     t.click('#encUse')
     assert t.evaluate('q.game.heroes.length===1 && q.game.monsters.length===2')

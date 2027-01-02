@@ -277,3 +277,27 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 #mpRoom .npc{margin-top:6px}
 #toggleReady{width:100%;margin-top:10px}
 #readyCount{font-weight:bold;color:#442712;text-align:center;border-top:1px solid #a67f47;padding-top:8px}
+
+/* Condition details stay inside the right sidebar. Token markers never capture a pointer. */
+.v111 .side .sheet-scroll.watching{grid-template-rows:minmax(0,1fr);gap:0}
+.v111 .sheet-scroll.watching>.turn-info{display:none}
+.sigil{display:inline-flex;flex:none;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:#ffdfb0;background:#712e24;border:1px solid currentColor;font:700 10px Georgia;box-shadow:0 1px 3px #000a}
+.sigil svg{display:block;width:83%;height:83%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.sigil-poison{color:#d6ff90;background:#365b1a}
+.sigil-frost,.sigil-root{color:#cdf7ff;background:#1c5074}
+.sigil-veil,.sigil-mute{color:#ecd6ff;background:#593575}
+.sigil-boon,.sigil-shield{color:#fff1a4;background:#236052}
+.sigil-stun,.sigil-mark{color:#ffe8a4;background:#824911}
+.map .token .mbadge{left:0;top:0}
+.token .token-effects{position:absolute;right:2px;top:-4px;display:flex;flex-direction:row-reverse;gap:1px;pointer-events:none;z-index:3}
+.token .sigil{width:14px;height:14px}
+.map.fine .token .sigil{width:12px;height:12px}
+.condition-row{display:flex;gap:5px;flex-wrap:wrap;padding:3px 9px 8px}
+.status-chip{display:inline-flex;align-items:center;gap:5px;background:#130e0b;color:#ffe6b3;border:1px solid #967547;border-radius:14px;padding:2px 8px 2px 2px;font:bold 12px/1.3 Georgia;cursor:help}
+.status-chip:is(:hover,:focus){outline:1px solid #ffc760}
+.condition-detail{position:fixed;box-sizing:border-box;z-index:100;pointer-events:none;background:linear-gradient(#39261a,#170f0b);border:1px solid #e2b365;border-radius:9px;box-shadow:0 5px 16px #000b,inset 0 0 0 3px #26180e;padding:12px 14px;font:14px/1.4 Georgia;color:#fff0d0}
+.condition-detail strong{font-size:17px;color:#ffdb92}
+.condition-detail .expires{border-top:1px solid #9b744955;margin-top:6px;padding-top:6px;color:#ffda8c}
+.condition-detail small{color:#e3c596}
+#replaceEncounter{width:min(430px,90vw)}
+.map .token:has(.sigil:nth-child(2)) .mbadge{top:30%;left:0}
