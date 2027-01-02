@@ -23,7 +23,7 @@ window.testBestiary = async () => {
   check(m.range===5 && m.atks[0].spell && m.alt.radius===3 && m.alt.check==='skill','Mage');
   npcTurnStart(c);
   check(buildEncounter(4,1).list.every(o=>o.name.startsWith('Skeleton ')),'random pool');
-  check(cleanItems([{kind:'Goblin Warchief'},{kind:'Skeleton Champion'}]).length===1,'Champion limit');
+  check(cleanItems([{kind:'Goblin Warchief'},{kind:'Skeleton Champion'}]).length===2,'Champion duplicates');
   check(c.attacksLeft===2 && c.atks[0].dmg===2 && c.alt.range===5 && c.alt.dmg===1,'Champion');
   check(npcAbil(c,'aura').kinds.join() === [w,a,m].map(o=>o.kind).join(),'aura targets');
   const monsters=Object.values(MON);
@@ -73,7 +73,7 @@ with sync_playwright() as pw:
         "els=>els.every(e=>getComputedStyle(e).backgroundImage.includes('tokens/bestiary/'))")
     t.locator('.party-title').first.click()
     t.locator('[data-zoom="D2-DRU-CMP-01"]').first.click(timeout=3000)
-    assert t.locator('.zoom img').first.get_attribute('src').split('?')[0].endswith('D2-DRU-CMP-01.webp')
+    assert t.locator('.game-cards .gal-card').first.get_attribute('src').split('?')[0].endswith('D2-DRU-CMP-01.webp')
     t.locator('[data-close]').first.click()
     for width in (1680,1100):
         t.set_viewport_size({'width':width,'height':950})

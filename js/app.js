@@ -38,7 +38,7 @@ function stopBattle(leave=true) {
   MP.clearBattlePrompts?.();
   window.NARR?.stop();
   $('#fxLayer')?.replaceChildren();
-  $$('.modal-back,.toast,#battlePause').forEach(el=>el.remove());
+  $$('.modal-back,.game-cards,.toast,#battlePause').forEach(el=>el.remove());
   for (const k of Object.keys(PICK)) PICK[k]=null;
   for (const cache of [WALK,HURT]) for (const k of Object.keys(cache)) delete cache[k];
   HOLD.n=0; HOLD.downs.length=0; AI_ACTOR=ASK_FOR=null;
@@ -85,7 +85,7 @@ function pauseBattle(action='pause') {
 }
 document.addEventListener('keydown',e=>{
   if(pausedBattle){e.stopImmediatePropagation();return;}
-  if(!MP.remote && G?.phase==='battle' && !G.over && (e.key==='Pause' || (e.key==='Escape' && !$('.modal-back')))){
+  if(!MP.remote && G?.phase==='battle' && !G.over && (e.key==='Pause' || (e.key==='Escape' && !$('.modal-back,dialog[open]')))){
     e.preventDefault();pauseBattle();
   }
 },true);
@@ -370,14 +370,27 @@ function creatureToken(name) {
 }
 // Horizontal focus of off-centre subjects in the original bestiary illustrations.
 const portraitFocus = {'NPC-01':86,'NPC-02':26,'NPC-04':75,'NPC-05':30,'NPC-11':73,'NPC-14':25,'NPC-20':73,'NPC-22':28,'NPC-26':18,'NPC-29':76};
-function portraitStyle(card) {
+// All four illustrations use NPC-04 rules. Only the cosmetic choice travels with the unit.
+const woodlandFaces=['Squirrel','Raccoon','Fox','Rabbit'];
+function woodlandArt(kind,art){
+  if(MON[kind]?.card!=='NPC-04')return {};
+  return {art:woodlandFaces.includes(art)?art:woodlandFaces[Math.floor(Math.random()*4)]};
+}
+function artID(id,art){
+  return id==='NPC-04' && woodlandFaces.includes(art) && art!=='Squirrel'?id+'-'+art:id;
+}
+function creatureFace(id,art){
+  const key=artID(id,art);
+  return key===id?CARD[id]?.img:IMGV('img/studio-v23/'+key+'.webp');
+}
+function portraitStyle(card,art) {
   const id = card === STAG_CARD ? 'stag' : card;
   if (id !== 'stag' && !Object.hasOwn(NPCC,id)) return '';
-  return `background-image:url(${IMGV('img/tokens/bestiary/'+id+'.webp')});background-position:${portraitFocus[id] ?? 50}% center;background-size:cover`;
+  return `background-image:url(${IMGV('img/tokens/bestiary/'+artID(id,art)+'.webp')});background-position:${({'Rabbit':42,'Raccoon':61,'Fox':72})[art] ?? portraitFocus[id] ?? 50}% center;background-size:cover`;
 }
-function tokenDisc(name, txt, cls = '') {
+function tokenDisc(name, txt, cls = '', art) {
   const card = MON[name]?.card;
-  return `<span class="ctok ${cls}" title="${esc(name)}" style="--tc:${creatureToken(name).color};${portraitStyle(card)}">${txt ? `<small>${esc(txt)}</small>` : card ? '' : esc(creatureToken(name).tag)}</span>`;
+  return `<span class="ctok ${cls}" title="${esc(name)}" style="--tc:${creatureToken(name).color};${portraitStyle(card,art)}">${txt ? `<small>${esc(txt)}</small>` : card ? '' : esc(creatureToken(name).tag)}</span>`;
 }
 
 // v1.8 map dropdown: every Basic map, grouped by environment (<optgroup>)
@@ -397,6 +410,8 @@ if (store.pool === 'Basic Goblins only') store.pool = 'Skeleton Warriors only';
 for (const enc of [store.custom, ...Object.values(store.savedEncounters || {})]) {
   for (const it of enc?.items || []) if (oldCreatures.has(it.kind)) it.kind = oldCreatures.get(it.kind);
 }
+// Fresh selections get fresh art. Renders, snapshots and undo retain the choice.
+if(store.custom)store.custom.items=cleanItems(store.custom.items,true);
 // Generated heroes live in this tab. Only explicit saves put them in the catalog.
 const partyKey=KEY+'.temporary';
 const temporary=JSON.parse(sessionStorage.getItem(partyKey)||'[]');
@@ -570,18 +585,11 @@ function catalogPreview(id){
   draw();
   dialog.showModal();
 }
-function zoomCard(id, actions = [], full = false) { // actions: [{label, fn, disabled, why}]; full = full-size close-up (card browser)
-  const c = CARD[id]; const fx = FX[id] || {};
-  const m = modal(`<div class="zoom ${full ? 'full' : ''}"><img src="${full && c.imgFull ? c.imgFull : c.img}" alt="${esc(c.name)}"><div class="zoom-info">
-    <h3>${esc(c.name)}</h3><div class="muted">${esc(c.type)} · Level ${c.level} · ${esc(c.id)}</div>
-    <p>${esc(c.text)}</p><p class="flavor">${esc(c.flavor)}</p>
-    ${fx.note ? `<p class="note">Site: ${esc(fx.note)}</p>` : ''}${fx.auto === false ? '<p class="note">Applied by hand in v1.</p>' : ''}
-    <div class="btnrow">${actions.map((a, i) => `<button data-a="${i}" class="primary" ${a.disabled ? 'disabled' : ''} title="${esc(a.why || '')}">${esc(a.label)}</button>`).join('')}<button data-close>Close</button></div>
-    ${actions.filter(a => a.disabled && a.why).map(a => `<div class="muted small">${esc(a.label)}: ${esc(a.why)}</div>`).join('')}
-  </div></div>`, 'zoom-modal');
-  $('[data-close]', m).onclick = () => m.remove();
-  m.onclick = e => { if (e.target === m) m.remove(); };
-  $$('[data-a]', m).forEach(b => b.onclick = () => { m.remove(); actions[+b.dataset.a].fn(); });
+function zoomCard(id,actions=[],actor=null){
+  const c=CARD[id];
+  if(!c)return;
+  return openGallery(c.type||'Card',[{name:c.name,img:actor?cardSrc(id,actor):c.imgFull||c.img,
+    text:c.text||c.flavor,actions}],0,false,true);
 }
 const faceOf = (id, h, full) => id === 'hidden' && C.deckBacks?.[h?.type] ? IMGV(C.deckBacks[h.type]) :
   h && h.type === 'Caster' && CARD[id]?.imgCaster ? IMGV(CARD[id].imgCaster) : (full && CARD[id].imgFull) || CARD[id].img;   // v1.15: shared power-ups show the blue Caster face in a Caster's hand
@@ -590,6 +598,7 @@ function cardSrc(id, h = null) {
   if (id === 'hidden') return faceOf(id, h);
   const c = CARD[id]; if (!c) return IMGV(CARD_PLACEHOLDER);
   // Old hasArt=false may denote a text face, not a missing file.
+  if(id==='NPC-04' && h?.art)return creatureFace(id,h.art);
   const raw = h && h.type === 'Caster' && c.imgCaster ? c.imgCaster : c.img;
   return raw ? IMGV(raw) : IMGV(CARD_PLACEHOLDER);
 }
@@ -766,7 +775,7 @@ function presetItems(preset,n,difficulty) {
     const extra=preset.heavy.find(k=>Object.hasOwn(MON,k));
     if(extra) kinds.push(extra);
   }
-  return kinds.map(kind=>({kind,label:''}));
+  return kinds.map(kind=>({...woodlandArt(kind),kind,label:''}));
 }
 function showPresets(source,setup) {
   const list=window.QUICK_PLAY.encounters;
@@ -815,7 +824,7 @@ function showPresets(source,setup) {
     }
     $('#qpMap',dlg).innerHTML=`<div class="qp-land"><img src="${esc(IMGV(map.img))}" alt=""><strong>${esc(map.name)}</strong></div><p>${esc(difficulty==='Hard' && p.hardStory || p.story)}</p>`;
     $('#qpRoster',dlg).innerHTML=`<b>${n} hero${n===1?'':'es'} · ${encEp(items,party.lvl)} / ${C.epBudget(n,party.lvl)} EP</b>
-      <div>${groupedNames(items.map(it=>it.kind),k=>tokenDisc(k)+' '+esc(monLabel(MON[k])))}</div>
+      <div>${groupedNames(items.map(it=>it.kind),k=>tokenDisc(k,'','',items.find(it=>it.kind===k)?.art)+' '+esc(monLabel(MON[k])))}</div>
       Deployment · ${esc(C.monsterAreas[p.area].name)}`;
     $('#qpNote',dlg).textContent=party.n?'Loading sets the map and roster for this party. You can edit both before battle.':'No heroes seated. Loading creates a solo encounter. Reload after seating more heroes.';
   }
@@ -973,9 +982,9 @@ function partyInfo() {
   return { n: seated.length, lvl, budget: C.epBudget(seated.length, lvl) };
 }
 // Printed copy counts are inventory metadata only. Preserve all valid copies.
-function cleanItems(items) {
+function cleanItems(items,reroll=false) {
   return (items || []).map(it => ({
-    kind:oldCreatures.get(it.kind) || it.kind, label:String(it.label || '').slice(0,32)
+    ...woodlandArt(it.kind,reroll?null:it.art), kind:oldCreatures.get(it.kind) || it.kind, label:String(it.label || '').slice(0,32)
   })).filter(({kind})=>Object.hasOwn(MON,kind));
 }
 // v1.8 EP pricing (Malcom, OPEN): a lower-level NPC costs +1 EP per level below the party (CONFIG.npcPricing.levelGapEp)
@@ -995,7 +1004,7 @@ function encSummary(n, lvl) {
   const items = cleanItems(store.custom.items), budget = C.epBudget(n, lvl), ep = encEp(items, lvl);
   if (!items.length) return '<span class="warn">No creatures picked yet. Open DM setup.</span>';
   const cnt = {}; items.forEach(it => cnt[it.kind] = (cnt[it.kind] || 0) + 1);
-  return `${Object.entries(cnt).map(([k, v]) => `${tokenDisc(k)} ${esc(monLabel(MON[k]))}${v > 1 ? ' ×' + v : ''}`).join(' · ')}
+  return `${Object.entries(cnt).map(([k, v]) => `${tokenDisc(k,'','',items.find(it=>it.kind===k)?.art)} ${esc(monLabel(MON[k]))}${v > 1 ? ' ×' + v : ''}`).join(' · ')}
     <div class="${ep > budget ? 'warn' : 'muted'} small">${ep}/${budget} EP${ep > budget ? ' (over budget, harder fight)' : ''}</div>`;
 }
 function showDmSetup() {
@@ -1029,7 +1038,7 @@ function showDmSetup() {
       <div class="muted small">Cards: ${esc(window.NPC_META?.file || '')} ${esc((window.NPC_META?.version || '').split(' - ')[0])} · click a card to zoom.${(window.NPC_META?.diffs || []).length ? ` <span class="warn">NPC deck differs from Core Stats (deck used): ${esc(window.NPC_META.diffs.join('; '))}</span>` : ''}</div>
       <div class="ctiles">${shown.map(m => { const n = count(m.name), pr = priceOf(m, P.lvl), nc = npcCardOf(m.name), fxn = nc && window.NPC_FX[nc.id];
         return `<div class="ctile ${n ? 'picked' : ''} lv${m.level || 1}" data-kind="${esc(m.name)}" data-level="${m.level || 1}">
-          ${m.card && CARD[m.card] ? `<img class="cardimg ctcard" src="${CARD[m.card].img}" data-zoom="${m.card}" alt="${esc(monLabel(m))} card" title="Zoom: ${esc(CARD[m.card].text)}">` : ''}
+          ${m.card && CARD[m.card] ? `<img class="cardimg ctcard" src="${creatureFace(m.card,m.art)}" data-zoom="${m.card}" alt="${esc(monLabel(m))} card" title="Zoom: ${esc(CARD[m.card].text)}">` : ''}
           <div class="ct-head">${tokenDisc(m.name)}<div><b>${esc(monLabel(m))}</b>${m.display && m.display !== m.name && !m.renamed ? `<div class="muted small" title="Spelling in the sheet">sheet: ${esc(m.name)}</div>` : ''}</div><span class="ep" title="${pr !== m.ep ? `${m.ep} EP + ${pr - m.ep} (Level ${m.level} NPC in a Level ${P.lvl} fight: +1 EP per level below, Malcom, OPEN)` : 'EP cost'}">${pr} EP${pr !== m.ep ? `<small> (${m.ep}+${pr - m.ep})</small>` : ''}</span></div>
           <div class="ct-badges"><span class="st lvl">L${m.level || 1}</span>${m.role && !/^L\d$/.test(m.role) ? `<span class="st role" title="${esc(m.role)}">${esc(m.role.replace(/\s*\(.*\)$/, ''))}</span>` : ''}<span class="st tac" title="Auto DM tactic">${esc(m.tactic || 'Charger')}</span>${(() => { const rc = npcRangeCat(m); return rc === 'melee' ? '<span class="st rng melee" title="Melee weapons only">⚔ Melee only</span>' : rc === 'spell' ? '<span class="st rng spell" title="Has ranged spell attack">✨ Spell Ranged</span>' : '<span class="st rng ranged" title="Has ranged weapon attack">🏹 Ranged</span>'; })()}${fxn?.la ? `<span class="st la" title="Legendary Action: ${esc(fxn.la.text)}">⚡ ${esc(fxn.la.name)}</span>` : ''}</div>
           <div class="ct-stats"><span title="Life">❤ ${m.life}</span><span title="Speed">🏃 ${m.speed}</span><span title="Toughness">🛡️ ${m.tough}</span><span title="Attack">⚔ ${m.atk}</span><span title="Resilience">✦ ${m.res}</span><span title="Skill">★ ${m.skill}</span></div>
@@ -1046,7 +1055,7 @@ function showDmSetup() {
       <div class="btnrow"><button id="encRandom">🎲 Random encounter</button><button id="encClear" class="danger" ${items.length ? '' : 'disabled'}>Clear</button></div>
       <label class="small muted">Random encounters use the pool: <select id="dmPool">${Object.keys(C.encounterPools).map(p => `<option ${p === store.pool ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
       <div class="enclist">${items.length ? items.map((it, i) => { num[it.kind] = (num[it.kind] || 0) + 1; const m = MON[it.kind];
-        return `<div class="encrow">${tokenDisc(it.kind, creatureToken(it.kind).tag + num[it.kind])}<input data-rename="${i}" value="${esc(it.label)}" maxlength="32" placeholder="${esc(monLabel(m))} ${num[it.kind]}" title="Optional name, e.g. Grak the Troll"><span class="muted small">L${m.level || 1} · ${priceOf(m, P.lvl)} EP</span><button class="small" data-del="${i}" title="Remove">✕</button></div>`; }).join('')
+        return `<div class="encrow">${tokenDisc(it.kind, creatureToken(it.kind).tag + num[it.kind], "", it.art)}<input data-rename="${i}" value="${esc(it.label)}" maxlength="32" placeholder="${esc(monLabel(m))} ${num[it.kind]}" title="Optional name, e.g. Grak the Troll"><span class="muted small">L${m.level || 1} · ${priceOf(m, P.lvl)} EP</span><button class="small" data-del="${i}" title="Remove">✕</button></div>`; }).join('')
         : '<p class="muted">Pick creatures with + on the left, or roll a random encounter.</p>'}</div>
       <label>Starting area <span class="muted small">(drag tokens to exact hexes at the table before Start Battle)</span></label>
       <select id="encArea">${Object.entries(C.monsterAreas).map(([k, a]) => `<option value="${k}" ${k === store.custom.area ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
@@ -1062,7 +1071,7 @@ function showDmSetup() {
   $('#dmBack').onclick = () => showLobby();
   $$('[data-lv]').forEach(b => b.onclick = () => { store.dmLevel = b.dataset.lv === 'all' ? 'all' : +b.dataset.lv; commit(); });
   $$('[data-rng]').forEach(b => b.onclick = () => { store.dmRangeFilter = b.dataset.rng; commit(); });
-  $$('[data-plus]').forEach(b => b.onclick = () => { const k = b.dataset.plus; items.push({ kind: k, label: '' }); store.encMode = 'custom'; commit(); });
+  $$('[data-plus]').forEach(b => b.onclick = () => { const k = b.dataset.plus; items.push({ kind: k, label: '', ...woodlandArt(k) }); store.encMode = 'custom'; commit(); });
   $$('[data-minus]').forEach(b => b.onclick = () => { const k = b.dataset.minus; const i = items.map(it => it.kind).lastIndexOf(k); if (i >= 0) items.splice(i, 1); commit(); });
   $$('[data-del]').forEach(b => b.onclick = () => { items.splice(+b.dataset.del, 1); commit(); });
   $$('[data-rename]').forEach(inp => inp.onchange = () => { items[+inp.dataset.rename].label = inp.value.trim(); save(); });
@@ -1075,7 +1084,7 @@ function showDmSetup() {
     store.savedEncounters[n] = { items: items.map(it => ({ ...it })), area: store.custom.area, savedAt: new Date().toISOString() }; commit(); toast(`Saved "${n}".`); };
   if ($('#encLoad')) {
     $('#encLoad').onclick = () => { const s = store.savedEncounters[$('#encLoadSel').value]; if (!s) return;
-      const before = (s.items || []).length; store.custom = { items: cleanItems(s.items), area: C.monsterAreas[s.area] ? s.area : 'east' }; store.encMode = 'custom'; commit();
+      const before = (s.items || []).length; store.custom = { items: cleanItems(s.items,true), area: C.monsterAreas[s.area] ? s.area : 'east' }; store.encMode = 'custom'; commit();
       if (store.custom.items.length < before) toast('Some creatures were dropped: no longer in the catalog.'); };
     $('#encDelSaved').onclick = async () => { const n = $('#encLoadSel').value;
       if (await ask('Delete saved encounter?', `Delete <b>${esc(n)}</b>?`, [{ label: 'Delete', value: true, cls: 'danger' }, { label: 'Cancel', value: false }])) { delete store.savedEncounters[n]; commit(); } };
@@ -2505,7 +2514,7 @@ function makeMonster(t, i, idx) {
   const abil = {}; (nc?.abilities || []).forEach(a => { const p = parseNpcAbility(a); abil[p.name] = p.def; });
   if (nfx.bloodied && abil.Bloodied) abil.Bloodied.bloodied = nfx.bloodied;
   const atks = npcAttackOptions(t.name, nc), main = atks[0];
-  const npcx = { card: nc?.id, level: t.level || nc?.level || 1, tactic: t.tactic || nc?.tactic || 'Charger', role: t.role || nc?.role || '', atks, atkName: main.name, atkKind: main.kind, range: main.range, abil,
+  const npcx = { ...woodlandArt(t.name,t.art), card: nc?.id, level: t.level || nc?.level || 1, tactic: t.tactic || nc?.tactic || 'Charger', role: t.role || nc?.role || '', atks, atkName: main.name, atkKind: main.kind, range: main.range, abil,
     alt: atks.find(x => x.key === 'alt') || null, la: nfx.la ? { ...nfx.la } : null, usesLeft: {}, recharging: {}, attacksLeft: 1 };
   return baseUnit({ id: 'm' + i, side: 'npc', name: t.label || `${monLabel(t)} ${idx}`, kind: t.name, kindLabel: monLabel(t), color: tk.color, ep: t.ep, stats: { life: t.life, speed: t.speed, tough: t.tough, atk: t.atk, res: t.res, skill: t.skill },
     life: t.life, maxLife: t.life, tag: tk.tag + idx, num: idx, size: (nc && window.NPC_SIZES && window.NPC_SIZES[nc.id]) || 'Medium', moveLeft: 0, ...npcx });
@@ -2581,7 +2590,7 @@ function startTable() {
   const lvl = Math.max(...chars.map(c => c.level));
   const budget = C.epBudget(chars.length, lvl);
   const custom = store.encMode === 'custom' ? cleanItems(store.custom?.items) : [];
-  const enc = custom.length ? { list: custom.map(it => ({ ...MON[it.kind], label: it.label })), ep: encEp(custom, lvl), budget, custom: true, area: store.custom.area }
+  const enc = custom.length ? { list: custom.map(it => ({ ...MON[it.kind], label: it.label, art:it.art })), ep: encEp(custom, lvl), budget, custom: true, area: store.custom.area }
     : buildEncounter(chars.length, lvl);
   const count = {};
   G = { heroes: chars.map((c, i) => makeHero(MP.forAdventure(c), i)), monsters: [], log: [], round: 0, order: [], turn: -1, phase: 'setup', acted: new Set(), groups: {},
@@ -2837,7 +2846,7 @@ async function looseIt(u) {
 function heroTurnStart(u) {
   if (u.comp) return;
   resetReaction(u);
-  u.glaiveUsed = false;
+
   u.rangedThisTurn = false; u.lastRangedTarget = null;
   u.meleeThisTurn = false;
   if (isBarbarian(u)) startRage(u, 'Barbarians are always Raging in battle');
@@ -2930,7 +2939,10 @@ function pathTo(reach, u, to) {
 }
 const terrainAt = p => G.terrain?.get(hk(p));
 // an NPC walks its path: Snares and Thorns trigger on the way (rulebook §12)
+// Animation consumes WALK before reactions run. Keep the actual traversed cells separately.
+const reactionPaths = new WeakMap();
 function walkNpc(m, path) {
+  reactionPaths.delete(m);
   if(m.snaredTick!=null && m.snaredTick===G.tick)return 0;
   let steps = 0; WALK[m.id] = [{ c: m.c, r: m.r }, ...path.map(p => ({ c: p.c, r: p.r }))];
   for (const p of path) {
@@ -2942,6 +2954,7 @@ function walkNpc(m, path) {
     const t = terrainAt(p);
     if (t?.type === 'thorns' && !npcHas(m, 'flies') && m.thornTurn !== m.turnCount) { m.thornTurn = m.turnCount; dmgNoRoll(m, 1, 'Thorns'); if (m.life <= 0) break; }
   }
+  reactionPaths.set(m,WALK[m.id].slice(0,steps+1));
   return steps;
 }
 function moveBudget(u) { return (u.moveLeft || 0) + (u.freeMove || 0); }
@@ -3846,7 +3859,7 @@ function studioAttack(h,A,parts,wid){
   if(t && has(h,'D2-DRU-ABL-01')&&stagNear(h,t))parts.push(['Pack Tactics',1]);
   if(t && h.style==='Ranger' && h.quarry===t.id)parts.push(['Quarry',1]);
   if(t && h.style==='Archer' && !h.steps && !h.rangedThisTurn && wid && !A.spell && A.kind==='ranged')parts.push(['Take Aim',1]);
-  if(wid==='WAR-EQP-14' && t && dist(h,t)===2)parts.push(['Glaive',1]);
+
   if(flank && has(h,'D2-UNI-ABL-07'))parts.push(['Teamwork',1]);
   if(flank && wid && !A.spell && has(h,'L1X-013') && !h.blindUsed)parts.push(['Blindside',1]);
   if(!wid && !A.spell && A.kind==='melee' && has(h,'D2-UNI-ABL-05') && !h.unarmedUsed)parts.push(['Sure Strike',1]);
@@ -4904,24 +4917,38 @@ async function offerAnOpeningReactions(attacker, missed, melee) {
 // ---- v1.5 reactions when an enemy moves next to a hero (Misty Step, Zephyr Step, Blink Reflex, Repulse, Vine Snare) ----
 async function glaiveAttack(h, m) {
   if (!h || !m || h.life <= 0 || m.life <= 0) return null;
-  const bw = cardsOf(h).filter(id => FX[id]?.weapon?.kind === 'melee').sort((a, b) => ((FX[b].weapon.reach || 1) - (FX[a].weapon.reach || 1)) || ((FX[b].weapon.atk || 0) - (FX[a].weapon.atk || 0)))[0] || 'WAR-EQP-14';
-  const A = { tok: { mode: { kind: 'melee' } }, weapon: bw, kind: 'melee', mods: {}, played: [], target: m.id };
+  const A = { tok: { mode: { kind: 'melee' } }, weapon: 'WAR-EQP-14', kind: 'melee', mods: {}, played: [], target: m.id };
   A.parts=attackParts(h,A); const atk = A.parts.reduce((s, p) => s + p[1], 0); A.atkTotal = atk; rollAttackDice(A, m);
-  const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= (C.combat.critOn || 6);
+  const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= critMin(h,A,m);
   attackRollEntry(h,m,'Glaive',A,A.parts,mt,ok,rc);
   if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), parts = [['Glaive', C.combat.baseDamage]]; if (rc && C.combat.critBonusDamage) parts.push(['Critical', C.combat.critBonusDamage]); damage(m, n, { crit: rc, byHero: true, parts }); }
   else missPuff(m);
   return { hit: ok, crit: rc };
 }
 async function resolveMoveReactions(m, prev) {
-  if (!m || m.life <= 0 || (G && G.noMoveReactions)) return;
-  const path = (typeof WALK !== 'undefined' && WALK[m.id] && WALK[m.id].length >= 2) ? WALK[m.id] : [prev || { c: m.c, r: m.r }, { c: m.c, r: m.r }];
+  const walked=reactionPaths.get(m);
+  reactionPaths.delete(m);
+  if(!m || m.life<=0 || G?.noMoveReactions)return;
+  const path=walked || [prev || m,{c:m.c,r:m.r}];
+  const reach=FX['WAR-EQP-14'].weapon.reach;
   let stoppedAt = null;
   for (let i = 1; i < path.length; i++) {
     const from = path[i - 1], to = path[i];
     m.c = to.c; m.r = to.r;
     for (const h of liveHeroes().filter(x => !x.comp && x.life > 0)) {
       if (m.life <= 0) return;
+      if(has(h,'WAR-EQP-14') && usableW(h,'WAR-EQP-14') && canUseReaction(h) &&
+         h.glaiveRound!==G.round && dist(h,m)<=reach &&
+         hexDist(h,{...from,side:m.side,size:m.size})>reach &&
+         await asHero(h,()=>ask('Glaive',esc(m.name)+' entered '+esc(h.name)+'’s reach. Use your reaction to attack?',
+            [{label:'Attack',value:true,cls:'primary'},{label:'Pass',value:false}]))){
+        h.glaiveRound=G.round;
+        spendReaction(h,'Glaive');
+        await previewPlay(h,'WAR-EQP-14','Glaive',m);
+        await glaiveAttack(h,m);
+        await flushAfterDamage();
+        if(m.life<=0)return;
+      }
       const enteredAdj = adjacent(h, to) && hexDist(h, from) > 1;
       if(enteredAdj && h.style==='Warrior' && canUseReaction(h) &&
         await asHero(h,()=>ask('Hold the Line','Stop '+esc(m.name)+' here?',[{label:'Stop',value:true},{label:'Pass',value:false}]))){
@@ -6047,30 +6074,53 @@ function publicDock(hv) {
   return `<div class="dock-msg"><h3>${who}</h3><p class="muted">You are looking at the table as <b>${esc(hv.name)}</b>. ${u.side === 'pc' && u.control !== 'npc' ? `Switch the 👁 view to ${esc(u.name)} (or "Follow the turn") to play that turn.` : u.side === 'npc' && G.dmMode === 'human' ? 'The DM plays this turn from the DM view (👁 at the top).' : 'Wait for it to finish.'}</p></div>`;
 }
 // ---- v1.10 card overlay: one category of cards, big, with arrow keys / ‹ › / thumbnails / Esc ----
-function openGallery(title, items, start = 0, inspect = false) {   // items: [{img, name, sub, html, actions:[{label, fn, disabled, why}]}]
-  if (!items.length) { toast('Nothing here.'); return null; }
-  document.querySelector('.gallery')?.closest('.modal-back')?.remove();
-  const n = items.length; let i = Math.max(0, Math.min(n - 1, start));
-  const m = modal(`<div class="gal-head"><h3>${esc(title)}</h3><span class="muted small" id="galPos"></span><span class="muted small">← → or ‹ › to browse · Esc to close</span><button data-close id="galClose">✕ Close</button></div>
-    <div class="gal-main"><button class="gal-nav" id="galPrev" title="Previous (←)">‹</button><div class="gal-stage" id="galStage"></div><button class="gal-nav" id="galNext" title="Next (→)">›</button></div>
-    <div class="gal-thumbs" id="galThumbs">${items.map((it, k) => `<button class="gal-th ${it.dim ? 'dim' : ''} ty-${it.ty || 'other'}" data-gi="${k}" title="${esc(it.name)}">${it.img ? `<img src="${it.thumb || it.img}" alt="">` : ''}<span>${esc(it.name)}</span></button>`).join('')}</div>`, inspect ? 'gallery inspect' : 'gallery');
-  const stage = $('#galStage', m);
-  const show = k => { i = (k + n) % n; const it = items[i];
-    stage.classList.toggle('dim', !!it.dim); stage.dataset.ty = it.ty || '';
-    stage.innerHTML = `${it.img ? `<img class="gal-card ${it.dim ? 'dim' : ''}" src="${it.img}" alt="${esc(it.name)}">` : ''}<div class="gal-info">${it.timing ? `<span class="putime pt-${it.timing}" title="Power-up timing (from its text)">⏱ ${PUT_LBL[it.timing]}</span>` : ''}<h2>${esc(it.name)}</h2>${it.sub ? `<div class="muted">${esc(it.sub)}</div>` : ''}${it.dim ? '<div class="gal-dimnote small">Greyed: can\'t be activated right now</div>' : ''}${it.text ? `<p class="gal-text">${esc(it.text)}</p>` : ''}${it.html || ''}
-      ${(it.actions || []).map((a, j) => `<button class="primary" data-ga="${j}" ${a.disabled ? 'disabled' : ''}>${esc(a.label)}</button>${a.disabled && a.why ? `<div class="muted small">${esc(a.why)}</div>` : ''}`).join('')}</div>`;
-    $$('[data-ga]', stage).forEach(b => b.onclick = async () => { const a = it.actions[+b.dataset.ga]; close(); await a.fn(); if (G) renderTable(); });
-    $$('.gal-th', m).forEach((t, k) => t.classList.toggle('on', k === i)); $(`.gal-th[data-gi="${i}"]`, m)?.scrollIntoView({ inline: 'center', block: 'nearest' });
-    $('#galPos', m).textContent = `${i + 1} / ${n}`; m.dataset.index = i; };
-  const close = () => { m.remove(); document.removeEventListener('keydown', key); };
-  const key = e => { if (!document.body.contains(m)) return document.removeEventListener('keydown', key);
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(i + 1); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(i - 1); }
-    else if (e.key === 'Home') show(0); else if (e.key === 'End') show(n - 1); else if (e.key === 'Escape') close(); };
-  document.addEventListener('keydown', key);
-  $('#galPrev', m).onclick = () => show(i - 1); $('#galNext', m).onclick = () => show(i + 1);
-  $$('.gal-th', m).forEach(t => t.onclick = () => show(+t.dataset.gi));
-  $('#galClose', m).onclick = close; m.onclick = e => { if (e.target === m) close(); };
-  show(i); return m;
+// Use the exact same frame as the builder. Only the actions and live state differ.
+function openGallery(title,items,start=0,inspect=false,single=false){
+  if(!items.length){toast('Nothing here.');return;}
+  document.querySelector('dialog.game-cards[open]')?.close();
+  const dlg=document.createElement('dialog');
+  dlg.className='catalog-view game-cards gallery'+(single?' zoom-modal':'');
+  dlg.setAttribute('aria-label',title);
+  const origin=G, tick=G?.tick;
+  let index=Math.max(0,start);
+  function draw(i){
+    index=(i+items.length)%items.length;
+    const item=items[index], actions=item.actions||[];
+    const acts=actions.map((a,j)=>`<button class="primary" data-ga="${j}" ${j?'':'id="czSelect"'} ${a.disabled?'disabled':''}>${esc(a.label)}</button>${a.disabled&&a.why?`<small>${esc(a.why)}</small>`:''}`).join('');
+    const frame=previewFrame({c:item,category:title,index,total:items.length,heading:item.name,
+      description:item.text||'',acts,back:G?'Back to battle':'Close'});
+    const fig=$('figure',frame);
+    if(inspect)fig.classList.add('inspect');
+    $('img',fig).classList.add('gal-card');
+    const panel=$('.czside',fig);
+    panel.classList.add('gal-info');
+    if(item.sub||item.html)$('figcaption',panel).insertAdjacentHTML('beforeend',
+      (item.sub?`<div class="live-detail">${esc(item.sub)}</div>`:'')+(item.html||''));
+    const close=$('#czClose',frame);
+    close.id='galClose'; close.dataset.close='';
+    frame.onclick=async e=>{
+      const el=e.target;
+      if(el===frame||el===fig||el===close||el.id==='czExit')dlg.close();
+      else if(el.id==='czPrev'||el.id==='czNext')draw(index+(el.id==='czNext'?1:-1));
+      else if(el.hasAttribute('data-ga')){
+        dlg.close();
+        if(origin!==G||G?.tick!==tick||G?.over)return;
+        await actions[+el.dataset.ga].fn();
+        if(G)renderTable();
+      }
+    };
+    dlg.replaceChildren(frame);
+    if(dlg.open)$('#czExit',frame).focus({preventScroll:true});
+  }
+  dlg.onkeydown=e=>{
+    e.stopPropagation();
+    const delta={ArrowLeft:-1,ArrowRight:1,Home:-index,End:items.length-index-1}[e.key];
+    if(delta!==undefined){e.preventDefault();draw(index+delta);}
+  };
+  dlg.onclick=e=>{if(e.target===dlg)dlg.close();};
+  dlg.onclose=()=>dlg.remove();
+  document.body.append(dlg);draw(index);dlg.showModal();
+  return dlg;
 }
 const CATS = { equip: 'Equipment', abil: 'Abilities', spells: 'Spells', hand: 'Power-ups in hand', deck: 'Power-up draw deck', discard: 'Discard pile' };
 function heroCatIds(h, cat) {
@@ -6085,16 +6135,14 @@ function openHeroCategory(hid, cat, startId) {
   const hv = heroViewOf(); if (hv && hv.id !== h.id) { toast(`Hidden: ${h.name}'s cards are private in your hero view.`); return; }
   const canAct = current() === h && h.control !== 'npc' && G.phase === 'battle' && !G.over;
   const ids = heroCatIds(h, cat), ACT = activeCards(h);
-  const items = ids.map(id => { const c = CARD[id], it = { id, img: faceOf(id, h, true), thumb: faceOf(id, h), name: c.name, sub: `${c.type || ''}${c.level ? ' · L' + c.level : ''}`, text: c.text };
+  const items = ids.map(id => { const c = CARD[id], it = { id, img: faceOf(id, h, true), name: c.name, sub: '', text: c.text };
     if (cat === 'equip' && h.thrown[id] && !usableW(h, id)) it.sub += ' · thrown (pick it up first)';
     if (cat === 'spells') { it.sub += h.spellSpent.has(id) ? ' · cast (once per fight)' : h.spellDown.has(id) ? ` · ${flipCountdownText(h, id)}` : ` · face up · Flip ${spellFlipValue(id)}`;
       const sp = FX[id]?.spell; if (canAct && !['reaction', 'smite', 'strike'].includes(sp?.kind)) { const why = canCast(h, id); it.actions = [{ label: sp?.kind === 'mistyStep' ? 'Teleport now • action' : 'Cast', disabled: !!why, why, fn: () => { pushUndo(`cast ${c.name}`); return castSpell(h, id); } }]; } }
     if (cat === 'hand') { const os = playOptions(h, id); if (os.length) it.actions = os.map(o => ({ label: o.label, disabled: o.disabled, why: o.why, fn: () => o.fn() })); }
-    // v1.11: cards that can't be activated now are greyed; Abilities (and Equipment) with a turn activation can be used from here; weapons/spells can be selected for Attack
-    it.dim = (cat === 'spells' || cat === 'hand') && !ACT.has(id);   // v1.11.1: Equipment & Abilities never grey
-    it.ty = tyOf(id); if (c.type === 'Power-up') { it.timing = puTiming(id); it.sub += ` · ${PUT_LBL[it.timing]}`; }
+    if(c.type==='Power-up')it.sub=PUT_LBL[puTiming(id)]||'';
     if (canAct && cat === 'spells' && ['smite', 'strike'].includes(FX[id]?.spell?.kind) && G.atk && G.atk.d6 != null && smiteOptions(h, G.atk).includes(id))
-      it.actions = [{ label: `⚡ Cast ${c.name} on this hit`, fn: () => { pushUndo(`cast ${c.name}`); return castSmite(h, id); } }];
+      it.actions = [{ label: `Cast ${c.name} on this hit`, fn: () => { pushUndo(`cast ${c.name}`); return castSmite(h, id); } }];
     if (canAct && (cat === 'abil' || cat === 'equip') && FX[id]?.activate) {
       if (id === FLUTE_ID) {
         const why = fluteWhy(h);
@@ -6102,9 +6150,10 @@ function openHeroCategory(hid, cat, startId) {
       } else if (activations(h, 'turn').includes(id)) (it.actions = it.actions || []).push({ label: FX[id].activate.label, fn: () => { pushUndo(`use ${c.name}`); return useActivation(h, id); } });
     }
     if (canAct && !AUTOARM() && ((cat === 'equip' && (FX[id]?.weapon || (id === h.classCard && !noBasic(h)))) || (cat === 'spells' && FX[id]?.spell?.kind !== 'mistyStep' && selectableSpell(h, id))) && ACT.has(id))
-      (it.actions = it.actions || []).unshift({ label: '☝ Select for Attack', fn: () => selectFor(h, { kind: cat === 'spells' ? 'spell' : 'weapon', id: id === h.classCard ? 'basic' : id }) });
+      (it.actions = it.actions || []).unshift({ label: cat==='spells'?'Select Spell':'Select for Attack', fn: () => selectFor(h, { kind: cat === 'spells' ? 'spell' : 'weapon', id: id === h.classCard ? 'basic' : id }) });
+    it.sub=it.sub.replace(/^ · /,'');
     return it; });
-  const title = `${h.name} — ${CATS[cat]} (${ids.length})${cat === 'deck' ? ' · shown A–Z, the draw order stays hidden' : ''}`;
+  const title = `${h.name} · ${CATS[cat]}${cat === 'deck' ? ' · shown A–Z, the draw order stays hidden' : ''}`;
   return openGallery(title, items, Math.max(0, ids.indexOf(startId)));
 }
 function npcStatHtml(m) {
@@ -6113,7 +6162,7 @@ function npcStatHtml(m) {
     <div class="muted small">L${m.level || 1} · ${m.ep} EP · Tactic ${esc(m.tactic || 'Charger')}${m.role ? ' · ' + esc(m.role) : ''}${m.initRoll != null ? ' · Init ' + m.initRoll : ''}</div>
     <h4>Attacks</h4><ul>${md.map(mo => `<li><b>${esc(mo.name)}</b> — ${mo.melee ? 'melee (adjacent)' : `Range ${modeRange(mo)}`}${mo.area ? `, area (${esc(mo.area)} ${mo.radius || ''})` : ''}; ${mo.noDamage ? 'no Damage' : mo.dmg + ' Damage'}${mo.atk ? `, ${mo.atk > 0 ? '+' : ''}${mo.atk} Attack` : ''}${mo.poison ? `, Poisoned ${mo.poison}` : ''}${mo.push ? `, Push ${mo.push}` : ''}${mo.uses ? ' · ' + esc(modeUseText(m, mo)) : ''}</li>`).join('')}</ul>
     ${ab.length ? `<h4>Abilities</h4><ul>${ab.map(([k, a]) => `<li><b>${esc(a.badge || k)}</b>${a.note ? ' — ' + esc(a.note) : ''}</li>`).join('')}</ul>` : ''}
-    ${m.la ? `<h4>⚡ Legendary Action</h4><p><b>${esc(m.la.name)}</b>: ${esc(m.la.text)}${m.la.damaging ? ' (damaging)' : ''}</p>` : ''}</div>`;
+    ${m.la ? `<h4>Legendary Action</h4><p><b>${esc(m.la.name)}</b>: ${esc(m.la.text)}${m.la.damaging ? ' (damaging)' : ''}</p>` : ''}</div>`;
 }
 // Public unit information only. Never put a character's hand in this viewer.
 function inspectParty(unit) {
@@ -6135,7 +6184,7 @@ function inspectParty(unit) {
 function openNpcCategory(startId) {
   if (heroViewOf()) { toast('Hidden: NPC stat blocks are the DM\'s information.'); return; }
   const ms = G.monsters.filter(m => !m.dead);
-  const items = ms.map(m => ({ id: m.id, img: m.card && CARD[m.card] ? (CARD[m.card].imgFull || CARD[m.card].img) : '', thumb: m.card && CARD[m.card] ? CARD[m.card].img : '', name: m.name, sub: `${m.kindLabel || m.kind}${m.life <= 0 ? ' · down' : ''}`, html: npcStatHtml(m) }));
+  const items = ms.map(m => ({ id: m.id, img: m.card && CARD[m.card] ? creatureFace(m.card,m.art) : '', name: m.name, sub: `${m.kindLabel || m.kind}${m.life <= 0 ? ' · down' : ''}`, html: npcStatHtml(m) }));
   return openGallery(`NPC stat blocks & abilities (${ms.length})`, items, Math.max(0, ms.findIndex(m => m.id === startId)), true);
 }
 
@@ -6184,28 +6233,14 @@ function cardBrowserItems(h) {
       run: () => { pushUndo(`cast ${CARD[id].name}`); return castSpell(h, id); } }); });
   return items;
 }
-function openCardBrowser(h, start = 0) {
-  if (!h || h.side !== 'pc') return;
-  const items = cardBrowserItems(h); if (!items.length) { toast('No cards to browse.'); return; }
-  const m = modal(`<div class="cb-head"><h3>${esc(h.name)}'s cards <span class="muted small">${h.hand.length} power-up${h.hand.length === 1 ? '' : 's'} in hand · ${h.spells.length} spell${h.spells.length === 1 ? '' : 's'} · plays ${h.playsUsed}/${h.picks.play}</span></h3><button data-close>✕ Close</button></div>
-    <div class="cb-wrap"><button class="cb-nav" id="cbPrev" title="Previous">‹</button><div class="cb-strip" id="cbStrip">
-    ${items.map((it, i) => `<div class="cb-item ${it.ok ? 'playable' : ''}" data-cbi="${i}">
-      <img src="${faceOf(it.id, h, true)}" data-cbzoom="${i}" alt="${esc(CARD[it.id].name)}" title="Click for a full-size close-up">
-      <div class="cb-name"><b>${esc(CARD[it.id].name)}</b><div class="muted small">${esc(it.kind)}</div></div>
-      <button class="primary" data-cbplay="${i}" ${it.ok ? '' : 'disabled'}>${esc(it.label)}</button>${it.ok ? '' : `<div class="muted small cb-why">${esc(it.why)}</div>`}
-    </div>`).join('')}</div><button class="cb-nav" id="cbNext" title="Next">›</button></div>
-    <div class="muted small cb-foot">Scroll sideways (or use ‹ ›, arrow keys). Click a card for a full-size close-up. Gold-edged cards can be played now.</div>`, 'card-browser');
-  const strip = $('#cbStrip', m), close = () => { m.remove(); document.removeEventListener('keydown', key); };
-  const step = d => { const w = strip.querySelector('.cb-item')?.offsetWidth || 380; strip.scrollBy({ left: d * (w + 14), behavior: 'smooth' }); };
-  const key = e => { if (!document.body.contains(m)) return document.removeEventListener('keydown', key); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); if (e.key === 'Escape' && !document.querySelector('.zoom-modal')) close(); };
-  document.addEventListener('keydown', key);
-  $('#cbPrev', m).onclick = () => step(-1); $('#cbNext', m).onclick = () => step(1);
-  $('[data-close]', m).onclick = close; m.onclick = e => { if (e.target === m) close(); };
-  $$('[data-cbplay]', m).forEach(b => b.onclick = async () => { const it = items[+b.dataset.cbplay]; close(); await it.run(); renderTable(); });
-  $$('[data-cbzoom]', m).forEach(img => img.onclick = () => { const it = items[+img.dataset.cbzoom];
-    zoomCard(it.id, it.label === 'Automatic' ? [] : [{ label: it.label, disabled: !it.ok, why: it.why, fn: async () => { close(); await it.run(); renderTable(); } }], true); });
-  if (start) strip.querySelector(`[data-cbi="${start}"]`)?.scrollIntoView({ inline: 'center' });
-  return m;
+function openCardBrowser(h,start=0){
+  if(!h||h.side!=='pc')return;
+  const items=cardBrowserItems(h).map(it=>{
+    const c=CARD[it.id];
+    return {name:c.name,img:faceOf(it.id,h,true),text:c.text,sub:it.kind,
+      actions:it.label==='Automatic'?[]:[{label:it.label,disabled:!it.ok,why:it.why,fn:it.run}]};
+  });
+  return openGallery(h.name+' · Power-ups & spells',items,start);
 }
 function toast(msg) { document.querySelectorAll('.toast').forEach(o => o.remove()); const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
 function statChips(u) {
@@ -6298,7 +6333,7 @@ function monsterRow(m, mode = '') {
   const range = [...new Set(attacks)].join(' · ').replace(/(Spell R\d+) · Spell R/, '$1 / R');
   return `<div class="mon ${open ? 'expanded' : 'collapsed'} ${cur ? 'active' : ''} ${monMine ? 'mine' : ''} ${m.life <= 0 ? 'down' : ''}" data-unit="${m.id}">
     <div class="hp-head mon-head">
-      <span class="party-face npcthumb" style="${portraitStyle(m.card)}" data-ncat="${m.id}" title="View ${esc(m.kindLabel || m.name)} card"></span>
+      <span class="party-face npcthumb" style="${portraitStyle(m.card,m.art)}" data-ncat="${m.id}" title="View ${esc(m.kindLabel || m.name)} card"></span>
       <div class="foe-title">
         <b title="${esc(m.kindLabel || '')}">${esc(m.name)}</b>
         <div>Lv. ${m.level || 1} · ${m.ep} EP${m.initRoll == null ? '' : ' · Init ' + m.initRoll}</div>
@@ -6438,7 +6473,6 @@ function highlightRange(u) {
   return G.atk ? { n: attackRange(u, G.atk), spell: false } : null;
 }
 // v1.11.1 (note 5): cards in a group always overlap slightly like the mockup (replaces "spread when few"); bigger groups overlap more
-function fanStyle(n) { const ov = n <= 1 ? '0px' : `calc(var(--cw) * -${n <= 4 ? 0.55 : n <= 6 ? 0.64 : n <= 8 ? 0.72 : 0.78})`; return `--n:${n};--ov:${ov}`; }
 function trayCard(id, cls = '', attrs = '') { const c = CARD[id]; return c ? `<img class="cardimg fcard ty-${tyOf(id)} ${cls}" src="${c.img}" alt="${esc(c.name)}" title="${esc(c.name)}: ${esc(c.text || '')}" ${attrs}>` : ''; }
 // which of a hero's cards can be activated right now (popup greys the rest; a pile with none is greyed in the tray)
 // v1.11.1 (note 6): Equipment & Abilities are never greyed (callers only grey Spells and Power-ups). Reaction power-ups stay solid while you
@@ -6506,11 +6540,11 @@ function pileHtml(h, cat, label, ids, act, selOk) {
   const sel = UI.sel[h.id], grey = cat === 'spells', dim = grey && !ids.some(id => act.has(id));   // v1.11.1: only Spells (and Power-ups) grey
   return `<div class="pgroup ${dim ? 'dim' : ''}" data-tcat="${cat}" data-h="${h.id}" title="Click to see the ${esc(label)} cards large">
     <div class="plbl">${esc(label)} <span>${ids.length}</span></div>
-    <div class="fan" style="${fanStyle(ids.length)}">${ids.map(id => {
+    <div class="fan" style="--cards:${Math.max(1,ids.length)}">${ids.map(id => {
       const isSel = sel && sel.id === id, can = selOk(id), down = cat === 'spells' && h.spellDown.has(id);
       const face = trayCard(id, `${isSel ? 'raised' : ''} ${act.has(id) ? 'act' : grey ? 'off' : ''} ${down ? 'facedown' : ''} ${can ? 'selectable' : ''}`, `data-tcard="${id}" ${can ? `data-sel="${cat === 'spells' ? 'spell' : 'weapon'}|${id}"` : ''}`);
       if (id === FLUTE_ID && cat === 'equip' && ownTurn(h)) return `<span class="tray-card-wrap" data-flute-card="${FLUTE_ID}">${face}${fluteActHtml(h)}</span>`;
-      if (cat === 'spells') return `<span class="tray-card-wrap" data-spell="${id}">${face}<button class="spell-preview" data-preview="${id}" title="Enlarge ${esc(CARD[id].name)}">View · ${down ? esc(flipCountdownText(h,id)) : 'Flip '+spellFlipValue(id)}</button></span>`;
+      if (cat === 'spells') return `<span class="tray-card-wrap" data-spell="${id}">${face}<button class="spell-preview" data-preview="${id}" title="Enlarge ${esc(CARD[id].name)}">${down ? esc(flipCountdownText(h,id)) : 'Flip '+spellFlipValue(id)}</button></span>`;
       return face; }).join('') || '<span class="muted small empty">none</span>'}</div></div>`;
 }
 function heroTray(h) {
@@ -6523,9 +6557,13 @@ function heroTray(h) {
     ${pileHtml(h, 'abil', 'Abilities', h.cards.abilities, act, () => false)}
     <div class="pgroup pu ${h.hand.some(id => act.has(id)) ? '' : 'dim'}" data-tcat="hand" data-h="${h.id}"><div class="plbl">Power-ups <span>${h.hand.length}/${h.picks.slots}</span> <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Browse your power-ups and spells as large cards">View</button></div>
       <div class="pu-row"><div class="pdeck" data-tcat="deck" data-h="${h.id}" ${C.deckBacks?.[h.type] ? `style="background:url(${IMGV(C.deckBacks[h.type])}) center/100% 100% no-repeat"` : ''} title="Draw deck: ${h.deck.length} cards face down (click: see them A–Z, order hidden)"><span>${h.deck.length}</span></div>
-      <div class="fan" style="${fanStyle(h.hand.length)}">${hand || '<span class="muted small empty">no power-ups drawn</span>'}</div>
-      <span class="pdisc small" data-tcat="discard" data-h="${h.id}" title="Discard pile">Discard ${h.discard.length}</span></div></div>
+      <div class="fan" style="--cards:${Math.max(1,h.hand.length)}">${hand || '<span class="muted small empty">no power-ups drawn</span>'}</div>
+      </div></div>
     ${h.spells.length ? pileHtml(h, 'spells', 'Spells', h.spells, act, sOk) : ''}
+    <div class="pgroup discard-pile" data-tcat="discard" data-h="${h.id}" role="button" tabindex="0" aria-label="Discard pile, ${h.discard.length} cards">
+      <div class="plbl">Discard <span>${h.discard.length}</span></div>
+      <div class="fan">${h.discard.length?`<img class="fcard" src="${faceOf(h.discard.at(-1),h)}" alt="${esc(CARD[h.discard.at(-1)].name)}">`:'<div class="empty-pile">Empty</div>'}</div>
+    </div>
   </div>`;
 }
 function dmTray() {
@@ -6533,12 +6571,12 @@ function dmTray() {
   const enemies=G.monsters.filter(m=>!m.dead);
   return `<div class="tray-in dmtray"><div class="plbl dmlbl">🐉 DM · NPCs <span>${liveMonsters().length} standing · ${human ? 'Human DM: click the glowing NPC to act' : 'Auto DM'}</span></div>
     <div class="npcfan">${enemies.map(m => `<div class="npccard ${cu === m ? 'now' : ''} ${m.life <= 0 ? 'down' : ''}" data-npc="${m.id}" title="${esc(m.name)} · ${cu === m && human ? 'click to Attack / cast / use an ability' : 'click for its stat block'}">
-      ${m.card && CARD[m.card] ? `<img class="cardimg fcard" src="${CARD[m.card].img}" alt="${esc(m.name)}">` : `<div class="fcard nocard">${esc(m.name)}</div>`}
+      ${m.card && CARD[m.card] ? `<img class="cardimg fcard" src="${creatureFace(m.card,m.art)}" alt="${esc(m.name)}">` : `<div class="fcard nocard">${esc(m.name)}</div>`}
       <div class="nc-cap"><span>${esc(m.name===m.kindLabel+' '+m.num ? m.tag : m.name)}</span><b>♥ ${m.life}/${m.maxLife}</b></div></div>`).join('')}</div></div>`;
 }
 function dmPopHtml() {
   const m = byId(UI.dmPop); if (!m || current() !== m || G.dmMode !== 'human' || G.phase !== 'battle' || G.over) { UI.dmPop = null; return ''; }
-  return `<div class="dmpop parchment" id="dmPop"><div class="dmpop-head">${m.card && CARD[m.card] ? `<img class="cardimg" src="${CARD[m.card].img}" alt="${esc(m.name)}">` : ''}<div><h3>${esc(m.name)}'s turn</h3><div class="muted small">❤ ${m.life}/${m.maxLife} · move ${moveBudget(m)} left — drag the token or click a green hex</div></div><button id="dmPopClose" class="small">✕</button></div>${monsterRow(m, 'pop')}</div>`;
+  return `<div class="dmpop parchment" id="dmPop"><div class="dmpop-head">${m.card && CARD[m.card] ? `<img class="cardimg" src="${creatureFace(m.card,m.art)}" alt="${esc(m.name)}">` : ''}<div><h3>${esc(m.name)}'s turn</h3><div class="muted small">❤ ${m.life}/${m.maxLife} · move ${moveBudget(m)} left — drag the token or click a green hex</div></div><button id="dmPopClose" class="small">✕</button></div>${monsterRow(m, 'pop')}</div>`;
 }
 // shrink the tray cards a little when everything doesn't fit across the screen (piles keep their spread rule)
 function fitTray() {
@@ -6652,7 +6690,7 @@ function tokensHtml() {
       ${u.comp==='stag'?`<span class="portrait stag" style="${portraitStyle(STAG_CARD)}"></span>`:
         u.comp?`<span class="mlabel comp">${u.icon}</span>`:
         u.side==='pc'?`<span class="portrait" style="background-image:url(${heroPortrait(u.classCard)})"></span>`:
-        u.card?`<span class="portrait npcp" style="${portraitStyle(u.card)}"></span><span class="mbadge">${u.num??''}</span>`:
+        u.card?`<span class="portrait npcp" style="${portraitStyle(u.card,u.art)}"></span><span class="mbadge">${u.num??''}</span>`:
         `<span class="mlabel">${esc(u.tag)}</span>`}
       <i class="tlife">${u.life}</i>${tokenConditions(u)}</div>`;
   }).join('');
@@ -6720,7 +6758,7 @@ function wireCamera() {
     if (!token) return;
     const icon = document.createElement('i');
     icon.style.backgroundImage = token.querySelector('.portrait')?.style.backgroundImage || 'none';
-    if (unit.side === 'npc' && unit.card) icon.style.cssText = portraitStyle(unit.card);
+    if (unit.side === 'npc' && unit.card) icon.style.cssText = portraitStyle(unit.card,unit.art);
     icon.textContent = unit.comp ? unit.icon : '';
     item.prepend(icon);
     const hp = document.createElement('small');
@@ -6801,7 +6839,7 @@ function paintPlay() {
     <img class="play-face" alt="${esc(card.name)}" src="${esc(cardSrc(play.id,actor))}" tabindex="0" role="button" title="Enlarge ${esc(card.name)}">
     <strong>${esc(title)}</strong>${target ? `<small>Target · ${esc(target.name)}</small>` : ''}`;
   const face=$('.play-face',slot);
-  face.onclick=()=>zoomCard(play.id);
+  face.onclick=()=>zoomCard(play.id,[],actor);
   face.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();face.click();}};
 }
 
@@ -6942,13 +6980,23 @@ function wire() {
   on('#stagStay', () => endPick('react',{stay:true}));
   on('#stagSkip', () => endPick('react',null));
   $$('[data-stag-hit]').forEach(b=>b.onclick=()=>endPick('react',PICK.react.cells[+b.dataset.stagHit]));
+  $$('.tray-in.hero .fan > .hand-card, .tray-in.hero .fan > [data-spell], .tray-in.hero .discard-pile').forEach(el=>{
+    el.tabIndex=0;
+    el.onkeydown=e=>{
+      if(e.target===el && ['Enter',' '].includes(e.key)){
+        e.preventDefault();(el.querySelector('.spell-preview')||el).click();
+      }
+    };
+  });
   // v1.11 tray + command panel
   on('#attackBtn', () => pressAttack(current()));
   on('#logFull', () => { UI.fullLog = !UI.fullLog; renderTable(); });
   on('#notesBtn', () => { const h = byId($('#cmdPanel')?.dataset.h); if (h) openNotes(h); });
   { const hn = $('#heroName'); if (hn) hn.onchange = () => renameHero(byId($('#cmdPanel').dataset.h), hn.value); }
   $$('[data-sel]').forEach(el => el.addEventListener('click', e => { e.stopPropagation(); const h = byId(el.closest('[data-h]').dataset.h); if (!h || !ownTurn(h)) return;
-    const [kind, id] = el.dataset.sel.split('|'); const s = UI.sel[h.id];
+    const [kind, id] = el.dataset.sel.split('|');
+    if(kind==='spell')return openHeroCategory(h.id,'spells',id);
+    const s = UI.sel[h.id];
     selectFor(h, s && s.id === id ? null : { kind, id }); }));
   $$('.spell-preview').forEach(el => el.onclick = () =>
     openHeroCategory(el.closest('[data-h]').dataset.h, 'spells', el.dataset.preview));
@@ -6958,6 +7006,7 @@ function wire() {
   $$('[data-npc]').forEach(el => el.onclick = () => { const m = byId(el.dataset.npc); if (!m) return;
     if (m === current() && G.dmMode === 'human' && G.phase === 'battle' && !G.over && !heroViewOf()) { UI.dmPop = UI.dmPop === m.id ? null : m.id; renderTable(); }
     else openNpcCategory(m.id); });
+  on('#dmPop .cardimg',()=>openNpcCategory(UI.dmPop));
   on('#dmPopClose', () => { UI.dmPop = null; renderTable(); });
   on('#settingsBtn', () => openSettings());
   on('#dash', U('Dash', () => dashNow(current())));
@@ -6986,10 +7035,10 @@ function wire() {
   $$('[data-life]').forEach(b => b.onclick = e => { e.stopPropagation(); const u = byId(b.dataset.life); const d = +b.dataset.d; pushUndo(`manual Life change on ${u.name}`);
     if (d < 0) { damage(u, 1, { byHero: false }); log(`Manual: ${u.name} −1 Life (${u.life}/${u.maxLife}).`, 'muted'); }
     else gainLife(u, 1, 'Manual + button (a person at the table)'); if (!checkEnd()) renderTable(); });
-  $$('[data-hand]').forEach(el => el.onclick = e => { e.stopPropagation(); const [hid, id] = el.dataset.hand.split('|'); const h = byId(hid); zoomCard(id, playOptions(h, id)); });
+  $$('[data-hand]').forEach(el => el.onclick = e => { e.stopPropagation(); const [hid, id] = el.dataset.hand.split('|'); const h = byId(hid); zoomCard(id, playOptions(h, id),h); });
   $$('[data-act]').forEach(b => b.onclick = U(() => `use ${CARD[b.dataset.act].name}`, () => useActivation(current(), b.dataset.act)));
   on('#startBattle', () => startBattle());
-  on('#rematch', () => startTable());
+  on('#rematch', () => { if(G.enc?.custom)store.custom.items=cleanItems(store.custom.items,true); startTable(); });
   on('#toLobby', () => { G = null; showLobby(); });
   on('#toDmSetup', () => { G = null; showDmSetup(); });
   const at = $('#atkTarget'); if (at) at.onchange = e => setAtkTarget(e.target.value);

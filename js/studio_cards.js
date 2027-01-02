@@ -36,7 +36,7 @@ window.STUDIO_CARDS = [
   ["D2-UNI-SPL-02","D2-UNI-SPL-02","Lantern","Spell","Spellcasters","Reveal hidden and invisible enemies within 3 of you until your next turn.","Flip 1","By its light, every shadow had to name its owner."],
   ["D2-UNI-SPL-03","D2-UNI-SPL-03","Feather Step","Spell","Spellcasters","Teleport up to 2 hexes.","Flip 1","A single feather marked where she’d been."],
   ["D2-UNI-SPL-04","D2-UNI-SPL-04","Ward","Spell","Spellcasters","A hero within 3 gains +1 Toughness until your next turn.","Flip 1","A little chalk on the door kept the night outside."],
-  ["D2-WAR-EQP-01","WAR-EQP-14","Glaive","Equipment","Fighter / Hybrid","Melee reach 2. +1 Attack at exactly 2 hexes.","","An extra yard of steel makes a persuasive argument."],
+  ["D2-WAR-EQP-01","WAR-EQP-14","Glaive","Equipment","Fighter / Hybrid","Weapon, Melee, Range 2. Once per round, when an enemy enters your range, you may make 1 attack against it.","","An extra yard of steel makes a persuasive argument."],
   ["D2-WAR-EQP-02","WAR-EQP-05","Kite Shield","Equipment","Warrior / Hybrid","Shield. Adjacent allies gain +1 Toughness.","","The dents along its edges belonged to other people."],
   ["D2-WAR-EQP-03","D2-WAR-EQP-03","War Hammer","Equipment","Warrior","Melee. On a hit, you may push the target 1 hex.","","The smith called it a key. So far, every door agrees."],
   ["D2-WAR-ABL-01","WAR-ABL-04","Guardian","Ability","Warrior / Hybrid","Reaction when an adjacent ally is hit. Take the damage in their place.","","If you want him, you’ll have to go through my bad side."],

@@ -366,3 +366,65 @@ button:focus-visible{outline:3px solid var(--honey);outline-offset:3px}
 .dice-line small{font-size:13px;color:#e1cba9}
 .dice-line b{display:block;margin-top:2px;color:#ffcf74;letter-spacing:.5px;font-size:12px}
 .dice-line.miss b{color:#e6caa4}
+
+/* Combat cards and the deck builder share previewFrame. */
+.game-cards .gal-info button{margin:0;white-space:normal}
+.game-cards .live-detail,.game-cards .czacts small{color:#ffcf86;margin-top:10px}
+.game-cards .npcstat{text-align:left}
+.game-cards .npcstat h4{color:#ffdb99}
+.game-cards .czside{max-height:86dvh;overflow:auto}
+.game-cards .hero-preview .gal-card{max-height:85dvh;object-fit:contain}
+@media(min-width:901px) and (min-height:471px){
+ .game-cards .hero-preview figure.inspect{max-width:min(810px,82vw)}
+ .game-cards .hero-preview .inspect .gal-card{max-width:49%;height:auto}
+}
+@media(max-width:900px),(max-height:470px){
+ .game-cards .hero-preview .czside{max-height:none;overflow:visible}
+}
+
+/* Allocate stable slots. Overlap grows only when a hand exceeds its lane. */
+.table-grid.v111>.tray:has(.hero){container-type:inline-size}
+.table-grid.v111 .tray-in.hero{
+ --cw:min(calc(var(--ch) * .714),11cqw);
+ display:grid;grid-template-columns:2fr 2fr 2.55fr 1.1fr;min-width:0;gap:clamp(4px,.7cqw,14px);
+}
+.table-grid.v111 .tray-in.hero:has([data-tcat=spells]){grid-template-columns:1.95fr 1.95fr 2.85fr 2.3fr 1.12fr}
+.v111 .tray .hero>.pgroup{min-width:0;align-items:stretch;justify-content:space-between;height:100%;box-sizing:border-box;position:relative}
+.v111 .tray .hero .plbl{height:23px;display:flex;justify-content:center;align-items:center;gap:2px;font-size:clamp(10px,1.25cqw,15px)}
+.v111 .tray .hero .plbl button{padding:2px 5px;font-size:11px;margin-left:3px}
+.v111 .tray .hero .pu-row{gap:5px}
+.v111 .tray .hero .pu-row .fan{flex:1;min-width:0}
+.v111 .tray .hero .fan{
+ display:grid;grid-template-columns:repeat(var(--cards,1),minmax(0,1fr));align-items:center;
+ padding:0;max-width:calc((var(--cw) + 5px)*var(--cards,1));width:100%;margin:auto;
+ height:min(var(--ch),calc(var(--cw)*1.4));position:relative
+}
+.v111 .tray .hero .fan:has(>:nth-child(2)){
+ grid-template-columns:repeat(calc(var(--cards) - 1),minmax(0,1fr)) var(--cw)
+}
+.v111 .tray .hero .fan>:is(.fcard,.tray-card-wrap),.v111 .tray .hero .pdeck{
+ margin:0;position:relative;width:var(--cw);height:min(var(--ch),calc(var(--cw)*1.4));box-sizing:border-box
+}
+.v111 .tray .hero .fan .fcard{margin:0;object-fit:contain;max-width:none;max-height:100%}
+.v111 .tray .hero .fan [data-spell]{gap:2px;grid-template-rows:minmax(0,1fr) 20px}
+.v111 .tray .hero .fan [data-spell] .fcard{height:100%;width:100%;min-height:0}
+.v111 .tray .hero .fan [data-spell] .spell-preview{font-size:clamp(9px,1cqw,12px);padding:0 3px}
+.v111 .tray .hero .fan>:is(:hover,:focus-within){z-index:9}
+.v111 .tray .hero .fan>:is(:hover,:focus-within) .fcard,.v111 .tray .hero .fan>.fcard:is(:hover,:focus){filter:none;transform:translateY(-5px)}
+.v111 .tray .hero .discard-pile{background:#201b19;border:1px solid #937451;--category:#d4af73}
+.v111 .tray .hero .discard-pile .fan{max-width:100%}
+.v111 .tray .hero .discard-pile .fan .fcard{width:100%;box-shadow:2px 2px #97774c,4px 4px #27190c}
+.v111 .tray .hero .empty-pile{height:95%;border:1px dashed #a08150;border-radius:6px;display:grid;place-items:center;font:italic 12px Georgia;color:#c3aa82}
+.v111 .tray .hero .fan .empty{grid-column:1/-1;text-align:center;padding:0;font-size:11px}
+@container(max-width:760px){
+ .v111 .tray .hero .plbl span{margin:0}
+ .v111 .tray .hero .plbl button{font-size:9px;padding:2px}
+ .v111 .tray .hero .plbl{flex-wrap:wrap}
+ .v111 .tray .hero .pu-row{margin-block:auto}
+ .v111 .tray .hero .fan .empty{font-size:10px}
+}
+.v111 .tray .hero .fan [data-flute-card]{display:grid;grid-template-rows:minmax(0,1fr) 20px;gap:2px}
+.v111 .tray .hero .fan [data-flute-card] .fcard{min-height:0;width:100%;height:100%}
+.v111 .tray .hero .flute-act{padding:0 3px;margin:0 0 0 3px;justify-self:start;font-size:clamp(9px,1cqw,11px)}
+.v111 .tray .hero .flute-why{display:none}
+.v111 .tray .hero .fan [data-spell]:not(:last-child) button{justify-self:start;margin-left:3px}

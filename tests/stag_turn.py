@@ -102,6 +102,7 @@ with sync_playwright() as pw:
     t.reload()
     t.evaluate('stagTest()')
     t.click('[data-sel="spell|DRU-SPL-21"]')
+    t.click("#czSelect")
     t.click('#attackBtn')
     t.click('#rollAtk')
     assert t.is_disabled('#endTurn')

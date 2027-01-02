@@ -22,6 +22,7 @@ with sync_playwright() as pw:
         for(let n=1;n<=6;n++) for(const [d,sign] of [['Light',-1],['Standard',0],['Hard',1]]){
           const items=q.presetItems(p,n,d)
           if(p.map==="goblin-lair" && items.filter(it=>it.kind==="Skeleton Champion").length!==Number(d==="Hard")) throw Error(d+n)
+          if(p.map==="goblin-lair" && items.some(it=>!it.kind.startsWith("Skeleton "))) throw Error(d+n)
           if(!items.length || JSON.stringify(q.cleanItems(items))!==JSON.stringify(items)
             || Math.sign(q.encEp(items,1)-q.C.epBudget(n,1))!==sign)
               throw Error(p.name+' '+d+n+JSON.stringify(items))
