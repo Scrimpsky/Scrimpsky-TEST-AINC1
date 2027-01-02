@@ -533,6 +533,82 @@ function drawTavern() {
   }).join('');
   $$('.vacant',board).forEach(btn => btn.onclick = choosePartyHero);
 }
+function quickDialog(parent, heading, body, accept, label) {
+  const dlg=document.createElement('dialog');
+  dlg.className='party-picker quick-play';
+  dlg.setAttribute('aria-label',heading);
+  dlg.innerHTML=`<h2>${esc(heading)}</h2>${body}
+    <footer><button data-cancel autofocus>Cancel</button><button class="primary" data-load>${esc(label)}</button></footer>`;
+  dlg.onclose=()=>dlg.remove();
+  $('[data-cancel]',dlg).onclick=()=>dlg.close();
+  $('[data-load]',dlg).onclick=()=>{if(accept()!==false) dlg.close();};
+  parent.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
+function groupedNames(ids, render) {
+  const counts=new Map();
+  for(const id of ids) counts.set(id,(counts.get(id)||0)+1);
+  return Array.from(counts,([id,n])=>render(id)+(n>1?' ×'+n:'')).join(' · ');
+}
+
+// Each group spends one level-one hero's budget. Keep the first group as the encounter theme.
+function presetItems(preset,n,difficulty) {
+  const kinds=preset.groups.slice(0,n).flat();
+  if(difficulty==='Light'){
+    if(kinds.length===1) kinds.splice(0,1,...preset.reserve);
+    else {
+      const cheapest=Math.min(...kinds.map(k=>MON[k].ep));
+      kinds.splice(kinds.findLastIndex(k=>MON[k].ep===cheapest),1);
+    }
+  }
+  if(difficulty==='Hard'){
+    const extra=preset.heavy.find(k=>kinds.filter(x=>x===k).length<MON[k].qty);
+    if(extra) kinds.push(extra);
+  }
+  return kinds.map(kind=>({kind,label:''}));
+}
+function showPresets(source,setup) {
+  const list=window.QUICK_PLAY.encounters;
+  let selected=0,difficulty='Standard',items,party;
+  const dlg=quickDialog(document.body,'Preset Encounters',`
+    <div class="qp-grid"><div class="qp-list">${list.map((p,i)=>`<button data-scenario="${i}">${esc(p.name)}</button>`).join('')}</div>
+      <div><div id="qpMap"></div>
+      <div class="qp-level">${['Light','Standard','Hard'].map(s=>`<button data-diff="${s}">${s}</button>`).join('')}</div>
+      <div id="qpRoster" aria-live="polite"></div></div>
+    </div><div id="qpNote"></div>`,()=>{
+      if(!source.isConnected || source.disabled) return;
+      const now=partyInfo();
+      if(now.n!==party.n || now.lvl!==party.lvl){preview();return false;}
+      if(store.custom.items.length && !confirm('Replace the current creature list and map? Unsaved encounter changes will be lost.')) return false;
+      const preset=list[selected];
+      store.custom={area:preset.area,items};
+      store.mapId=preset.map;
+      store.encMode='custom';
+      save();
+      if(setup) showDmSetup(); else showLobby();
+    },'Load Encounter');
+  dlg.classList.add('qp-wide');
+  function preview(){
+    party=partyInfo();
+    const n=party.n||1,p=list[selected],map=C.maps.find(x=>x.id===p.map);
+    items=presetItems(p,n,difficulty);
+    for(const b of $$('[data-scenario],[data-diff]',dlg)){
+      const on=+b.dataset.scenario===selected || b.dataset.diff===difficulty;
+      b.classList.toggle('on',on);
+      b.setAttribute('aria-pressed',String(on));
+    }
+    $('#qpMap',dlg).innerHTML=`<div class="qp-land"><img src="${esc(IMGV(map.img))}" alt=""><strong>${esc(map.name)}</strong></div><p>${esc(p.story)}</p>`;
+    $('#qpRoster',dlg).innerHTML=`<b>${n} hero${n===1?'':'es'} · ${encEp(items,party.lvl)} / ${C.epBudget(n,party.lvl)} EP</b>
+      <div>${groupedNames(items.map(it=>it.kind),k=>tokenDisc(k)+' '+esc(monLabel(MON[k])))}</div>
+      Deployment · ${esc(C.monsterAreas[p.area].name)}`;
+    $('#qpNote',dlg).textContent=party.n?'Loading sets the map and roster for this party. You can edit both before battle.':'No heroes seated. Loading creates a solo encounter. Reload after seating more heroes.';
+  }
+  $$('[data-scenario]',dlg).forEach(b=>b.onclick=()=>{selected=+b.dataset.scenario;preview();});
+  $$('[data-diff]',dlg).forEach(b=>b.onclick=()=>{difficulty=b.dataset.diff;preview();});
+  preview();
+}
+
 function choosePartyHero() {
   const available = store.characters.filter(c=>isPlayable(c.style) && !store.seats.includes(c.id));
   const picker = document.createElement('dialog');
@@ -613,7 +689,7 @@ function showLobby(flashId) {
       <div class="toggle" id="encToggle"><button data-enc="random" class="${store.encMode !== 'custom' ? 'on' : ''}">Random</button><button data-enc="custom" class="${store.encMode === 'custom' ? 'on' : ''}">DM's encounter</button></div>
       ${store.encMode === 'custom' ? `<div class="enc-sum">${encSummary(staged.length, lvl)}</div>`
         : `<select id="poolSel">${Object.keys(C.encounterPools).map(p => `<option ${p === store.pool ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>`}
-      <button id="dmSetup">Choose Creatures</button>
+      <button id="presets">Preset Encounters</button><button id="dmSetup">Choose Creatures</button>
       <label>Who runs the monsters?</label>
       <div class="toggle" id="dmToggle"><button data-dm="auto" class="${store.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${store.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
       <button id="joinTable" class="primary big everyone" ${staged.length ? '' : 'disabled title="Have a hero join the table first"'}>Start Adventure${staged.length ? ` (${staged.length} hero${staged.length > 1 ? 'es' : ''} + DM)` : ''}</button>
@@ -644,6 +720,7 @@ function showLobby(flashId) {
   $('#mapSel').onchange = e => { store.mapId = e.target.value; save(); lobbyBg(); };
   if ($('#poolSel')) $('#poolSel').onchange = e => { store.pool = e.target.value; save(); };
   $$('[data-enc]').forEach(b => b.onclick = () => { store.encMode = b.dataset.enc; save(); showLobby(); });
+  $('#presets').onclick = e => showPresets(e.currentTarget,false);
   $('#dmSetup').onclick = () => showDmSetup();
   $$('[data-dm]').forEach(b => b.onclick = () => { store.dmMode = b.dataset.dm; save(); showLobby(); });
   $('#joinTable').onclick = () => startTable();
@@ -730,7 +807,7 @@ function showDmSetup() {
           <div class="ct-qty"><button class="small" data-minus="${esc(m.name)}" ${n ? '' : 'disabled'}>−</button><b class="cnt">${n}</b><span class="muted">/ ${m.qty}</span><button class="small" data-plus="${esc(m.name)}" ${n >= m.qty ? 'disabled title="QTY limit reached"' : ''}>+</button></div>
         </div>`; }).join('')}</div>
     </section>
-    <section class="panel parchment encpanel"><h2>This encounter</h2>
+    <section class="panel parchment encpanel"><h2>This encounter</h2><button id="presets">Preset Encounters</button>
       <div class="epmeter ${over > 0 ? 'over' : ''}" id="epMeter"><div class="bar"><i style="width:${pct}%"></i></div>
         <div><b id="epSpent">${ep}</b> / <b id="epBudget">${P.budget}</b> EP <span class="muted small">(budget = ${P.n} PCs × (Level ${P.lvl} + ${C.epBudgetLevelAdd ?? 2}))</span></div>
         ${over > 0 ? `<div class="warn" id="epWarn">⚠ Over budget by ${over} EP. Allowed: this will be a harder fight.</div>` : P.n ? '' : '<div class="muted small">Have heroes join the table to set the budget.</div>'}
@@ -760,6 +837,7 @@ function showDmSetup() {
   $$('[data-del]').forEach(b => b.onclick = () => { items.splice(+b.dataset.del, 1); commit(); });
   $$('[data-rename]').forEach(inp => inp.onchange = () => { items[+inp.dataset.rename].label = inp.value.trim(); save(); });
   $('#encRandom').onclick = () => { const e = buildEncounter(P.n || 1, P.lvl); store.custom.items = e.list.map(m => ({ kind: m.name, label: '' })); store.encMode = 'custom'; commit(); };
+  $('#presets').onclick = e => showPresets(e.currentTarget,true);
   $('#encClear').onclick = () => { store.custom.items = []; commit(); };
   $('#dmPool').onchange = e => { store.pool = e.target.value; save(); };
   $('#encArea').onchange = e => { store.custom.area = e.target.value; save(); };
@@ -929,10 +1007,37 @@ function openCreator(edit) {
       const [g,id,delta]=bt.dataset.quick.split('|');
       changeCount(g,id,countOf(g,id)+Number(delta));
     });
+    const pool=$('.cr2-pool',root),help=$('.pool-help',root),initial=help.textContent;
     let dragging;
     const reset=()=>{
+      pool.classList.remove('return-card');
+      help.textContent=initial;
       dragging=null;
       $$('[data-cg]',root).forEach(b=>b.classList.remove('accepts','over'));
+    };
+    $$('.cslot.new [data-chz]',root).forEach(el=>{
+      el.draggable=true;
+      el.ondragstart=e=>{
+        const [g,id]=el.dataset.chz.split('|');
+        dragging={g,id,removing:true};
+        e.dataTransfer.effectAllowed='move';
+        e.dataTransfer.setData('text/plain',CARD[id].name);
+        pool.classList.add('return-card');
+        help.textContent='Drop in the highlighted area to remove one copy of '+CARD[id].name;
+      };
+      el.ondragend=reset;
+    });
+    pool.ondragover=e=>{
+      if(!dragging?.removing)return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect='move';
+    };
+    pool.ondrop=e=>{
+      if(!dragging?.removing)return;
+      e.preventDefault();
+      const {g,id}=dragging;
+      reset();
+      changeCount(g,id,countOf(g,id)-1);
     };
     $$('[data-pz]',root).forEach(el=>{
       el.draggable=true;
@@ -948,12 +1053,12 @@ function openCreator(edit) {
     });
     $$('[data-cg]',root).forEach(box=>{
       box.ondragover=e=>{
-        if(dragging?.g!==box.dataset.cg)return;
+        if(dragging?.removing || dragging?.g!==box.dataset.cg)return;
         e.preventDefault();e.dataTransfer.dropEffect='copy';box.classList.add('over');
       };
       box.ondragleave=e=>{if(!box.contains(e.relatedTarget))box.classList.remove('over');};
       box.ondrop=e=>{
-        if(dragging?.g!==box.dataset.cg)return;
+        if(dragging?.removing || dragging?.g!==box.dataset.cg)return;
         e.preventDefault();
         const {g,id}=dragging;
         reset();
@@ -1032,6 +1137,8 @@ function openCreator(edit) {
       const on = d.add[d.level][Z.g].includes(id);
       acts = `<button class="primary big" id="czPick">${on ? 'Remove' : 'Select'} ${esc(c.name)}</button>`;
     }
+    const preset=Z.kind==='hero' && window.QUICK_PLAY.heroes.find(h=>classCardOf(h.style)?.id===id);
+    if(preset) acts+='<button id="czPremade">Load Premade</button>';
     const div = document.createElement('div');
     div.className = 'cz hero-preview' + (hero ? '' : ' card-preview');
     const nav = (key,label,arrow) => `<button class="cznav" id="cz${key}" aria-label="${label} ${hero ? 'hero' : 'card'}" ${Z.list.length > 1 ? '' : 'disabled'}>${arrow}</button>`;
@@ -1054,6 +1161,21 @@ function openCreator(edit) {
     $('#czClose', div).onclick = () => { Z = null; drawZoom(); };
     $('#czPrev', div).onclick = () => { Z.i = (Z.i - 1 + Z.list.length) % Z.list.length; drawZoom(); };
     $('#czNext', div).onclick = () => { Z.i = (Z.i + 1) % Z.list.length; drawZoom(); };
+    if(preset) $('#czPremade',div).onclick=()=>{
+      const rows=CGROUPS.filter(g=>preset[g].length).map(g=>
+        `<dt>${CGLBL[g]}</dt><dd>${groupedNames(preset[g],key=>esc(CARD[key].name))}</dd>`).join('');
+      const note=edit ? 'Saving will update '+esc(edit.name)+'. Cancel the editor to keep the original.' :
+        'You can edit the build before saving.';
+      quickDialog(m,'Load premade '+preset.style+'?',`
+        <div class="qp-hero"><img src="${esc(heroPortrait(id))}" alt=""><div><strong>${esc(preset.name)}</strong><br>${esc(preset.role)} · Level 1</div></div>
+        <p>${esc(preset.tip)}</p><dl>${rows}</dl>
+        <div>This replaces the name and all picks in your draft. ${note}</div>`,()=>{
+          const build=buildFromChar({...preset,level:1,type:d.type});
+          Object.assign(d,{style:preset.style,name:preset.name,classCard:id,level:1,screen:'cards',add:build.add,drop:build.drop});
+          keepName=false; title=''; activeFilter='all'; replacements.clear();
+          Z=null; drawZoom(); render();
+        },'Load Premade');
+    };
     if ($('#czSelect', div)) $('#czSelect', div).onclick = () => { const st = Object.keys(CPOOL.heroOrder).length && heroStyles().find(s => classCardOf(s)?.id === id);
       if (st !== d.style) { d.add = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; d.drop = { 1: emptyLv(), 2: emptyLv(), 3: emptyLv() }; }
       if (st !== d.style) { activeFilter='all'; title = ''; replacements.clear(); }
@@ -1182,7 +1304,7 @@ function openCreator(edit) {
             <select id="crTitle" aria-label="Optional class title"><option value="">No title</option></select>
             <div class="crstats">${Object.keys(base).map(k => `<span data-stat="${k}">${STATN[k]} <b>${base[k] + bon[k]}</b></span>`).join('')}</div></div>
           <div class="cr2-chosen">${gs.map(chosen).join('')}</div></div>
-        <div class="pool-help">Click a card to inspect it · Use + or − to change picks · Drag a card into its matching section</div>
+        <div class="pool-help">Drag up to equip · Drag back here to remove · Click to inspect · Use + or − to change picks</div>
         <div class="cr2-pool">${gs.map(poolHtml).join('')}</div>`;
       const field = $('#crName', root), preset = $('#crPreset', root);
       const titles = $('#crTitle', root), preview = $('#crFullName', root);
