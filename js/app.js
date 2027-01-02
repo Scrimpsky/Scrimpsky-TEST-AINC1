@@ -124,7 +124,7 @@ const walkStepMs = () => paceKey() === 'test' ? 0 : Math.round((C.anim.npcStepMs
 async function playWalk(m) {
   const pts = WALK[m.id]; delete WALK[m.id]; if (!pts || pts.length < 2) return;
   ANIM.walks.push({ id: m.id, steps: pts.length - 1, at: Date.now() });
-  const per = walkStepMs(); renderTable(); if (!per) return;
+  const per = combatMotion()?walkStepMs():0; renderTable(); if (!per) return;
   const e = tokEl(m); if (!e || !e.animate) return;
   const kf = pts.map(p => { const q = hexPx(p.c, p.r); return { left: q.x / GR.imgW * 100 + '%', top: q.y / GR.imgH * 100 + '%' }; });
   const ms = per * (pts.length - 1); e.style.transition = 'none'; e.animate(kf, { duration: ms, easing: 'linear' }); await sleep(ms + 40);
@@ -139,14 +139,77 @@ function releaseHold() { HOLD.n = Math.max(0, HOLD.n - 1); if (!HOLD.n) HOLD.dow
 const fxLayer = () => document.getElementById('fxLayer') || (() => { const d = document.createElement('div'); d.id = 'fxLayer'; document.body.appendChild(d); return d; })();
 const tokEl = u => u && document.querySelector(`.token[data-tok="${u.id}"]`);
 function centerOf(u) { const e = tokEl(u); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
-const animMs = () => Math.max(160, Math.min(700, paceMs() * 0.45));
+// Purely visual. Travel never depends on distance beyond the cap, and outcome
+// labels use the actual change in Life, after reactions and damage prevention.
+const combatMotion=()=>store.settings?.combatMotion ?? !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const animMs=()=>Math.max(90,Math.min(150,paceMs()*.26));
+const arrivals=new WeakMap();
+function impactRing(unit,color,delay,duration){
+  const box=tokEl(unit)?.getBoundingClientRect();
+  if(!box)return;
+  const ring=document.createElement('i');
+  ring.className='fx-ring '+color;
+  Object.assign(ring.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'});
+  fxLayer().append(ring);
+  ring.animate([{opacity:0,transform:'scale(.92)'},{opacity:1,transform:'scale(1.07)',offset:.23},
+    {opacity:0,transform:'scale(1.35)'}],{duration,delay,fill:'both'}).onfinish=()=>ring.remove();
+}
+function showOutcome(u,type,value=0,critical=false,blocked=0){
+  if(!combatMotion()||!u)return;
+  const p=centerOf(u),bounds=$('.center')?.getBoundingClientRect();
+  if(!p||!bounds||p.x<bounds.left||p.x>bounds.right||p.y<bounds.top||p.y>bounds.bottom)return;
+  const layer=fxLayer(),el=document.createElement('div');
+  el.className='fx-result fx-'+type+(critical?' critical':'');
+  el.dataset.unit=u.id;
+  el.setAttribute('aria-hidden','true');
+  if(critical){
+    const tag=document.createElement('b');tag.textContent='CRIT';el.append(tag);
+  }
+  if(type==='block'||blocked>0){
+    const guard=document.createElement('span');
+    guard.className='fx-guard';
+    guard.innerHTML='<svg viewBox="0 0 20 22"><path d="M10 1L19 4V11Q18 17 10 21Q2 17 1 11V4Z"/><path d="M10 4V17Q16 13 16 10V6Z" fill="#17405b"/></svg>';
+    if(blocked>0&&type!=='block')guard.append(String(blocked));
+    el.append(guard);
+  }
+  el.append(type==='block'?'Blocked':type==='miss'?'Miss':type==='heal'?'+'+value:'−'+value);
+  const active=[...layer.querySelectorAll('.fx-result')].filter(x=>x.dataset.unit===u.id);
+  if(active.length>=3)active.shift().remove();
+  const lane=[0,1,2].find(i=>active.every(x=>+x.dataset.lane!==i));
+  el.dataset.lane=lane;
+  layer.append(el);
+  const pad=el.offsetWidth/2+4, rise=p.y-bounds.top<135?1:-1;
+  el.style.left=Math.max(bounds.left+pad,Math.min(bounds.right-pad,p.x))+'px';
+  el.style.top=Math.min(bounds.bottom-44,Math.max(bounds.top+44,p.y+rise*(32+lane*32)))+'px';
+  const delay=type==='heal'?0:Math.max(0,(arrivals.get(u)||0)-performance.now());
+  if(type==='heal'||type==='block'||critical)impactRing(u,type==='heal'?'restored':type==='block'?'guarded':'struck',delay,245);
+  const frame=(y,scale,opacity,offset)=>({opacity,offset,transform:`translate(-50%,calc(-50% + ${rise*y}px)) scale(${scale})`});
+  el.animate([frame(0,.75,0,0),frame(3,1.08,1,.12),frame(9,1,1,.64),frame(25,.97,0,1)],
+    {duration:critical?680:560,delay,fill:'both',easing:'linear'}).onfinish=()=>el.remove();
+}
+function outcome(u,type,value,crit,blocked){
+  if(!u)return;
+  MP.fx?.('outcome',[u.id,type,value,!!crit,blocked]);
+  showOutcome(u,type,value,crit,blocked);
+}
+function damageCue(u,before,crit,mit=[]){
+  const lost=before-u.life;
+  const prevented=mit.reduce((n,part)=>n+Math.max(0,-part[1]),0);
+  outcome(u,lost>0?'damage':'block',lost,crit,prevented);
+}
+
 // melee = a short lunge + slash at the target; ranged / spell = a projectile travelling the distance
 function animateAttack(a, t, kind) {
   const P = centerOf(a), Q = centerOf(t); ANIM.n++; ANIM.last = { a: a?.id, t: t?.id, kind, at: Date.now() };
+  if(!combatMotion())return 0;
   // Use the existing attack broadcast so remote seats replay the same cone.
   if (kind === 'dragonBreath') return animateBreath(a, t, npcModes(a).find(x => x.area === 'cone') || {range:3});
   if (!P || !Q) return 0; // A newly summoned companion may not have a token yet.
   const L = fxLayer(), ms = animMs(), dx = Q.x - P.x, dy = Q.y - P.y, ang = Math.atan2(dy, dx) * 180 / Math.PI;
+  const flight=kind==='melee'?ms:Math.min(240,ms+Math.hypot(dx,dy)*.18);
+  arrivals.set(t,performance.now()+flight*.85);
+  impactRing(a,'attacker',0,220);
+  impactRing(t,'target',flight*.55,235);
   if (kind === 'melee') {
     const te = tokEl(a); te?.animate([{ transform: 'translate(-50%,-50%)' }, { transform: `translate(calc(-50% + ${dx * 0.35}px),calc(-50% + ${dy * 0.35}px))` }, { transform: 'translate(-50%,-50%)' }], { duration: ms, easing: 'ease-in-out' });
     const s = document.createElement('div'); s.className = 'fx-slash'; s.style.left = Q.x + 'px'; s.style.top = Q.y + 'px'; L.appendChild(s);
@@ -155,27 +218,23 @@ function animateAttack(a, t, kind) {
     setTimeout(() => s.remove(), ms * 2 + 400);
   } else {
     const pr = document.createElement('div'); pr.className = 'fx-proj ' + (kind === 'spell' ? 'spell' : 'arrow'); pr.style.left = P.x + 'px'; pr.style.top = P.y + 'px'; L.appendChild(pr);
-    const d = Math.max(ms, Math.min(1100, Math.hypot(dx, dy) * 2.2));
+    const d=flight;
     pr.animate([{ transform: `translate(-50%,-50%) rotate(${ang}deg)`, opacity: .2 }, { transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) rotate(${ang}deg)`, opacity: 1 }], { duration: d, easing: 'cubic-bezier(.3,.1,.6,1)' }).onfinish = () => pr.remove();
     setTimeout(() => pr.remove(), d + 400);
     return d;
   }
   return ms * 1.5;
 }
-// red flash for about 1 s, ONLY when the target actually takes Damage (called from damage())
+// Short red flash only after Life was lost.
 function flashHurt(u) {
-  HURT[u.id] = Date.now() + C.anim.hurtMs; ANIM.hurts.push({ id: u.id, at: Date.now() });
+  if(!combatMotion())return;
+  HURT[u.id] = Date.now() + 260; ANIM.hurts.push({ id: u.id, at: Date.now() });
   const e = tokEl(u); if (e) { e.classList.remove('hurt'); void e.offsetWidth; e.classList.add('hurt'); }
-  setTimeout(() => { if (HURT[u.id] && HURT[u.id] <= Date.now()) { delete HURT[u.id]; tokEl(u)?.classList.remove('hurt'); } }, C.anim.hurtMs + 30);
+  setTimeout(() => { if (HURT[u.id] && HURT[u.id] <= Date.now()) { delete HURT[u.id]; tokEl(u)?.classList.remove('hurt'); } }, 290);
 }
 function missPuff(u) {
-  const Q = centerOf(u); ANIM.misses.push({ id: u?.id, at: Date.now() }); if (!Q) return;
-  const m = document.createElement('div'); m.className = 'fx-miss'; m.textContent = 'Miss'; m.style.left = Q.x + 'px'; m.style.top = Q.y + 'px'; fxLayer().appendChild(m);
-  const ms = C.anim.missMs || 950;
-  m.animate?.([{ opacity: 0, transform: 'translate(-50%,-30%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-90%) scale(1.1)', offset: .3 }, { opacity: 0, transform: 'translate(-50%,-170%) scale(1)' }], { duration: ms, easing: 'ease-out' });
-  // v1.9: the target wobbles (dodges) for most of the puff
-  tokEl(u)?.animate?.([0, -7, 7, -5, 5, -2, 0].map(x => ({ transform: `translate(calc(-50% + ${x}px),-50%)` })), { duration: ms * 0.7, easing: 'ease-in-out' });
-  setTimeout(() => m.remove(), ms + 50);
+  ANIM.misses.push({id:u?.id,at:Date.now()});
+  showOutcome(u,'miss');
 }
 const COND_WORDS = { poisoned: n => n ? 'poisoned for '+n+(n===1?' turn':' turns') : 'poisoned', pounced: () => 'pounced upon, minus one Attack', weakened: () => 'weakened, minus one Attack', held: () => 'held fast', pushed: () => 'knocked back', pulled: () => 'dragged off balance', hidden: () => 'hidden from sight' };
 function narrate(kind, d) {
@@ -197,7 +256,7 @@ function showCaption(it) {
   let c = document.getElementById('narrCaption');
   if (!c) { c = document.createElement('div'); c.id = 'narrCaption'; document.body.appendChild(c); }
   if (!it) { c.classList.remove('show'); return; }
-  c.className = 'show ' + it.mood; c.innerHTML = `<span class="who">🎙 Narrator</span> ${esc(it.text)}`;
+  c.className = 'show ' + it.mood; c.innerHTML = `<span class="who">Narrator</span> ${esc(it.text)}`;
 }
 if (window.NARR) { NARR.caption = showCaption; NARR.onVoices = () => { if (document.querySelector('.settings-modal')) openSettings(true); }; }
 function openSettings(refresh) {
@@ -206,12 +265,21 @@ function openSettings(refresh) {
   const m = modal(`<h3>⚙ Table settings</h3>
     <label class="set-row">Action speed (Auto DM and NPC heroes)
       <span class="toggle" id="setPace">${['slow', 'normal', 'fast'].map(k => `<button data-pace="${k}" class="${S.pace === k ? 'on' : ''}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</span></label>
-    <label class="set-row"><input type="checkbox" id="setNarr" ${S.narrator ? 'checked' : ''}> 🎙 Narrator (spoken lines; captions always show)</label>
+    <label class="set-row"><input type="checkbox" id="setMotion" ${combatMotion()?'checked':''}> Combat animations and floating results (this device)</label>
+    <label class="set-row"><input type="checkbox" id="setNarr" ${S.narrator ? 'checked' : ''}> Narrator (spoken lines; captions always show)</label>
     <label class="set-row">Voice <select id="setVoice"><option value="">Automatic (${esc(cur?.name || 'none found')})</option>${vs.map(v => `<option value="${esc(v.name)}" ${S.voice === v.name ? 'selected' : ''}>${esc(v.name)} — ${esc(v.lang)}</option>`).join('')}</select></label>
     <label class="set-row">Volume <input type="range" id="setVol" min="0" max="1" step="0.05" value="${S.volume}"></label>
     <div class="muted small" id="setVoiceNow">Speaking with: ${esc(window.NARR ? NARR.voiceName() : 'none')}</div>
     <div class="btnrow"><button id="setTest">▶ Test the narrator</button><button data-close class="primary">Done</button></div>`, 'settings-modal');
-  const save_ = () => { save(); applySettings(); };
+  const save_ = () => { store.settings=S; save(); applySettings(); };
+  m.querySelector('#setMotion').onchange=e=>{
+    S.combatMotion=e.target.checked;save_();
+    if(!S.combatMotion){
+      $('#fxLayer')?.replaceChildren();
+      Object.keys(HURT).forEach(k=>delete HURT[k]);
+      $$('.token.hurt').forEach(el=>el.classList.remove('hurt'));
+    }
+  };
   m.querySelectorAll('[data-pace]').forEach(b => b.onclick = () => { S.pace = b.dataset.pace; save_(); m.querySelectorAll('[data-pace]').forEach(x => x.classList.toggle('on', x === b)); });
   m.querySelector('#setNarr').onchange = e => { S.narrator = e.target.checked; save_(); if (!S.narrator) NARR?.stop(); };
   m.querySelector('#setVoice').onchange = e => { S.voice = e.target.value; save_(); m.querySelector('#setVoiceNow').textContent = 'Speaking with: ' + NARR.voiceName(); };
@@ -440,6 +508,63 @@ function ask(title, body, buttons, cls = '') { // buttons: [{label, value, cls}]
     }
     $$('button[data-i]', m).forEach(b => b.onclick = () => { m.remove(); res(buttons[+b.dataset.i].value); });
   }));
+}
+function previewFrame({c,hero,category,index,total,heading,description,acts,back,warning,universal}){
+    const div = document.createElement('div');
+    div.className = 'cz hero-preview' + (hero ? '' : ' card-preview');
+    const nav = (key,label,arrow) => `<button class="cznav" id="cz${key}" aria-label="${label} ${hero ? 'hero' : 'card'}" ${total > 1 ? '' : 'disabled'}>${arrow}</button>`;
+    div.innerHTML = `<button id="czExit" aria-label="Close preview" title="Close preview (Esc)">×</button>${nav('Prev','Previous','‹')}<figure>
+      <img draggable="false" src="${esc(c.imgFull || c.img)}" alt="${esc(c.name)}">
+      <div class="czside">
+        <figcaption>
+          <span class="guide-meta">${esc(category)} <b aria-hidden="true">◆</b> ${index + 1} of ${total}</span>
+          <strong>${esc(heading)}</strong>
+          ${universal ? '<span class="preview-universal">Universal</span>' : ''}
+          ${c.textOnly ? '<p>Text only · not yet playable</p>' : ''}
+          <p>${esc(description)}</p>
+          ${warning?`<p class="deck-warning">⚠ ${esc(warning)}</p>`:''}
+        </figcaption>
+        <div class="czacts">${acts}<button id="czClose">${esc(back)}</button></div>
+      </div></figure>${nav('Next','Next','›')}`;
+    return div;
+}
+function catalogPreview(id){
+  const list=store.characters.filter(c=>!c.temporary&&CARD[c.classCard]);
+  let index=list.findIndex(c=>c.id===id);
+  if(index<0)return;
+  const dialog=document.createElement('dialog');
+  dialog.className='catalog-view';
+  dialog.setAttribute('aria-label','Character catalog');
+  dialog.onclose=()=>dialog.remove();
+  function draw(step=0){
+    index=(index+step+list.length)%list.length;
+    const character=list[index], seated=store.seats.includes(character.id);
+    const findAction=key=>$$('[data-'+key+']').find(b=>b.dataset[key]===character.id);
+    const action=seated?'unstage':'stage', button=findAction(action);
+    const acts=`<button class="primary" id="czSelect" ${!button||button.disabled?'disabled':''}>${seated?'Leave Table':'Join Table'}</button><button id="czEdit">Edit Character</button>`;
+    const div=previewFrame({c:CARD[character.classCard],hero:true,category:'Character Catalog',index,total:list.length,
+      heading:character.name,description:'Created by '+character.owner,acts,back:'Back to catalog',
+      warning:character.needsCardReview?'Edit to replace retired cards':button?.disabled?(isPlayable(character.style)?'Party full':'Deck unavailable'):''});
+    dialog.replaceChildren(div);
+    div.onclick=e=>{
+      const el=e.target;
+      if(el===div||el.tagName==='FIGURE'||['czExit','czClose'].includes(el.id))dialog.close();
+      else if(el.id==='czPrev'||el.id==='czNext')draw(el.id==='czNext'?1:-1);
+      else if(el.id==='czEdit'||el.id==='czSelect'){
+        dialog.close();
+        findAction(el.id==='czEdit'?'edit':action)?.click();
+      }
+    };
+    if(step)$(step>0?'#czNext':'#czPrev',div).focus({preventScroll:true});
+  }
+  dialog.onkeydown=e=>{
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      e.preventDefault();e.stopPropagation();draw(e.key==='ArrowRight'?1:-1);
+    }
+  };
+  document.body.append(dialog);
+  draw();
+  dialog.showModal();
 }
 function zoomCard(id, actions = [], full = false) { // actions: [{label, fn, disabled, why}]; full = full-size close-up (card browser)
   const c = CARD[id]; const fx = FX[id] || {};
@@ -820,6 +945,16 @@ function showLobby(flashId) {
   $$('[data-dm]').forEach(b => b.onclick = () => { store.dmMode = b.dataset.dm; save(); showLobby(); });
   $('#joinTable').onclick = () => startTable();
   wireZoom();
+  $$('.cat-tile').forEach(tile=>{
+    const img=$('.cardimg',tile);
+    if(!img)return;
+    img.tabIndex=0;
+    img.setAttribute('role','button');
+    img.setAttribute('aria-label','Preview '+$('.cat-info b',tile).textContent);
+    img.onclick=e=>{e.stopPropagation();catalogPreview(tile.dataset.char);};
+    img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();img.click();}};
+    tile.onclick=e=>{if(!e.target.closest('button'))img.click();};
+  });
   if (flashId) $(`.cat-tile[data-char="${flashId}"]`)?.scrollIntoView({ block: 'nearest' });
   if (MP.afterLobby) MP.afterLobby();
 }
@@ -1234,23 +1369,8 @@ function openCreator(edit) {
     }
     const preset=Z.kind==='hero' && window.QUICK_PLAY.heroes.find(h=>classCardOf(h.style)?.id===id);
     if(preset) acts+='<button id="czPremade">Load Premade</button>';
-    const div = document.createElement('div');
-    div.className = 'cz hero-preview' + (hero ? '' : ' card-preview');
-    const nav = (key,label,arrow) => `<button class="cznav" id="cz${key}" aria-label="${label} ${hero ? 'hero' : 'card'}" ${Z.list.length > 1 ? '' : 'disabled'}>${arrow}</button>`;
-    const warning=hero?'':deckAdvice().warning(id);
-    div.innerHTML = `<button id="czExit" aria-label="Close preview" title="Close preview (Esc)">×</button>${nav('Prev','Previous','‹')}<figure>
-      <img draggable="false" src="${esc(c.imgFull || c.img)}" alt="${esc(c.name)}">
-      <div class="czside">
-        <figcaption>
-          <span class="guide-meta">${esc(category)} <b aria-hidden="true">◆</b> ${Z.i + 1} of ${Z.list.length}</span>
-          <strong>${esc(heading)}</strong>
-          ${universalIds.has(id) ? '<span class="preview-universal">Universal</span>' : ''}
-          ${c.textOnly ? '<p>Text only · not yet playable</p>' : ''}
-          <p>${esc(description)}</p>
-          ${warning?`<p class="deck-warning">⚠ ${esc(warning)}</p>`:''}
-        </figcaption>
-        <div class="czacts">${acts}<button id="czClose">${esc(back)}</button></div>
-      </div></figure>${nav('Next','Next','›')}`;
+    const div=previewFrame({c,hero,category,index:Z.i,total:Z.list.length,heading,description,acts,back,
+      warning:hero?'':deckAdvice().warning(id),universal:universalIds.has(id)});
     m.appendChild(div);
     div.onclick = e => { if (e.target === div || e.target.tagName==='FIGURE' || e.target.id==='czExit') { Z=null; drawZoom(); } };
     $('#czClose', div).onclick = () => { Z = null; drawZoom(); };
@@ -1740,7 +1860,40 @@ function retainEffects(u,keep){
     conditionMessage(c.kind==='Prone'?u.name+' is back on their feet.':c.title+' ended for '+u.name+'.');
   }
 }
+// Keep the label outside the transformed map so zoom never scales the text.
+function wireTokenLabels(){
+  const board=$('.center'), label=document.createElement('div');
+  label.className='token-nameplate';
+  label.hidden=true;
+  board.append(label);
+  let token;
+  function hide(){token=null;label.hidden=true;}
+  function hover(e){
+    const el=e.target.closest('.token[data-tok]');
+    if(!el||e.buttons||e.pointerType==='touch')return hide();
+    if(el===token)return;
+    const unit=byId(el.dataset.tok);
+    if(!unit)return hide();
+    token=el;
+    label.textContent=unit.name;
+    const titles=[...new Set(conditions(unit).map(c=>c.title))];
+    if(titles.length){
+      const line=document.createElement('span');
+      line.textContent=titles.join(' · ');
+      label.append(line);
+    }
+    label.hidden=false;
+    const r=el.getBoundingClientRect(),b=board.getBoundingClientRect();
+    const w=label.offsetWidth,h=label.offsetHeight;
+    label.style.left=Math.max(4,Math.min(b.width-w-4,r.left-b.left+(r.width-w)/2))+'px';
+    label.style.top=Math.max(4,(r.bottom+h+8<b.bottom?r.bottom+6:r.top-h-6)-b.top)+'px';
+  }
+  board.addEventListener('pointerover',hover);
+  board.addEventListener('pointermove',hover);
+  for(const event of ['pointerdown','pointerleave','wheel','pointercancel'])board.addEventListener(event,hide);
+}
 function wireConditions(){
+  wireTokenLabels();
   const side=$('.side');
   if(!side)return;
   const detail=document.createElement('div');
@@ -1823,6 +1976,7 @@ function gainLife(u, n, src) {
   const b = u.life; u.life = Math.min(u.maxLife, u.life + n); const k = u.life - b;
   if (!src) console.warn('Adventures Inc: heal without a named source', u.name);
   if (G.lifeSeen) G.lifeSeen[u.id] = u.life;
+  if(k>0)outcome(u,'heal',k);
   if (k > 0) (G.heals = G.heals || []).push({ round: G.round, who: u.name, id: u.id, n: k, src: src || '(no source given)' });
   log(k > 0 ? `${u.name} heals ${k} (${u.life}/${u.maxLife}) — source: ${src || 'not named (bug)'}.` : `${u.name} is already at full Life (${u.life}/${u.maxLife}).`, k > 0 ? 'heal' : 'muted',
     k>0 && src===CARD['DRU-PWR-05']?.name ? {b:`${u.name} heals ${k} Life from ${src}.`} : undefined);
@@ -2038,11 +2192,12 @@ function damage(t, n, o = {}) {
   }
   if(t.side==='pc'){
     if(!o.protectionApplied)n=protectHero(t,n,o.crit,mit);
-    if(!n)return 0;
+    if(!n){damageCue(t,life0,o.crit,mit);return 0;}
   }
   t.life = Math.max(0, t.life - n);
+  damageCue(t,life0,o.crit,mit);
   if (G.lifeSeen) G.lifeSeen[t.id] = t.life;
-  flashHurt(t);
+  if(t.life<life0)flashHurt(t);
   if (t.side === 'pc') unhide(t, 'took Damage');
   if (!o.noLog) logDamageMath(t, life0, o.parts || [[o.why || 'Damage', raw]], o.adjust || 0, raw, mit, n, o.crit);
   if (t.life === 0) {
@@ -3289,7 +3444,7 @@ async function stagAction(h,n) {
     animateAttack(pet,target,'melee');
     const b=`${pet.name} attacks ${target.name} and ${hit?'hits':'misses'}.`;
     log(`${b} Die ${roll.d6} + ${pet.stats.atk} vs ${effTough(target)}.`,hit?'hit':'miss',{k:'play',b});
-    if(hit) dmgNoRoll(target,1,'Stag');
+    if(hit) dmgNoRoll(target,1,'Stag');else missPuff(target);
   } finally {
     game.busy=busy;
   }
@@ -3569,7 +3724,7 @@ async function studioPower(h,id,A,t){
     case 'D2-CLR-PWR-03':{
       const max=Math.min(2,h.life-1,t.maxLife-t.life);
       const n=max===2?await ask(label,'How much Life?',[{label:'1 Life',value:1},{label:'2 Life',value:2}]):1;
-      h.life-=n;if(G.lifeSeen)G.lifeSeen[h.id]=h.life;
+      h.life-=n;outcome(h,'damage',n);if(G.lifeSeen)G.lifeSeen[h.id]=h.life;
       await studioHeal(h,t,n,id,false);break;
     }
     case 'D2-RNG-PWR-01':await studioMove(h,4,label,t);break;
@@ -4475,6 +4630,7 @@ async function resolveAreaSave(h, id, area) {
     const dealt = ok ? Math.floor(full * (C.areaSpells.successFraction ?? 0.5)) : full;
     G.areaSaves.push({ spell: c.name, who: u.name, d, res, dc, ok, dmg: dealt, parts: rParts });
     log(`${c.name} save — ${u.name}: d6 ${d} + ${formatResParts(rParts)} = ${tot} vs DC ${dc} → ${ok ? `SAVED${full ? `: half Damage (${dealt})` : ': no effect'}` : `FAILED${full ? `: ${full} Damage` : ''}`}.`, ok ? 'miss' : 'hit');
+    if(ok&&full>0&&!dealt)outcome(u,'block');
     if (dealt > 0) damage(u, dealt, { byHero: true, fire, save: true, crit: false, parts: [[`${c.name}${ok ? ' (saved, half)' : ''}`, dealt]] });
     if (!ok && u.life > 0) for (const op of effects) await KW.run(E, { h, t: u, card: c }, op);
     renderTable(); await sleep(Math.min(250, paceMs() * 0.2));
@@ -4648,6 +4804,7 @@ async function resolveAnOpening(h, m, opt = {}) {
     await rollHeroDice();
   }
   const A = G.atk;
+  if(A&&!A.hit)missPuff(m);
   if (A && A.hit) {
     damage(m, Math.max(C.minHitDamage ?? 1, A.dmg || 0), { crit: !!A.crit, byHero: true, parts: A.dmgParts, adjust: A.adjust });
   }
@@ -4683,6 +4840,7 @@ async function glaiveAttack(h, m) {
   const r = A.d6, mt = effTough(m), ok = r + atk >= mt, rc = ok && r >= (C.combat.critOn || 6);
   log(`${h.name} strikes with the Glaive as ${m.name} enters range: ${formatAttackRoll(A)} vs ${mt} → ${rc ? 'CRITICAL HIT' : ok ? 'HIT' : 'MISS'}.`, ok ? 'hit' : 'miss');
   if (ok) { const n = C.combat.baseDamage + (rc ? C.combat.critBonusDamage || 0 : 0), parts = [['Glaive', C.combat.baseDamage]]; if (rc && C.combat.critBonusDamage) parts.push(['Critical', C.combat.critBonusDamage]); damage(m, n, { crit: rc, byHero: true, parts }); }
+  else missPuff(m);
   return { hit: ok, crit: rc };
 }
 async function resolveMoveReactions(m, prev) {
@@ -5245,6 +5403,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
   if (!opt.area) retainEffects(m,f => f.until !== 'nextAttack');
   const natCrit = d >= C.npc.critOn;
   R.hit = natCrit || tot() >= tough;
+  const rolledHit=R.hit;
   const crit = R.hit && natCrit;
   const how = opt.legendary ? `(Legendary: ${mode.name}${ranged ? `, ${dist(m, h)} sp` : ''})` : mode.area ? `(${mode.name}, area, ${dist(m, h)} sp)` : null;
   const attackEntry=log(`${m.name} ${how ? 'attacks' : mode.spell ? 'casts ' + mode.name + ' at' : 'attacks'} ${h.name}${how ? ' ' + how : mode.spell ? ` (${dist(m, h)} sp)` : ranged ? ` (${mode.name}, ranged, ${dist(m, h)} sp)` : ` (${mode.name})`}: ${formatNpcAttackDice(rollA, parts, tot())} vs Toughness ${tough} → ${crit ? 'CRITICAL HIT' : R.hit ? 'HIT' : 'MISS'}.`, R.hit ? 'hit' : 'miss');
@@ -5317,6 +5476,7 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
       else { const wt = liveHeroes().find(x => cardsOf(x).some(id => FX[id]?.worldTree) && dist(x, h) <= 3 && !x.usedFight.has('worldTree'));
         if (wt) { wt.usedFight.add('worldTree'); h.life = 1; if (G.lifeSeen) G.lifeSeen[h.id] = Math.max(G.lifeSeen[h.id] ?? 1, 1); dmg = 0; log(`World Tree Seed (${wt.name}): ${h.name} stays at 1 Life and heals 1.`, 'play'); gainLife(h, 1, `World Tree Seed (${wt.name})`); } }
     }
+    if(!dmg&&!mode.noDamage&&mode.dmg!==0)damageCue(h,life0,crit,dmgMit);
     if (dmg > 0) { const dealt = damage(h, dmg, { protectionApplied:true, crit, fire: !!mode.fire, src: m, parts: dmgParts, mitigations: dmgMit }); m.hurtTick = G.tick;
       if(dealt && m.life && await offerAllyReaction(h,'studioJudgment','Judgment','Retaliate for 1 damage?',{notSelf:true}))dmgNoRoll(m,1,'Judgment');
       if(dealt && h.life>0 && studioRound(h,'D2-ASN-EQP-03'))await studioMove(h,1,'Smoke Cloak');
@@ -5353,7 +5513,9 @@ async function resolveNpcAttack(m, h, mode, opt = {}) {
     const ht = mostHurt(helpHeroes().filter(u => u !== h && adjacent(u, h) && u.life < u.maxLife));
     if (ht) { h.usedRound.add('shieldProt'); heal(ht, 1, `Shield of Protection (${h.name}'s shield, after ${m.name}'s melee attack missed)`); }
   }
-  if (!R.hit) missPuff(h);
+  if(!R.hit){
+    if(rolledHit)outcome(h,'block',0,crit);else missPuff(h);
+  }
   narrate('attack', { a: m, t: h, hit: R.hit, dmg: Math.max(0, life0 - h.life), crit, w: mode.name, ranged });
   releaseHold();
   renderTable();
@@ -6087,10 +6249,11 @@ function actionDock() {
   if (h.control === 'npc') return '';
   if (!G.atk && h.attacks.length) G.atk = newAttack(h);
   const A = G.atk; const t = A && byId(A.target);
+  const mvWhy = moveBlockReason(h);
   let atkHtml = '';
-  if (!A) atkHtml = h.dashed ? `<p class="dashnote">🏃‍♂️ <b>Dashing:</b> you gave up your attack to move up to ${C.dash.multiplier} × Speed. No attack, spell or attack power-up this turn; other power-ups are fine. Drag your token, then end your turn.</p>`
-    : `<p class="muted">${h.attackedThisTurn ? 'No attacks left this turn.' : 'No attack available.'} Move or play power-ups, then end your turn.</p>`;
-  else if (A.d6 == null && !isArmed(h, A)) atkHtml = `<p class="selhint" id="selHint">⚔ Select a weapon (Equipment) or a Spell in your tray, then press <b>Attack</b>.${UI.sel[h.id] ? ` Selected: <b>${esc(selName(UI.sel[h.id]))}</b>.` : ''}</p>`;
+  if (!A) atkHtml = h.dashed ? '<p class="turn-alert"><strong>Dashing</strong>Only non-attack power-ups are available.</p>'
+    : `<p class="turn-alert"><strong>${h.attackedThisTurn ? 'No attacks left' : 'No attack available'}</strong>${[!mvWhy&&moveBudget(h)>0?'Move':'',h.hand.some(id=>playOptions(h,id).some(o=>!o.disabled))?'Play a power-up':'','End turn'].filter(Boolean).join(' · ')}</p>`;
+  else if (A.d6 == null && !isArmed(h, A)) atkHtml = `<p class="selhint" id="selHint">Choose a weapon${h.spells.length?' or spell':''}, then press <b>Attack</b>.${UI.sel[h.id] ? ` Selected: <b>${esc(selName(UI.sel[h.id]))}</b>.` : ''}</p>`;
   else if (A.d6 == null) {
     A.kind = attackKind(A.tok, A.weapon); pickBestTarget(h, A);
     const parts = attackParts(h, A); const tt = A.target && byId(A.target);
@@ -6098,9 +6261,9 @@ function actionDock() {
     atkHtml = `<div class="atk-tag">${esc(A.tok.label)}${A.tok.kind === 'special' ? ` <span class="muted small">(${h.attacks.filter(x => x.group === A.tok.group).length} left)</span>` : ''}${ACT_ON() && h.level > 1 ? ` <span class="atkleft" id="atkLeft" title="Actions this turn (Level ${h.level} ${h.type})">· this turn you can still make: ${esc(actText(h))}</span>` : ''} · ${A.kind} · range ${attackRange(h, A)}</div>
       <div class="aim"><div><label>Target</label><select id="atkTarget">${liveMonsters().map(mm => { const w = targetCheck(h, A, mm); return `<option value="${mm.id}" ${mm.id === A.target ? 'selected' : ''} ${w && enforce() ? 'disabled' : ''}>${esc(mm.name)} — Tough ${effTough(mm)}, ${dist(h, mm)} sp${offGuard(mm, h) ? ', Off Guard' : ''}${w ? ' ✗' : ''}</option>`; }).join('')}</select></div>
       <div><label>Weapon</label><select id="atkWeapon">${weaponChoices(h, A.tok).map(o => `<option value="${o.v}" ${o.v === A.weapon ? 'selected' : ''} ${o.disabled ? 'disabled' : ''}>${esc(o.label)}</option>`).join('')}</select></div>
-      <button id="rollAtk" class="primary big" ${why && enforce() ? 'disabled' : ''}>🎲 ${tt && advantageReason(A.kind, tt) ? `Roll 2d6 Advantage (${esc(advantageReason(A.kind, tt))}), keep higher` : 'Roll 1d6'} + ${parts.reduce((s, p) => s + p[1], 0)}</button></div>
+      <button id="rollAtk" class="primary big" ${why && enforce() ? 'disabled' : ''}>${tt && advantageReason(A.kind, tt) ? `Roll 2d6 Advantage (${esc(advantageReason(A.kind, tt))}), keep higher` : 'Roll 1d6'} + ${parts.reduce((s, p) => s + p[1], 0)}</button></div>
       <div class="muted small">${parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : ''}${p[1]}`).join(' · ')} — need ${tt ? effTough(tt) : '?'}+${tt ? `; Critical on ${critMin(h, A, tt)}+` : ''}.${isHidden(h) ? ' <b>You are Hidden.</b>' : ''}
-      ${why ? `<span class="warn">⚠ ${esc(why)}${enforce() ? ' Move closer (green hexes) or pick another target.' : ' (Free move is on: rules not enforced.)'}</span>` : ''}</div>`;
+      ${why ? `<span class="warn">${esc(why)}${enforce() ? ' Choose another target.' : ' (Free move is on: rules not enforced.)'}</span>` : ''}</div>`;
   } else if (G.dmMode==='auto' && G.busy) {
     atkHtml='<p>Resolving the attack…</p>';
   } else {
@@ -6113,23 +6276,22 @@ function actionDock() {
   }
   let acts = activations(h, 'turn').map(id => `<button data-act="${id}" ${A && A.d6 != null ? 'disabled' : ''}>${esc(FX[id].activate.label)} (${esc(CARD[id].name)})</button>`).join('');
   if (hasSilverFlute(h) && !activations(h, 'turn').includes(FLUTE_ID)) acts += fluteActHtml(h, A && A.d6 != null);
-  if (h.attacks.some(t => t.kind === 'wolf') && (!A || A.tok.kind !== 'wolf')) acts += `<button type="button" id="wolfAtkBtn" ${(A && A.d6 != null) ? 'disabled' : ''} title="Wolf makes its own melee attack (1d6+1, 1 Damage) even if you attack">🐺 Wolf Attack</button>`;
-  if (h.style === 'Paladin' && h.lohLeft > 0) acts += `<button id="loh" ${(A && A.d6 != null) ? 'disabled' : ''} title="Free: you or an adjacent hero heals 2">🙏 Lay on Hands (${h.lohLeft})</button>`;
+  if (h.attacks.some(t => t.kind === 'wolf') && (!A || A.tok.kind !== 'wolf')) acts += `<button type="button" id="wolfAtkBtn" ${(A && A.d6 != null) ? 'disabled' : ''} title="Wolf makes its own melee attack (1d6+1, 1 Damage) even if you attack">Wolf Attack</button>`;
+  if (h.style === 'Paladin' && h.lohLeft > 0) acts += `<button id="loh" ${(A && A.d6 != null) ? 'disabled' : ''} title="Free: you or an adjacent hero heals 2">Lay on Hands (${h.lohLeft})</button>`;
   if (h.fx.some(f => f.bear)) acts += '<button id="endBear" title="Free: end Bear form">End Bear form</button>';
   const smites = A && A.d6 != null ? smiteOptions(h, A) : [];
-  const spellBar = h.spells.length && (AUTOARM() || !CMD.on) ? `<div class="spellbar"><span class="lbl">✨ Spells${h.extraCasts ? ` (+${h.extraCasts} extra cast)` : ''}:</span>${h.spells.map(id => { const why = canCast(h, id); const sp = FX[id]?.spell;
+  const spellBar = h.spells.length && (AUTOARM() || !CMD.on) ? `<div class="spellbar"><span class="lbl">Spells${h.extraCasts ? ` (+${h.extraCasts} extra cast)` : ''}:</span>${h.spells.map(id => { const why = canCast(h, id); const sp = FX[id]?.spell;
       const passive = ['reaction', 'smite', 'strike'].includes(sp?.kind);
       return `<button class="small spellbtn ${h.spellDown.has(id) ? 'down' : ''} ${passive ? 'passive' : ''}" data-cast="${id}" ${why ? 'disabled' : ''} title="${esc(CARD[id].text)}${why ? ' — ' + esc(why) : ''}">${h.spellDown.has(id) ? '⤓ ' : ''}${esc(CARD[id].name)}${h.spellDown.has(id) ? `<span class="flip-cd">${esc(flipCountdownText(h, id))}</span>` : `<span class="flip-badge">Flip ${spellFlipValue(id)}</span>`}</button>`; }).join('')}
 </div>` : '';
-  const mvWhy = moveBlockReason(h);
-  const moveInfo = `<div class="moveinfo ${mvWhy ? 'blocked' : ''}" id="moveInfo">${mvWhy ? `🚫 <b>Can't move:</b> ${esc(mvWhy)}` : `🏃 <b>Move:</b> ${moveBudget(h)} space${moveBudget(h) === 1 ? '' : 's'} left — drag your token (green hexes).`}</div>`;
+  const moveInfo = `<div class="moveinfo ${mvWhy ? 'blocked' : ''}" id="moveInfo">${mvWhy ? `<b>Can't move:</b> ${esc(mvWhy)}` : `<b>Move:</b> ${moveBudget(h)} space${moveBudget(h) === 1 ? '' : 's'}`}</div>`;
   const dWhy = dashBlock(h);
-  const dashBtn = C.dash?.enabled && !h.dashed ? `<button id="dash" ${dWhy ? `disabled title="${esc(dWhy)}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>🏃‍♂️ Double move (Dash)</button>` : '';
+  const dashBtn = C.dash?.enabled && !h.dashed ? `<button id="dash" ${dWhy ? `disabled title="${esc(dWhy)}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>Double move (Dash)</button>` : '';
   return `<div class="dock-hero">
-    <div class="dock-left"><h3 ${CMD.on && !liveComps().some(c => c.ownerId === h.id) ? 'hidden' : ''}>${esc(h.name)}'s turn <span class="muted small">(${esc(h.owner)}) · Move ${moveBudget(h)} left · Attacks ${h.attacks.length} · Plays ${h.playsUsed}/${h.picks.play}${liveComps().filter(c => c.ownerId === h.id).map(c => ` · ${c.icon} ${c.moveLeft} move`).join('')}</span></h3>
+    <div class="dock-left"><h3 ${CMD.on && !liveComps().some(c => c.ownerId === h.id) ? 'hidden' : ''}>${esc(h.name)}'s turn <span class="muted small">(${esc(h.owner)}) · Move ${moveBudget(h)} left · Attacks ${h.attacks.length} · Plays ${h.playsUsed}/${h.picks.play}${liveComps().filter(c => c.ownerId === h.id).map(c => ` · ${esc(c.name)} ${c.moveLeft} move`).join('')}</span></h3>
       <div class="btnrow toprow">${moveInfo}${CMD.on ? '' : dashBtn}${acts}${CMD.on ? '' : `<button id="endTurn" ${A && A.d6 != null ? 'disabled title="Finish the current attack first"' : ''}>End turn ➜</button>`}</div>
       ${dashBtn && dWhy && !h.attackedThisTurn && !h.castThisTurn ? `<div class="muted small" id="dashWhy">Dash unavailable: ${esc(dWhy)}</div>` : ''}${atkHtml}${spellBar}</div>
-    ${CMD.on ? '' : `<div class="dock-hand"><div class="lbl">Power-up hand (${h.hand.length}/${h.picks.slots}) · Deck ${h.deck.length} · Discard ${h.discard.length} <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Scroll through your power-ups and spells as larger cards; click one for a full-size close-up">🔍 Browse cards</button></div>
+    ${CMD.on ? '' : `<div class="dock-hand"><div class="lbl">Power-up hand (${h.hand.length}/${h.picks.slots}) · Deck ${h.deck.length} · Discard ${h.discard.length} <button id="browseCards" class="small" ${h.hand.length + h.spells.length ? '' : 'disabled'} title="Scroll through your power-ups and spells as larger cards; click one for a full-size close-up">Browse cards</button></div>
       <div class="hand">${h.hand.map(id => `<img class="cardimg hand-card ${playOptions(h, id).some(o => !o.disabled) ? 'playable' : ''}" src="${faceOf(id, h)}" data-hand="${h.id}|${id}" data-card="${id}" title="${esc(CARD[id].name)}: ${esc(CARD[id].text)}">`).join('') || '<span class="muted">No power-ups in hand.</span>'}</div></div>`}
   </div>`;
 }
@@ -6146,7 +6308,7 @@ function isArmed(h, A) { return AUTOARM() || !CMD.on || UI.armed[h.id] === turnK
 const ownTurn = h => !!h && current() === h && h.control !== 'npc' && G.phase === 'battle' && !G.over;
 const selectableSpell = (h, id) => !['reaction', 'smite', 'strike'].includes(FX[id]?.spell?.kind);
 function attackState(h) {
-  const s = UI.sel[h.id], label = s ? (s.kind === 'spell' ? `✨ Cast ${CARD[s.id].name}` : `⚔ Attack · ${selName(s)}`) : '⚔ Attack';
+  const s = UI.sel[h.id], label = s ? (s.kind === 'spell' ? `Cast ${CARD[s.id].name}` : `Attack · ${selName(s)}`) : 'Attack';
   if (!ownTurn(h)) return { off: true, label, why: 'Not your turn.' };
   if (G.atk && G.atk.d6 != null) return { off: true, label, why: 'Finish the current attack first.' };
   if (!s) return { off: true, label, why: 'Select a weapon (Equipment) or a Spell in your tray first.' };
@@ -6260,7 +6422,7 @@ function cmdPanel(h) {
   const st = attackState(h), own = ownTurn(h), A = G.atk, dWhy = dashBlock(h);
   return `<div class="sheet-actions">
     <div class="cmd-btns"><button id="attackBtn" class="primary ${st.off ? '' : 'ready'}" ${st.off ? 'disabled' : ''} title="${esc(st.why || 'Roll with the selected card')}">${esc(st.label)}</button>
-    ${C.dash?.enabled && !h.dashed ? `<button id="dash" ${!own || dWhy ? `disabled title="${esc(dWhy || 'Not your turn.')}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>🏃‍♂️ Dash</button>` : h.dashed ? '<span class="muted small">🏃‍♂️ Dashing</span>' : ''}
+    ${C.dash?.enabled && !h.dashed ? `<button id="dash" ${!own || dWhy ? `disabled title="${esc(dWhy || 'Not your turn.')}"` : `title="Give up your attack this turn to move up to ${C.dash.multiplier} × Speed (${effSpeed(h) * C.dash.multiplier}). After a Dash: no attack, spell or attack power-up."`}>Dash</button>` : h.dashed ? '<span class="muted small">Dashing</span>' : ''}
     <button id="endTurn" ${!own || (A && A.d6 != null) ? `disabled title="${!own ? 'Not your turn.' : 'Finish the current attack first'}"` : ''}>${compOf(h,'stag') && own ? 'End turn · Stag next' : 'End turn'} ➜</button></div>
   </div>`;
 }
@@ -6564,7 +6726,7 @@ function animateDraws(owner) {
   for (const hero of G.heroes) seenDraws.set(hero.id,hero.drawCount||0);
   if (previous==null || G.over) return;
   const n=(owner.drawCount||0)-previous;
-  if (n<=0 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (n<=0 || !combatMotion()) return;
   const deck=$('.tray .pdeck')?.getBoundingClientRect();
   if (!deck) return;
   $$('.tray .hand-card').slice(-n).forEach((card,i)=>{
@@ -6572,7 +6734,7 @@ function animateDraws(owner) {
     card.animate([
       {transform:`translate(${deck.left-box.left}px,${deck.top-box.top}px) scale(.92) rotate(-6deg)`,opacity:.3},
       {transform:'none',opacity:1}
-    ],{duration:380,delay:i*80,fill:'backwards',easing:'ease-out'});
+    ],{duration:220,delay:i*45,fill:'backwards',easing:'ease-out'});
   });
 }
 function renderTable() {
@@ -6595,11 +6757,11 @@ function renderTable() {
   const actions = stag ? stagPanel(stag) : trayH ? cmdPanel(trayH) : '';
 
   const cu = G.phase === 'battle' && !G.over ? current() : null;
-  const whose = !cu ? '' : stag ? `<span class="whose me" id="whose">Stag · ${stag.stag==='move'?'Move':'Attack'}</span>` : cu.side === 'npc' ? `<span class="whose dm" id="whose">🐉 ${esc(cu.name)} · ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span>`
-    : cu.control === 'npc' ? `<span class="whose npc" id="whose">🤖 ${esc(cu.name)} (NPC hero) is acting</span>` : `<span class="whose me" id="whose">🎮 ${esc(cu.name)}'s turn — your move</span>`;
+  const whose = !cu ? '' : stag ? `<span class="whose me" id="whose">Stag · ${stag.stag==='move'?'Move':'Attack'}</span>` : cu.side === 'npc' ? `<span class="whose dm" id="whose">${esc(cu.name)} · ${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span>`
+    : cu.control === 'npc' ? `<span class="whose npc" id="whose">${esc(cu.name)} (NPC hero) is acting</span>` : `<span class="whose me" id="whose">${esc(cu.name)}'s turn — your move</span>`;
   app.innerHTML = `<header class="topbar"><b>Adventures Inc</b><span class="round">${G.phase === 'battle' ? 'Round ' + G.round : 'Setup'}</span>${!MP.remote && G.phase==='battle' && !G.over ? '<span class="battle-controls"><button id="pauseBattle" title="Pause battle (Esc)">Pause</button><button id="stopBattle" title="Stop all current and queued actions. Keep the board open for review." class="danger">Stop</button></span>' : ''}${whose}${viewSelHtml(v)}<span class="tb-gap"></span>
     <button id="undo" class="small" ${!UNDO.stack.length || (G.busy && !PICK.react?.stag) || G.aiTurn || G.phase !== 'battle' ? 'disabled' : ''} title="Undo the last action (Ctrl+Z / Cmd+Z). ${UNDO.stack.length ? 'Last: ' + esc(UNDO.stack[UNDO.stack.length - 1].label) : 'Nothing to undo yet'}">↶ Undo${UNDO.stack.length ? ` (${UNDO.stack.length})` : ''}</button>
-    <button id="settingsBtn" class="small" title="Table settings: action speed, narrator, voice, volume">Settings</button>
+    <button id="settingsBtn" class="small" title="Table settings: action speed, combat animations, narrator, voice, volume">Settings</button>
     <button id="freeMove" class="small ${G.freeMove ? 'on-warn' : ''}" title="Override: drag any token anywhere and ignore range limits">${G.freeMove ? '🔓 Free move ON' : 'Rules: move & range'}</button>
     <div class="toggle small" id="dmToggle"><button data-dm="auto" class="${G.dmMode === 'auto' ? 'on' : ''}">Auto DM</button><button data-dm="human" class="${G.dmMode === 'human' ? 'on' : ''}">Human DM</button></div>
     <button id="leave">Leave Encounter</button></header>
@@ -6613,7 +6775,7 @@ function renderTable() {
         <div class="sheet-scroll" ${stag && hv ? 'inert' : ''}>
         ${hv ? heroSheet(hv, true) : ''}
         <div class="turn-info">${!hv && stag ? actions : pickBar()}
-      <section class="dock parchment" ${stag ? 'inert' : ''}>${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>${!hv && !stag ? actions : ''}</div>
+      <section class="dock ${cu?.side==='pc'&&!stag&&(!hv||cu===hv)?'hero-turn':'parchment'}" ${stag ? 'inert' : ''}>${hv && current() && current() !== hv && G.phase === 'battle' && !G.over ? publicDock(hv) : actionDock()}</section>${!hv && !stag ? actions : ''}</div>
       <div class="details" ${stag ? 'inert' : ''}>
       ${hv ? ''
       : `<aside class="heroes" id="heroList"><div class="hl-head muted small">Adventure Party · ${G.heroes.length}</div>${G.heroes.map(h => heroPanel(h)).join('')}</aside>`}
@@ -6890,7 +7052,7 @@ endBearForm = mpWrap('endBearForm', endBearForm); renameHero = mpWrap('renameHer
   const mp_ = missPuff; missPuff = u => { fx('miss', [u?.id]); return mp_(u); };
   const pw = playWalk; playWalk = m => { const pts = WALK[m.id]; if (pts && pts.length > 1) fx('walk', [m.id, pts]); return pw(m); }; }
 { const pu = pushUndo; pushUndo = (label, force) => { if (MP.remote) { MP.lastLabel = typeof label === 'string' ? label : ''; return false; } const ok = pu(label, force); if (ok && G) G.seq = (G.seq || 0) + 1; return ok; }; }
-window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, groupedNames, heroStats, paused:()=>!!pausedBattle, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { autoFreeCards, heroSave, resolveNpcAttack, pullToward, expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
+window.__AI = { t114: { flankDmg: (h, t) => flanking(h, t), looseIt: u => looseIt(u), afterAttack114: (...a) => afterAttack114(...a), monsterAttack: (...a) => monsterAttack(...a), oppositeHex, flanking, grabbable, backstabbable, releaseGrabs, pushUnit, afterMove, effTough, effSpeed, flatSpeed, isProne, applyProne, makeHero, weaponChoices, attackParts: (...a) => attackParts(...a) }, mp: { MP, groupedNames, heroStats, paused:()=>!!pausedBattle, roll: n => roll(n), encodeState, decodeState, snapshotGame, restoreGame, DICE, MP_ACTIONS, getG: () => G, setG: g => { G = g; }, showLobby: f => showLobby(f), startTable: () => startTable(), startBattle: () => startBattle(), renderTable: () => renderTable(), toast: m => toast(m), ask: (...a) => ask(...a), pushUndo: (l, f) => pushUndo(l, f), UNDO, UI, VIEW, PICK, current: () => G && current(), byId: id => byId(id), autoHeroTurn: h => autoHeroTurn(h), endTurn: () => MP_ACTIONS.endTurn(), esc, modal, save: () => save(), isPlayable: s => isPlayable(s), CARD, userTurn: () => userTurn(), askAs: (w, f) => askAs(w, f), autoMonsterTurn: m => autoMonsterTurn(m), openNpcCategory: id => openNpcCategory(id), endPick: (k, v) => endPick(k, v), ANIM, WALK, HURT, showOutcome, animateAttack: (a, t, k) => animateAttack(a, t, k), flashHurt: u => flashHurt(u), missPuff: u => missPuff(u), playWalk: m => playWalk(m), autoArea: (h, id) => autoArea(h, id), lobbyBg: () => lobbyBg(), showDmSetup: () => showDmSetup(), partyInfo: () => partyInfo(), store: () => store, pickHex: (k, d) => pickHex(k, d), buildEncounter: (n, l) => buildEncounter(n, l), chooseArea: (h, id) => chooseArea(h, id) }, setGrid: m => setGrid(m), puTiming, migrateV112: () => migrateV112(), V112_MIGRATED: () => V112_MIGRATED, buildFromChar: ch => buildFromChar(ch), lobbyBg: () => lobbyBg(), activeCards: h => [...activeCards(h)], levelBase, t: { autoFreeCards, heroSave, resolveNpcAttack, pullToward, expireEndOfTurn, occupied, fits, footprint, reachable, areaCreatures, inMap, logLine: (m, c) => log(m, c), gridInfo: () => ({ rad: GR.hexRadius, cols: GMAX.c, rows: GMAX.r, k: GK }), attackState, isArmed, askAs, ask, withView, clickMove, laHumanChoice, playOptions, dashBlocksCard, castSpell, canCast, asHero, smiteOptions, castSmite, layOnHands, attackParts, attackRange, targetCheck, newAttack, critMin, effSpeed, effTough, legalMonsterTargets, hide, poison, offGuard, isHidden, engaged, weaponChoices, KW, E, monsterCanAttack, canBlink, blinkTo, blinkHexes, monsterAttack, npcTurnStart, rangedSpot, pickTarget, npcRanged,
     heroReach, aiStepAway, npcAttackOptions, parseNpcAbility, areaTargets, modeReady, legendaryWindow, laPlan, laAvailable, laPoolSize, doLegendary, tacticPlan, npcDash, autoMove, attackableNow, canReachToAttack,
     damage: (t, n, o) => damage(t, n, o), mitigateHit: (t, n, o, apply) => mitigateHit(t, n, o, apply), evalAttack: () => evalAttack(), gainLife: (u, n, src) => gainLife(u, n, src), heal: (u, n, src) => heal(u, n, src), healBy: (s0, t, n, w) => healBy(s0, t, n, w), isDownHero, downHit, heroDies, checkEnd: () => checkEnd(),
     nextTurn: () => nextTurn(), isBarbarian, isRaging, ragingCond, isWall, inMap, reachable, tryMove, edgeBlocked, startRage, ensureBattleRage, formatDmgMath, formatAtkMathNote, formatAttackRoll, rollAttackDice, advantageReason, isOwnedByMe, isProne, applyProne, flatSpeed, dashBlock, doDash, afterMove: u => afterMove(u), offerReaction, resolveAnOpening, offerAnOpeningReactions, reactionApplies, heroMeleeRange, anOpeningInRange, canUseReaction, spendReaction, resetReaction, reactionBoxHtml, fluteWhy, fluteCells, fluteOnCooldown, hasSilverFlute, useSilverFlute, hexDist, hexDist0, countercharmAtkPenalty, countercharmResBonus, countercharmHolders, spellSaveResParts, resolveSpellSave, formatResParts, clickFluteHex: (c, r) => { if (!PICK.react) return { ok: false, reason: 'not picking' }; const p = PICK.react.cells.find(x => x.c === c && x.r === r); if (!p) return { ok: false, reason: 'beyond range or illegal' }; endPick('react', p); return { ok: true, dest: p }; }, cancelFlute: () => { if (!PICK.react) return false; endPick('react', null); return true; }, reactionCardIds, resolveMoveReactions, glaiveAttack, isUnshakable, isThrownWeapon, discardPowerUp, refillPU: h => refillPU(h), highlightRange: u => highlightRange(u), spellRangeOf: (h, id) => spellRangeOf(h, id), endTurn: () => endTurn(), heroTurnStart: u => heroTurnStart(u), npcMenace: u => npcMenace(u), useFogCloud, checkBloodied, evalAttack: () => evalAttack(), placeStart, autoHeroTurn: h => autoHeroTurn(h), syncLife: () => syncLife(), auditLife: () => auditLife(), makeMonster, walkStepMs: () => walkStepMs(), actText: h => actText(h), levelBase, atkSummary, actLeft: (h, e) => actLeft(h, e), wLeft: (h, e) => wLeft(h, e), spellSlotOK: (h, l) => spellSlotOK(h, l), syncNormals: h => syncNormals(h), useOneAction: h => useOneAction(h), reactMove: (h, n, t, l) => reactMove(h, n, t, l), reactCells, endPick, PICK, isAreaSave, areaShape, areaCellsAt, areaCreatures, chainNext: (h, sh, ids) => chainNext(h, sh, ids), autoChain: (h, sh) => autoChain(h, sh), isOnce, spellRng: (h, r) => spellRng(h, r), autoArea: (h, id) => autoArea(h, id), resolveAreaSave: (h, id, a) => resolveAreaSave(h, id, a), castSpell: (h, id, o) => castSpell(h, id, o), canCast: (h, id) => canCast(h, id), pullToward: (s, t, n, o) => pullToward(s, t, n, o), pullPathToward: (s, t, n) => pullPathToward(s, t, n), hexesWithin: (c, r) => hexesWithin(c, r), terrainAt: p => terrainAt(p), pickEntangle: (h, id, o) => pickEntangle(h, id, o), resolveEntangle: (h, id, a, o) => resolveEntangle(h, id, a, o), entangleCheck: (c, t, o) => entangleCheck(c, t, o), entangleRecheck: (u, o) => entangleRecheck(u, o), entangleTargets, entangleStick, entangleRelease, maybeEntangleEnter, spellFlipValue, flipCountdown, flipCountdownText, tickSpellFlips, resetSpellsForBattle, flipDown, flipAllUp, flipOneUp, spellFlipOf: (h, id) => (h.spellFlip || {})[id], startBattle: () => startBattle(), aiPickSpell: h => aiPickSpell(h), monsterMoved: (m, p) => monsterMoved(m, p), playWalk: m => playWalk(m), WALK, isFlying, isInvisible, isConcealed, canSee, unconceal, spellDmgBonus, spellDmgParts, dazeApply, dazeRecheck, dazeRelease, applyDazeSkip, offerCuttingWords, offerManaCharm, useActivation, activations, flipOneUp, consumeFocusSpell, offerLifeward, flushAfterDamage, damage: (tt, nn, oo) => damage(tt, nn, oo) },

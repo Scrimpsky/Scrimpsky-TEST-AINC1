@@ -6,7 +6,10 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[1]
 app = (root/'js/app.js').read_text()
 fixture = """
+const originalOutcome=showOutcome;
+showOutcome=(u,...args)=>{window.cues.push(args);return originalOutcome(u,...args);};
 window.setupHit=(side, card, dm='auto')=>{
+  window.cues=[];
   window.__TEST_PACE='test';
   store.current='Test';
   store.settings.narrator=false;
@@ -46,6 +49,7 @@ with sync_playwright() as pw:
         t.wait_for_selector('.ask')
         t.wait_for_timeout(400)
         assert t.evaluate('hp()[0]')==before
+        assert not t.evaluate('cues')
         if choice=='Stop':
             t.click('.ask .danger')
             t.click('#resumeBattle')
@@ -60,6 +64,9 @@ with sync_playwright() as pw:
         health,_,used,_=t.evaluate('hp()')
         assert health==before-{'Play Brace':1,'No':2,'Play Arcane Shield':0}[choice]
         assert used==(choice!='No')
+        cues=t.evaluate('cues')
+        assert len(cues)==1 and cues[0][:2]==['block' if choice=='Play Arcane Shield' else 'damage',before-health],cues
+        if choice=='Play Brace':assert cues[0][3]==1,cues
         if choice=='Play Arcane Shield':
             assert 'avoids' in t.locator('.log').inner_text()
         print('PASS enemy hit',choice)

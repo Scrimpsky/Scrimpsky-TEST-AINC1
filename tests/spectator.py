@@ -7,9 +7,9 @@ net="""
 window.connectTest=remote=>{
   me={nick:remote?'Guest':'Host'};
   roster={chars:[],staged:[],members:[{role:'dm',nick:'Host',online:true},{role:'player',nick:'Guest',online:true}]};
-  ws={readyState:1,send:raw=>{const msg=JSON.parse(raw);if(msg.t==='state')window.sent=msg.per.Guest}};
+  ws={readyState:1,send:raw=>{const msg=JSON.parse(raw);if(msg.t==='state')window.sent=msg.per.Guest; if(msg.t==='fx'&&msg.fx[0]==='outcome')window.lastCue=msg.fx}};
   Object.assign(MP,{active:true,role:remote?'player':'dm',remote});
-  window.receiveTest=applyState;
+  window.receiveTest=applyState;window.receiveCue=playFx;
 };
 """
 app="""
@@ -90,6 +90,11 @@ with sync_playwright() as pw:
     host.wait_for_function('window.resolved')
     assert host.evaluate('statusOfAI()')==[original[0]+1,1,1]
     print('PASS selection precedes healing and discard, private hand masked, player deck undisturbed')
+    cue=host.evaluate('lastCue')
+    assert cue[:1]==['outcome'] and cue[1][:3]==['h0','heal',1],cue
+    guest.evaluate('receiveCue',cue)
+    assert guest.inner_text('.fx-heal')=='+1'
+    print('PASS shared healing feedback')
     host.evaluate('refill()')
     host.wait_for_function('sent.state.heroes[1].drawCount===1')
     guest.evaluate('receiveTest',host.evaluate('sent'))

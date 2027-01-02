@@ -370,7 +370,7 @@ MP.send = (name, args) => {
 let lastSnapMp = null, lastTurnKey = null;
 function applyState(snap) {
   if (!snap) { pending=null; window.NARR?.stop(); if (G()) { M().setG(null); M().showLobby(); } return; }
-  if (holdState && holdState(snap)) return;   // M3: let the walk / attack animation finish first
+  if (holdState && holdState(snap)) return;   // M3: finish movement before replacing the map
   $('#heroOffer')?.remove();
   const wasTable = !!G();
   try { M().restoreGame(snap); } catch (e) { M().toast(e.message); return; }
@@ -532,10 +532,15 @@ showPick = m => {
 MP.fx = (k, a) => { if (MP.active && MP.role === 'dm') sendRaw({ t: 'fx', fx: [k, a] }); };
 if (window.NARR && NARR.say) { const say0 = NARR.say; MP.say0 = say0;
   NARR.say = (key, vars, extra) => { if (MP.active && MP.role === 'dm') sendRaw({ t: 'fx', fx: ['say', [key, vars || {}, extra || {}]] }); return say0(key, vars, extra); }; }
-let hold = 0, holdUntil = 0, pending; const HOLD_MAX = 2500;
-holdState = snap => { if (hold > 0 || Date.now() < holdUntil) { pending = { snap }; setTimeout(flush, Math.min(HOLD_MAX, Math.max(30, holdUntil - Date.now()))); return true; } return false; };
-const flush = () => { if (!pending || hold > 0 || Date.now() < holdUntil) { if (pending) setTimeout(flush, 60); return; } const p = pending; pending = null; applyState(p.snap); };
-const holdFor = ms => { holdUntil = Math.max(holdUntil, Date.now() + Math.min(HOLD_MAX, ms || 0)); };
+// Only movement needs to preserve the previous map until it finishes.
+let hold = 0, pending;
+holdState = snap => { if (!hold) return false; pending={snap}; return true; };
+const flush = () => {
+  if (!pending || hold) return;
+  const p=pending;
+  pending=null;
+  applyState(p.snap);
+};
 MP.fxSeen = { n: 0, kinds: {} };
 playFx = async ([k, a]) => {
   MP.fxSeen.n++; MP.fxSeen.kinds[k] = (MP.fxSeen.kinds[k] || 0) + 1;
@@ -543,12 +548,13 @@ playFx = async ([k, a]) => {
   if (!G()) return;
   const u = id => M().byId(id);
   try {
-    if (k === 'atk') { const ms = M().animateAttack(u(a[0]), u(a[1]), a[2]); holdFor((ms || 0) + 120); }
+    if (k === 'atk') M().animateAttack(u(a[0]), u(a[1]), a[2]);
+    else if(k==='outcome')M().showOutcome(u(a[0]),...a.slice(1));
     else if (k === 'hurt' && u(a[0])) M().flashHurt(u(a[0]));
-    else if (k === 'miss' && u(a[0])) { M().missPuff(u(a[0])); holdFor(700); }
+    else if (k === 'miss' && u(a[0])) M().missPuff(u(a[0]));
     else if (k === 'walk') { const m = u(a[0]), pts = a[1]; if (!m || !pts || pts.length < 2) return;
       const end = pts[pts.length - 1]; m.c = end.c; m.r = end.r; M().WALK[m.id] = pts;
-      hold++; try { await M().playWalk(m); } finally { hold--; } }
+      hold++; try { await M().playWalk(m); } finally { hold--; flush(); } }
   } catch (e) { console.warn('fx', k, e); }
 };
 
