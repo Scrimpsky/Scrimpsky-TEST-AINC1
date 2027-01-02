@@ -291,7 +291,11 @@ function openSettings(refresh) {
 const uid = () => Math.random().toString(36).slice(2, 10);
 // v1.10.1: cache-busting for card images (CONFIG.assetVersion), so re-rendered art reloads
 const copiesMax = lvl => (C.powerupCopies && C.powerupCopies[lvl]) || 1;   // v1.11: max copies of one power-up card per level
-const IMGV = p => typeof p === 'string' && p.startsWith('img/') && !p.includes('?') ? `${p}?v=${window.CONFIG.assetVersion || '0'}` : p;
+const IMGV = p => {
+  if(typeof p!=='string'||!p.startsWith('img/')||p.includes('?'))return p;
+  const version=p.startsWith('img/maps/')?'atlas1':window.CONFIG.assetVersion||'0';
+  return p+'?v='+version;
+};
 for (const c of [...Object.values(window.DECKS).flat(), ...(window.NPC_CARDS || []), ...(window.MONSTERS_L1 || [])]) for (const k of ['img', 'imgFull', 'full']) if (c && c[k]) c[k] = IMGV(c[k]);
 // Apply the same face before constructing CARD, the NPC index, or any UI.
 // The rendered asset is keyed independently of a card's display name.
@@ -1594,7 +1598,7 @@ function openCreator(edit) {
 // =====================================================================
 // HEX GRID (matches maps/hexgrid.py: pointy-top, radius 40px on 1920x1080, odd rows shifted right)
 // =====================================================================
-// v1.11: the grid is per map (C.mapGrids[id].hexRadius; default C.grid.hexRadius = 40 = the grid printed on the art).
+// v1.11: the grid is per map (C.mapGrids[id].hexRadius; default C.grid.hexRadius = 40, drawn by battleGrid).
 // Start hexes / avoid lists / monster areas are authored on the base 40px grid and are converted by pixel position.
 let WALLS = new Set();
 let WALLEDGES = new Set();   // v1.19: invisible per-map wall hexes (map.walls = [[c,r],...], authored on the base grid): nothing may stand on or walk through them
@@ -2501,7 +2505,7 @@ function placeLine(list, col, rows) {
     u.c = c; u.r = r;
   });
 }
-// v1.8: each map has hand-checked start hexes (tools/build_maps.py: no dark rock / deep water); false = use the old lines
+// Default deployment uses per-map floor areas. Larger groups fall back to lines.
 function placeStart(list, cells) {
   if (!cells || cells.length < list.length) return false;
   const free = cells.map(([c, r]) => ({ c, r })).filter(p => inMap(p.c, p.r));
@@ -6522,15 +6526,27 @@ function pickBar() {
   return '';
 }
 // v1.11: maps with a finer grid than the one printed on the art draw their own grid lines (one cached path)
-let FINE = { k: null, d: '' };
-function fineGridPath() {
-  if (GK === 1) return '';
-  const key = GR.hexRadius + ':' + GMAX.c;
-  if (FINE.k !== key) FINE = { k: key, d: allHexes().map(h => 'M' + hexPoly(h.c, h.r).replace(/ /g, 'L') + 'Z').join('') };
-  return `<path class="finegrid" d="${FINE.d}"/>`;
+// Render from the same centers as token placement and targeting. Each hex
+// contributes its east and two lower edges, so shared lines have uniform weight.
+let gridCache;
+function battleGrid(){
+  const radius=GR.hexRadius, key=[radius,GR.imgW,GR.imgH].join(':');
+  if(gridCache?.key!==key){
+    const lines=[];
+    for(let r=-1;r<=GMAX.r;r++)for(let c=-1;c<=GMAX.c;c++){
+      const {x,y}=hexPx(c,r);
+      lines.push(`M${(x+HW/2).toFixed(3)} ${y-radius/2}v${radius}l${(-HW/2).toFixed(3)} ${radius/2}l${(-HW/2).toFixed(3)} ${-radius/2}`);
+    }
+    const d=lines.join('');
+    gridCache={key,html:`<g class="battle-grid${GK>1?' finegrid':''}" fill="none" aria-hidden="true">
+      <path id="hex-mesh" d="${d}" stroke="#21180f" stroke-opacity=".5" stroke-width="1.65"/>
+      <use href="#hex-mesh" transform="translate(0 1.35)" stroke="#fff1c4" stroke-opacity=".27" stroke-width="1"/>
+    </g>`};
+  }
+  return gridCache.html;
 }
 function overlaySvg() {
-  const u = current(); const polys = [fineGridPath()];
+  const u = current(); const polys = [battleGrid()];
   if (G.phase === 'battle' && !G.over && u && enforce() && !PICK.react?.stag) {
     const hvw = heroViewOf();
     const mover = u.side === 'pc' ? (hvw && hvw !== u ? null : u) : G.dmMode === 'human' && !hvw ? u : null;
@@ -6783,7 +6799,7 @@ function renderTable() {
       ${hv ? '' : `<aside class="dm" id="foeList"><h3 class="hl-head">Enemies · ${G.monsters.length} <span>${G.dmMode === 'auto' ? 'Auto DM' : 'Human DM'}</span></h3>${G.monsters.some(m => m.la && m.life > 0) ? `<div class="la-pool small" id="laPool" title="Legendary Actions: used at the end of a hero's turn. Shared pool ${laPoolSize()} per round (1 with 1-2 heroes, 2 with 3+), max ${C.legendary.maxDamagingPerRound} damaging per round. Legendary N NPCs have their own pool.">⚡ Legendary pool: <b>${G.laPool ?? laPoolSize()}</b>/${laPoolSize()}${G.laDamaging ? ' · damaging used' : ''}</div>` : ''}<div class="mons">${G.monsters.map(m => monsterRow(m, UI.dmPop === m.id && dmPopOk ? 'noact' : '')).join('')}</div></aside>`}
       </div></div>
       ${hv ? actions : ''}</aside>
-      <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${G.map.img})">${overlaySvg()}${tokensHtml()}</div>
+      <main class="center"><div class="map ${GK > 1 ? 'fine' : ''}" id="map" data-grid="${GMAX.c}x${GMAX.r}" style="background-image:url(${IMGV(G.map.img)})">${overlaySvg()}${tokensHtml()}</div>
         ${G.phase === 'battle' ? trackerHtml(v) : ''}
         <div class="mapTools" title="Right-drag the map to pan · Wheel to zoom">
           <button id="zoomIn" aria-label="Zoom in">+</button>
